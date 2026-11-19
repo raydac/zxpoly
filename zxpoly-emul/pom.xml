@@ -15,7 +15,7 @@
 
     <properties>
         <input4j.version>1.4.0</input4j.version>
-        <openjdk.version>27+36</openjdk.version>
+        <openjdk.version>27.0.1.1+5</openjdk.version>
     </properties>
 
     <dependencies>
@@ -73,7 +73,7 @@
         <dependency>
             <groupId>org.tukaani</groupId>
             <artifactId>xz</artifactId>
-            <version>1.11</version>
+            <version>1.12</version>
         </dependency>
         <dependency>
             <groupId>de.gurkenlabs</groupId>
