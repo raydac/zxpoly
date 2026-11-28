@@ -17,8 +17,8 @@
 
 package com.igormaznitsa.zxpspritecorrector.files;
 
-import javax.swing.*;
 import java.util.Properties;
+import javax.swing.SwingUtilities;
 
 public class Spec256ConfigEditorPanel extends javax.swing.JPanel {
 
@@ -27,32 +27,6 @@ public class Spec256ConfigEditorPanel extends javax.swing.JPanel {
     private javax.swing.JCheckBox checkBkMixBkAttr;
     private javax.swing.JCheckBox checkBkMixed;
     private javax.swing.JCheckBox checkBkOverFF;
-    private javax.swing.JCheckBox checkCpuMCPUPtrs;
-    private javax.swing.JCheckBox checkCpuRegA;
-    private javax.swing.JCheckBox checkCpuRegAltA;
-    private javax.swing.JCheckBox checkCpuRegAltB;
-    private javax.swing.JCheckBox checkCpuRegAltC;
-    private javax.swing.JCheckBox checkCpuRegAltD;
-    private javax.swing.JCheckBox checkCpuRegAltE;
-    private javax.swing.JCheckBox checkCpuRegAltF;
-    private javax.swing.JCheckBox checkCpuRegAltH;
-    private javax.swing.JCheckBox checkCpuRegAltL;
-    private javax.swing.JCheckBox checkCpuRegB;
-    private javax.swing.JCheckBox checkCpuRegC;
-    private javax.swing.JCheckBox checkCpuRegD;
-    private javax.swing.JCheckBox checkCpuRegE;
-    private javax.swing.JCheckBox checkCpuRegF;
-    private javax.swing.JCheckBox checkCpuRegFaltExclC;
-    private javax.swing.JCheckBox checkCpuRegFexclC;
-    private javax.swing.JCheckBox checkCpuRegH;
-    private javax.swing.JCheckBox checkCpuRegIXh;
-    private javax.swing.JCheckBox checkCpuRegIXl;
-    private javax.swing.JCheckBox checkCpuRegIYh;
-    private javax.swing.JCheckBox checkCpuRegIYl;
-    private javax.swing.JCheckBox checkCpuRegL;
-    private javax.swing.JCheckBox checkCpuRegPc;
-    private javax.swing.JCheckBox checkCpuRegSPh;
-    private javax.swing.JCheckBox checkCpuRegSPl;
     private javax.swing.JCheckBox checkDownMixPaper;
     private javax.swing.JCheckBox checkGFXLeveledAND;
     private javax.swing.JCheckBox checkGFXLeveledOR;
@@ -76,7 +50,6 @@ public class Spec256ConfigEditorPanel extends javax.swing.JPanel {
     private javax.swing.JSpinner spinnerDownMixChgBright;
     private javax.swing.JSpinner spinnerUpColorsMixed;
     private javax.swing.JSpinner spinnerUpMixChgBright;
-    private javax.swing.JPanel syncRegsPanel;
 
     public Spec256ConfigEditorPanel(final Properties config) {
         initComponents();
@@ -101,7 +74,6 @@ public class Spec256ConfigEditorPanel extends javax.swing.JPanel {
         result.put("BkMixBkAttr", "0");
         result.put("BkOverFF", "0");
         result.put("HideSameInkPaper", "1");
-        result.put("zxpAlignRegs", "PSs");
         result.put("GFXColors16", "1");
 
         return result;
@@ -142,37 +114,6 @@ public class Spec256ConfigEditorPanel extends javax.swing.JPanel {
         this.checkBkMixBkAttr.setSelected(isPropertySet("BkMixBkAttr", properties, false));
         this.checkBkOverFF.setSelected(isPropertySet("BkOverFF", properties, false));
 
-        final String gfxRegisters = properties.getProperty("zxpAlignRegs", "");
-
-        this.checkCpuRegA.setSelected(gfxRegisters.contains("A"));
-        this.checkCpuRegAltA.setSelected(gfxRegisters.contains("a"));
-        this.checkCpuRegF.setSelected(gfxRegisters.contains("F"));
-        this.checkCpuRegAltF.setSelected(gfxRegisters.contains("f"));
-        this.checkCpuRegFexclC.setSelected(gfxRegisters.contains("1"));
-        this.checkCpuRegFaltExclC.setSelected(gfxRegisters.contains("0"));
-        this.checkCpuRegB.setSelected(gfxRegisters.contains("B"));
-        this.checkCpuRegAltB.setSelected(gfxRegisters.contains("b"));
-        this.checkCpuRegC.setSelected(gfxRegisters.contains("C"));
-        this.checkCpuRegAltC.setSelected(gfxRegisters.contains("c"));
-        this.checkCpuRegD.setSelected(gfxRegisters.contains("D"));
-        this.checkCpuRegAltD.setSelected(gfxRegisters.contains("d"));
-        this.checkCpuRegE.setSelected(gfxRegisters.contains("E"));
-        this.checkCpuRegAltE.setSelected(gfxRegisters.contains("e"));
-        this.checkCpuRegH.setSelected(gfxRegisters.contains("H"));
-        this.checkCpuRegAltH.setSelected(gfxRegisters.contains("h"));
-        this.checkCpuRegL.setSelected(gfxRegisters.contains("L"));
-        this.checkCpuRegAltL.setSelected(gfxRegisters.contains("l"));
-
-        this.checkCpuRegPc.setSelected(gfxRegisters.contains("P"));
-        this.checkCpuRegSPh.setSelected(gfxRegisters.contains("S"));
-        this.checkCpuRegSPl.setSelected(gfxRegisters.contains("s"));
-        this.checkCpuRegIXh.setSelected(gfxRegisters.contains("X"));
-        this.checkCpuRegIXl.setSelected(gfxRegisters.contains("x"));
-        this.checkCpuRegIYh.setSelected(gfxRegisters.contains("Y"));
-        this.checkCpuRegIYl.setSelected(gfxRegisters.contains("y"));
-
-        this.checkCpuMCPUPtrs.setSelected(gfxRegisters.contains("T"));
-
         this.spinnerUpColorsMixed.setValue(getValue("UpColorsMixed", properties, 0, 64));
         this.spinnerDownColorsMixed.setValue(getValue("DownColorsMixed", properties, 0, 64));
         this.spinnerDownMixChgBright.setValue(getValue("DownMixChgBright", properties, 0, 100));
@@ -186,45 +127,8 @@ public class Spec256ConfigEditorPanel extends javax.swing.JPanel {
         });
     }
 
-    private String makeGfxRegistersSync() {
-        final StringBuilder result = new StringBuilder();
-
-        result.append(this.checkCpuRegA.isSelected() ? "A" : "");
-        result.append(this.checkCpuRegAltA.isSelected() ? "a" : "");
-        result.append(this.checkCpuRegF.isSelected() ? "F" : "");
-        result.append(this.checkCpuRegAltF.isSelected() ? "f" : "");
-        result.append(this.checkCpuRegFexclC.isSelected() ? "1" : "");
-        result.append(this.checkCpuRegFaltExclC.isSelected() ? "0" : "");
-        result.append(this.checkCpuRegB.isSelected() ? "B" : "");
-        result.append(this.checkCpuRegAltB.isSelected() ? "b" : "");
-        result.append(this.checkCpuRegC.isSelected() ? "C" : "");
-        result.append(this.checkCpuRegAltC.isSelected() ? "c" : "");
-        result.append(this.checkCpuRegD.isSelected() ? "D" : "");
-        result.append(this.checkCpuRegAltD.isSelected() ? "d" : "");
-        result.append(this.checkCpuRegE.isSelected() ? "E" : "");
-        result.append(this.checkCpuRegAltE.isSelected() ? "e" : "");
-        result.append(this.checkCpuRegH.isSelected() ? "H" : "");
-        result.append(this.checkCpuRegAltH.isSelected() ? "h" : "");
-        result.append(this.checkCpuRegL.isSelected() ? "L" : "");
-        result.append(this.checkCpuRegAltL.isSelected() ? "l" : "");
-        result.append(this.checkCpuRegPc.isSelected() ? "P" : "");
-
-        result.append(this.checkCpuRegSPh.isSelected() ? "S" : "");
-        result.append(this.checkCpuRegSPl.isSelected() ? "s" : "");
-        result.append(this.checkCpuRegIXh.isSelected() ? "X" : "");
-        result.append(this.checkCpuRegIXl.isSelected() ? "x" : "");
-        result.append(this.checkCpuRegIYh.isSelected() ? "Y" : "");
-        result.append(this.checkCpuRegIYl.isSelected() ? "y" : "");
-
-        result.append(this.checkCpuMCPUPtrs.isSelected() ? "T" : "");
-
-        return result.toString();
-    }
-
     public Properties make() {
         final Properties properties = new Properties();
-
-        properties.setProperty("zxpAlignRegs", makeGfxRegistersSync());
 
         properties.setProperty("GFXLeveledXOR", this.checkGFXLeveledXOR.isSelected() ? "1" : "0");
         properties.setProperty("GFXLeveledOR", this.checkGFXLeveledOR.isSelected() ? "1" : "0");
@@ -257,33 +161,6 @@ public class Spec256ConfigEditorPanel extends javax.swing.JPanel {
     private void initComponents() {
         java.awt.GridBagConstraints gridBagConstraints;
 
-        syncRegsPanel = new javax.swing.JPanel();
-        checkCpuRegA = new javax.swing.JCheckBox();
-        checkCpuRegAltA = new javax.swing.JCheckBox();
-        checkCpuRegF = new javax.swing.JCheckBox();
-        checkCpuRegAltF = new javax.swing.JCheckBox();
-        checkCpuRegB = new javax.swing.JCheckBox();
-        checkCpuRegAltB = new javax.swing.JCheckBox();
-        checkCpuRegC = new javax.swing.JCheckBox();
-        checkCpuRegAltC = new javax.swing.JCheckBox();
-        checkCpuRegD = new javax.swing.JCheckBox();
-        checkCpuRegAltD = new javax.swing.JCheckBox();
-        checkCpuRegE = new javax.swing.JCheckBox();
-        checkCpuRegAltE = new javax.swing.JCheckBox();
-        checkCpuRegH = new javax.swing.JCheckBox();
-        checkCpuRegAltH = new javax.swing.JCheckBox();
-        checkCpuRegL = new javax.swing.JCheckBox();
-        checkCpuRegAltL = new javax.swing.JCheckBox();
-        checkCpuRegPc = new javax.swing.JCheckBox();
-        checkCpuRegSPh = new javax.swing.JCheckBox();
-        checkCpuRegSPl = new javax.swing.JCheckBox();
-        checkCpuRegFexclC = new javax.swing.JCheckBox();
-        checkCpuRegFaltExclC = new javax.swing.JCheckBox();
-        checkCpuRegIXh = new javax.swing.JCheckBox();
-        checkCpuRegIXl = new javax.swing.JCheckBox();
-        checkCpuRegIYh = new javax.swing.JCheckBox();
-        checkCpuRegIYl = new javax.swing.JCheckBox();
-        checkCpuMCPUPtrs = new javax.swing.JCheckBox();
         jPanel1 = new javax.swing.JPanel();
         checkGFXLeveledXOR = new javax.swing.JCheckBox();
         checkGFXLeveledOR = new javax.swing.JCheckBox();
@@ -319,278 +196,6 @@ public class Spec256ConfigEditorPanel extends javax.swing.JPanel {
         buttonResetToDefault = new javax.swing.JButton();
 
         setLayout(new java.awt.GridBagLayout());
-
-        syncRegsPanel
-            .setBorder(javax.swing.BorderFactory.createTitledBorder("Sync GFX CPU registers"));
-        syncRegsPanel.setLayout(new java.awt.GridBagLayout());
-
-        checkCpuRegA.setText("A");
-        checkCpuRegA.setToolTipText("Register A");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 0;
-        gridBagConstraints.gridy = 0;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegA, gridBagConstraints);
-
-        checkCpuRegAltA.setText("A'");
-        checkCpuRegAltA.setToolTipText("Register alt A");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 1;
-        gridBagConstraints.gridy = 0;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegAltA, gridBagConstraints);
-
-        checkCpuRegF.setText("F");
-        checkCpuRegF.setToolTipText("Register F");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 0;
-        gridBagConstraints.gridy = 1;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegF, gridBagConstraints);
-
-        checkCpuRegAltF.setText("F'");
-        checkCpuRegAltF.setToolTipText("Register alt F");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 1;
-        gridBagConstraints.gridy = 1;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegAltF, gridBagConstraints);
-
-        checkCpuRegB.setText("B");
-        checkCpuRegB.setToolTipText("Register B");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 0;
-        gridBagConstraints.gridy = 2;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegB, gridBagConstraints);
-
-        checkCpuRegAltB.setText("B'");
-        checkCpuRegAltB.setToolTipText("Register alt B");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 1;
-        gridBagConstraints.gridy = 2;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegAltB, gridBagConstraints);
-
-        checkCpuRegC.setText("C");
-        checkCpuRegC.setToolTipText("Register C");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 0;
-        gridBagConstraints.gridy = 3;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegC, gridBagConstraints);
-
-        checkCpuRegAltC.setText("C'");
-        checkCpuRegAltC.setToolTipText("Register alt C");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 1;
-        gridBagConstraints.gridy = 3;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegAltC, gridBagConstraints);
-
-        checkCpuRegD.setText("D");
-        checkCpuRegD.setToolTipText("Register D");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 0;
-        gridBagConstraints.gridy = 4;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegD, gridBagConstraints);
-
-        checkCpuRegAltD.setText("D'");
-        checkCpuRegAltD.setToolTipText("Register alt D");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 1;
-        gridBagConstraints.gridy = 4;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegAltD, gridBagConstraints);
-
-        checkCpuRegE.setText("E");
-        checkCpuRegE.setToolTipText("Register E");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 0;
-        gridBagConstraints.gridy = 5;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegE, gridBagConstraints);
-
-        checkCpuRegAltE.setText("E'");
-        checkCpuRegAltE.setToolTipText("Register alt E");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 1;
-        gridBagConstraints.gridy = 5;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegAltE, gridBagConstraints);
-
-        checkCpuRegH.setText("H");
-        checkCpuRegH.setToolTipText("Register H");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 0;
-        gridBagConstraints.gridy = 6;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegH, gridBagConstraints);
-
-        checkCpuRegAltH.setText("H'");
-        checkCpuRegAltH.setToolTipText("Register alt H");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 1;
-        gridBagConstraints.gridy = 6;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegAltH, gridBagConstraints);
-
-        checkCpuRegL.setText("L");
-        checkCpuRegL.setToolTipText("Register L");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 0;
-        gridBagConstraints.gridy = 7;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegL, gridBagConstraints);
-
-        checkCpuRegAltL.setText("L'");
-        checkCpuRegAltL.setToolTipText("Register alt L");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 1;
-        gridBagConstraints.gridy = 7;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegAltL, gridBagConstraints);
-
-        checkCpuRegPc.setText("PC");
-        checkCpuRegPc.setToolTipText("Register PC");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 2;
-        gridBagConstraints.gridy = 0;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegPc, gridBagConstraints);
-
-        checkCpuRegSPh.setText("SPh");
-        checkCpuRegSPh.setToolTipText("High byte of SP register");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 2;
-        gridBagConstraints.gridy = 2;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegSPh, gridBagConstraints);
-
-        checkCpuRegSPl.setText("SPl");
-        checkCpuRegSPl.setToolTipText("Low byte of SP register");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 3;
-        gridBagConstraints.gridy = 2;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegSPl, gridBagConstraints);
-
-        checkCpuRegFexclC.setText("F (excl. C)");
-        checkCpuRegFexclC.setToolTipText("Register F excluding C flag");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 2;
-        gridBagConstraints.gridy = 1;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegFexclC, gridBagConstraints);
-
-        checkCpuRegFaltExclC.setText("F' (excl. C)");
-        checkCpuRegFaltExclC.setToolTipText("Register alt F excluding C flag");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 3;
-        gridBagConstraints.gridy = 1;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegFaltExclC, gridBagConstraints);
-
-        checkCpuRegIXh.setText("IXh");
-        checkCpuRegIXh.setToolTipText("High byte of IX register");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 2;
-        gridBagConstraints.gridy = 3;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegIXh, gridBagConstraints);
-
-        checkCpuRegIXl.setText("IXl");
-        checkCpuRegIXl.setToolTipText("Low byte of IX register");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 3;
-        gridBagConstraints.gridy = 3;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegIXl, gridBagConstraints);
-
-        checkCpuRegIYh.setText("IYh");
-        checkCpuRegIYh.setToolTipText("High byte of IY register");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 2;
-        gridBagConstraints.gridy = 4;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegIYh, gridBagConstraints);
-
-        checkCpuRegIYl.setText("IYl");
-        checkCpuRegIYl.setToolTipText("Low byte of IY register");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 3;
-        gridBagConstraints.gridy = 4;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuRegIYl, gridBagConstraints);
-
-        checkCpuMCPUPtrs.setText("mCPU PTRs");
-        checkCpuMCPUPtrs.setToolTipText(
-            "GFX processors must read PTR values for memory operations from registers in main CPU (SP,HL,IX,IY,BC,DE)");
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 3;
-        gridBagConstraints.gridy = 0;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.HORIZONTAL;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.WEST;
-        gridBagConstraints.insets = new java.awt.Insets(0, 8, 0, 0);
-        syncRegsPanel.add(checkCpuMCPUPtrs, gridBagConstraints);
-
-        gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 0;
-        gridBagConstraints.gridy = 0;
-        gridBagConstraints.fill = java.awt.GridBagConstraints.BOTH;
-        gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;
-        add(syncRegsPanel, gridBagConstraints);
 
         jPanel1.setBorder(javax.swing.BorderFactory.createTitledBorder("Extra flags"));
         jPanel1.setLayout(new java.awt.GridBagLayout());
@@ -728,7 +333,7 @@ public class Spec256ConfigEditorPanel extends javax.swing.JPanel {
         jPanel1.add(filler1, gridBagConstraints);
 
         gridBagConstraints = new java.awt.GridBagConstraints();
-        gridBagConstraints.gridx = 1;
+        gridBagConstraints.gridx = 0;
         gridBagConstraints.gridy = 0;
         gridBagConstraints.fill = java.awt.GridBagConstraints.BOTH;
         gridBagConstraints.anchor = java.awt.GridBagConstraints.NORTHWEST;

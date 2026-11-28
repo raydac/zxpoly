@@ -214,10 +214,8 @@ Known issues with emulation of listed games:
 - __Knight lore__ wrongly colored picture
 - __Bubbler__ losing colorization for some game elements
 
-In ZX-Poly emulator working in Spec256 mode, some CPU registers are syncronized every iteration (by default PC, SP and
-bits of F excluding C bit), but it works not for all games. In games which need another register set, there can be
-provided special `zxpAlignRegs` parameter in CFG file situated in snapshot archive. For
-instance `zxpAlignRegs=XxYyPSsHLb` means syncronization of IX,IY,PC,SP,H,L and B' registers.
+Spec256 mode runs one Z80 in Z80_GFX mode. Register alignment between extra CPUs is not used, and `zxpAlignRegs` in a
+snapshot CFG is ignored.
 
 # F.A.Q.
 ## Is there a hardware implementation?

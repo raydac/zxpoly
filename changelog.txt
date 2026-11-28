@@ -2,6 +2,7 @@ __2.4.2 (SNAPSHOT)__
 
 - improved Spec256 emulation accuracy and reduced CPU usage by replacing multi-CPU simulation with built-in Z80_GFX mode
 - fixed Spec256 games such as Renegade showing yellow attribute ink instead of black sprite edges when Paper00InkFF was left on by default
+- sprite corrector no longer asks for or saves Spec256 register alignment (`zxpAlignRegs`)
 
 __2.4.1 (04-oct-2026)__
 
