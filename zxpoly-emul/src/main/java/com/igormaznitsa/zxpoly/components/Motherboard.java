@@ -60,10 +60,8 @@ public final class Motherboard implements ZxPolyConstants {
   private static final int NUMBER_OF_INT_BETWEEN_STATISTIC_UPDATE = 4;
   private static final Logger LOGGER = Logger.getLogger(Motherboard.class.getName());
 
-  private static final int SPEC256_GFX_CORES = 8;
   private static final int NUMBER_OF_MODULES = 4;
   private final ZxPolyModule[] modules;
-  private final Z80[] spec256GfxCores;
   private final IoDevice[] ioDevices;
   private final IoDevice[] ioDevicesPreStep;
   private final IoDevice[] ioDevicesPostStep;
@@ -88,10 +86,6 @@ public final class Motherboard implements ZxPolyConstants {
   private boolean localResetForAllModules;
   private volatile BoardMode boardMode;
   private int statisticCounter = NUMBER_OF_INT_BETWEEN_STATISTIC_UPDATE;
-  private volatile int gfxSyncRegsRecord = 0;
-  private volatile boolean gfxLeveledXor = false;
-  private volatile boolean gfxLeveledOr = false;
-  private volatile boolean gfxLeveledAnd = false;
   private int frameTiStatesCounter = 0;
   private boolean frameIntTriggered;
 
@@ -183,10 +177,7 @@ public final class Motherboard implements ZxPolyConstants {
       this._writeRam(i, rnd.nextInt());
     }
 
-    this.spec256GfxCores = new Z80[SPEC256_GFX_CORES];
-    for (int i = 0; i < SPEC256_GFX_CORES; i++) {
-      this.spec256GfxCores[i] = new Z80(this.modules[0].getCpu());
-    }
+    this.modules[0].getCpu().setGfxMode(boardMode == BoardMode.SPEC256);
   }
 
   public boolean isBetaDiskPresented() {
@@ -198,22 +189,22 @@ public final class Motherboard implements ZxPolyConstants {
   }
 
   public boolean isGfxLeveledXor() {
-    return this.gfxLeveledXor;
+    return this.modules[0].getCpu().isGfxLeveledXor();
   }
 
   public boolean isGfxLeveledOr() {
-    return this.gfxLeveledOr;
+    return this.modules[0].getCpu().isGfxLeveledOr();
   }
 
   public boolean isGfxLeveledAnd() {
-    return this.gfxLeveledAnd;
+    return this.modules[0].getCpu().isGfxLeveledAnd();
   }
 
   public void setGfxLeveledLogicalOps(final boolean xor, final boolean or, final boolean and) {
-    LOGGER.info(String.format("Set GFX leveled logic ops XOR=%b, OR=%b, AND=%b", xor, or, and));
-    this.gfxLeveledXor = xor;
-    this.gfxLeveledOr = or;
-    this.gfxLeveledAnd = and;
+    LOGGER.info(
+        String.format(Locale.ROOT, "Set GFX leveled logic ops XOR=%b, OR=%b, AND=%b", xor, or,
+            and));
+    this.modules[0].getCpu().setGfxLeveledLogicalOps(xor, or, and);
   }
 
   public Beeper getBeeper() {
@@ -339,13 +330,6 @@ public final class Motherboard implements ZxPolyConstants {
     this.triggerMemAddress = address;
   }
 
-  public void setGfxAlignParams(final String registersToAlignOnStep) {
-    this.gfxSyncRegsRecord = Z80.parseAndPackRegAlignValue(registersToAlignOnStep);
-    LOGGER.info("Set GFX register list for aligning, '" + registersToAlignOnStep + "' = "
-            + Integer.toBinaryString(this.gfxSyncRegsRecord));
-    this.modules[0].setGfxPtrFromMainCpu(registersToAlignOnStep.contains("T"));
-  }
-
   public int getFrameTiStates() {
     return this.frameTiStatesCounter;
   }
@@ -355,12 +339,6 @@ public final class Motherboard implements ZxPolyConstants {
     this.beeper.clearChannels();
     this.beeper.dropQueuedFrames();
     this.beeper.updateState(tstatesIntReached, wallclockInt, tstates);
-  }
-
-  public void syncGfxCpuState(final Z80 sourceCpu) {
-    for (final Z80 spec256GfxCore : this.spec256GfxCores) {
-      spec256GfxCore.fillByState(sourceCpu);
-    }
   }
 
   public int step(final boolean tiStatesIntReached,
@@ -503,21 +481,9 @@ public final class Motherboard implements ZxPolyConstants {
           }
         }
         break;
-        case ZX128: {
-          modules[0].step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
-        }
-        break;
+        case ZX128:
         case SPEC256: {
-          final ZxPolyModule masterModule = modules[0];
-          final Z80 mainCpu = masterModule.getCpu();
-          masterModule.saveInternalCopyForGfx();
-          final int syncRegRecord = this.gfxSyncRegsRecord;
-          for (int i = 0; i < SPEC256_GFX_CORES; i++) {
-            final Z80 gfxCore = this.spec256GfxCores[i];
-            gfxCore.alignRegisterValuesWith(mainCpu, syncRegRecord);
-            masterModule.gfxGpuStep(i + 1, gfxCore);
-          }
-          masterModule.step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
+          modules[0].step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
         }
         break;
         default:
@@ -621,12 +587,16 @@ public final class Motherboard implements ZxPolyConstants {
   }
 
   public void setBoardMode(final BoardMode newMode, final boolean doReset) {
+    final boolean gfxActive = newMode == BoardMode.SPEC256;
     if (this.boardMode != newMode) {
       LOGGER.log(Level.INFO, "Motherboard mode changed to " + newMode);
       this.boardMode = newMode;
+      this.modules[0].getCpu().setGfxMode(gfxActive);
       if (doReset) {
         this.reset();
       }
+    } else if (this.modules[0].getCpu().isGfxMode() != gfxActive) {
+      this.modules[0].getCpu().setGfxMode(gfxActive);
     }
   }
 

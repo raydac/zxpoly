@@ -17,17 +17,21 @@
 
 package com.igormaznitsa.zxpoly.components;
 
-import static com.igormaznitsa.z80.Z80.REG_A;
+import static java.nio.ByteOrder.LITTLE_ENDIAN;
 
 import com.igormaznitsa.z80.MemoryAccessProvider;
 import com.igormaznitsa.z80.Utils;
 import com.igormaznitsa.z80.Z80;
 import com.igormaznitsa.z80.Z80CPUBus;
+import com.igormaznitsa.z80.Z80Gfx;
 import com.igormaznitsa.z80.Z80Instruction;
 import com.igormaznitsa.z80.disasm.Z80Disasm;
 import com.igormaznitsa.zxpoly.components.video.timings.TimingProfile;
 import com.igormaznitsa.zxpoly.formats.Spec256Arch;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -42,6 +46,16 @@ import java.util.logging.Logger;
 public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProvider {
 
   private static final int GFX_PAGE_SIZE = 0x4000 * 8;
+  private static final int OPCODE_NOP = 0x00;
+  private static final int OPCODE_AND_HL = 0xA6;
+  private static final int OPCODE_XOR_HL = 0xAE;
+  private static final byte TABLE_UNKNOWN = 0;
+  private static final byte TABLE_NONE = 1;
+  private static final byte TABLE_SHIFT_ZERO = 2;
+  private static final byte TABLE_SHIFT_INVERTED = 3;
+  private static final VarHandle LONG_LE =
+      MethodHandles.byteArrayViewVarHandle(long[].class, LITTLE_ENDIAN);
+
   private final Logger logger;
   private final Motherboard board;
   private final int moduleIndex;
@@ -55,12 +69,12 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
   private final AtomicReference<RomData> romData = new AtomicReference<>();
   private final byte[] gfxRam;
   private final byte[] gfxRom;
+  private final byte[] ramPageTableCache;
   private final boolean trdosEnabled;
   private final TimingProfile timingProfile;
   private int intTiStatesCounter = -1;
   private int nmiTiStatesCounter = -1;
   private int lastM1Address;
-  private volatile boolean gfxPtrFromMainCpu = false;
   private boolean activeRegisterReading;
   private int registerReadingCounter = 0;
   private boolean localInt;
@@ -70,9 +84,6 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
   private int localResetCounter;
   private long mcyclesOfActivityBetweenInt;
   private volatile boolean trdosRomActive;
-  private boolean gfxWaitSignal;
-  private int gfxIntCounter;
-  private int gfxNmiCounter;
 
 
   public ZxPolyModule(final TimingProfile timingProfile, final Motherboard board, final RomData romData, final int index) {
@@ -94,12 +105,14 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
     if (index == 0) {
       this.gfxRam = new byte[128 * 8 * 1024];
       this.gfxRom = new byte[32 * 8 * 1024];
+      this.ramPageTableCache = new byte[8 * 64];
     } else {
       this.gfxRam = null;
       this.gfxRom = null;
+      this.ramPageTableCache = null;
     }
 
-    logger.info("Inited");
+    this.logger.info("Inited");
   }
 
   private static int calcPortForRegister(final int moduleIndex, final int registerIndex) {
@@ -113,20 +126,6 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
             | ((address >> 8) & 0x8)
             | ((address >> 10) & 0x10)
             | ((address >> 9) & 0x20);
-  }
-
-  void saveInternalCopyForGfx() {
-    this.gfxWaitSignal = this.waitSignal;
-    this.gfxIntCounter = this.intTiStatesCounter;
-    this.gfxNmiCounter = this.nmiTiStatesCounter;
-  }
-
-  public boolean isGfxPtrFromMainCpu() {
-    return this.gfxPtrFromMainCpu;
-  }
-
-  public void setGfxPtrFromMainCpu(final boolean value) {
-    this.gfxPtrFromMainCpu = value;
   }
 
   public RomData getRomData() {
@@ -353,13 +352,6 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
     return isHaltDetected;
   }
 
-  public void gfxGpuStep(final int ctx, final Z80 gfxCpu) {
-    int sigWait = this.gfxWaitSignal ? 0 : Z80.SIGNAL_IN_nWAIT;
-    gfxCpu.step(ctx,
-            Z80.SIGNAL_IN_nRESET | (this.gfxIntCounter >= 0 ? 0 : Z80.SIGNAL_IN_nINT)
-                    | sigWait | (this.gfxNmiCounter >= 0 ? 0 : Z80.SIGNAL_IN_nNMI));
-  }
-
   public boolean is7FFDLocked() {
     return (this.port7FFD.get() & PORTw_ZX128_LOCK) != 0;
   }
@@ -468,6 +460,22 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
     return readMemoryAddress(this.port7FFD.get(), this.trdosRomActive, address);
   }
 
+  private static int resolveGfxRamOffset(final int valueAt7ffd, final int address) {
+    final int page;
+    final int offsetInPage;
+    if (address < 0x8000) {
+      page = 5;
+      offsetInPage = address - 0x4000;
+    } else if (address < 0xC000) {
+      page = 2;
+      offsetInPage = address - 0x8000;
+    } else {
+      page = valueAt7ffd & 7;
+      offsetInPage = address - 0xC000;
+    }
+    return (page * GFX_PAGE_SIZE) + (offsetInPage << 3);
+  }
+
   @Override
   public byte readMemory(
           final Z80 cpu,
@@ -523,15 +531,15 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
       }
       break;
       case ZX128: {
-        result = readMemoryAddress(valueAt7ffd, this.trdosRomActive, address);
+        result = this.readMemoryAddress(valueAt7ffd, this.trdosRomActive, address);
       }
       break;
       case SPEC256: {
-        if (ctx == 0 || cmdOrPrefix) {
-          result = readMemoryAddress(valueAt7ffd, this.trdosRomActive, address);
-        } else {
-          result = readGfxMemory(ctx - 1, valueAt7ffd, this.trdosRomActive, address);
-        }
+        final byte raw = this.readMemoryAddress(valueAt7ffd, this.trdosRomActive, address);
+        result = !m1 && !cmdOrPrefix && address >= 0x4000
+            && this.isPatchedInvertedShiftTableXor(cpu, valueAt7ffd, address)
+            ? (byte) ~raw
+            : raw;
       }
       break;
       default:
@@ -546,47 +554,156 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
     return result;
   }
 
-  public byte readGfxMemory(final int gfxCoreIndex,
-                            final int valueAt7ffd,
-                            final boolean trdosRomActive,
-                            final int address) {
-    final byte result;
+  @Override
+  public long readGfxMemory(
+      final Z80 cpu,
+      final int ctx,
+      final int address,
+      final int mainByte,
+      final long gfxAddressHigh,
+      final long gfxAddressLow,
+      final boolean indexedByPair
+  ) {
+    final int valueAt7ffd = this.port7FFD.get();
     if (address < 0x4000) {
-      if (trdosRomActive) {
-        result = (byte) this.romData.get().readAdress(address + 0x8000);
-      } else {
-        final int addrAtGfxRomArea =
-                gfxCoreIndex + (address << 3) + ((valueAt7ffd >> 4) & 1) * GFX_PAGE_SIZE;
-        result = this.gfxRom[addrAtGfxRomArea];
+      if (this.trdosRomActive) {
+        return Z80Gfx.broadcastByte(this.romData.get().readAdress(address + 0x8000));
       }
-    } else {
-      final int page;
-      final int offsetInPage;
-      if (address < 0x8000) {
-        page = 5;
-        offsetInPage = address - 0x4000;
-      } else if (address < 0xC000) {
-        page = 2;
-        offsetInPage = address - 0x8000;
-      } else {
-        page = valueAt7ffd & 7;
-        offsetInPage = address - 0xC000;
-      }
-      result = this.gfxRam[page * GFX_PAGE_SIZE + (offsetInPage << 3) + gfxCoreIndex];
+      final int romOffset = (((valueAt7ffd >> 4) & 1) * GFX_PAGE_SIZE) + (address << 3);
+      return (long) LONG_LE.get(this.gfxRom, romOffset);
     }
-    return result;
+
+    final int gfxOffset = resolveGfxRamOffset(valueAt7ffd, address);
+    final long mainWord = (long) LONG_LE.get(this.gfxRam, gfxOffset);
+
+    if (!indexedByPair) {
+      return mainWord;
+    }
+
+    final boolean invertPatchedXor =
+        this.isPatchedInvertedShiftTableXor(cpu, valueAt7ffd, address);
+    final int rawMainByte = invertPatchedXor ? (~mainByte & 0xFF) : mainByte;
+    if (mainWord != Z80Gfx.broadcastByte(rawMainByte)) {
+      return mainWord;
+    }
+
+    if (Z80Gfx.isUniformPair(gfxAddressHigh, gfxAddressLow)) {
+      return invertPatchedXor ? ~mainWord : mainWord;
+    }
+
+    final byte tableKind = this.resolvePageTableKind(valueAt7ffd, address);
+    if (tableKind == TABLE_NONE
+        || (tableKind == TABLE_SHIFT_INVERTED && cpu.getLastM1InstructionByte() == OPCODE_AND_HL)) {
+      return mainWord;
+    }
+
+    final int addressHigh = (address >>> 8) & 0xFF;
+    final boolean uniformHigh = Z80Gfx.isUniform(gfxAddressHigh);
+    final int pageGfxBase = gfxOffset & ~0x7FF;
+    long resolved = 0L;
+    for (int plane = 0; plane < Z80Gfx.LANES; plane++) {
+      final int laneHigh = Z80Gfx.extractPlaneByte(gfxAddressHigh, plane);
+      final int laneLow = Z80Gfx.extractPlaneByte(gfxAddressLow, plane);
+      final int planeOffset = uniformHigh || laneHigh == addressHigh
+          ? pageGfxBase + (laneLow << 3) + plane
+          : gfxOffset + plane;
+      resolved |= (this.gfxRam[planeOffset] & 0xFFL) << (plane << 3);
+    }
+    return invertPatchedXor ? ~resolved : resolved;
+  }
+
+  private boolean isPatchedInvertedShiftTableXor(
+      final Z80 cpu,
+      final int valueAt7ffd,
+      final int address
+  ) {
+    return cpu.getLastM1InstructionByte() == OPCODE_XOR_HL
+        && this.resolvePageTableKind(valueAt7ffd, address) == TABLE_SHIFT_INVERTED
+        && (this.readMemoryAddress(valueAt7ffd, this.trdosRomActive, cpu.getPC() & 0xFFFF) & 0xFF)
+        == OPCODE_NOP;
+  }
+
+  @Override
+  public void writeGfxMemory(final Z80 cpu, final int ctx, final int address, final long data) {
+    if (address == 0xDCD4 || address == 0xDCF2) {
+      System.out.printf("WRITE %04X at PC=%04X op=%02X data=%016X%n",
+          address, cpu.getPC(), cpu.getLastM1InstructionByte(), data);
+    }
+    if (address >= 0x4000) {
+      LONG_LE.set(this.gfxRam, resolveGfxRamOffset(this.port7FFD.get(), address), data);
+    }
+  }
+
+  private void invalidateRamPageTableCache(final int ramOffsetInHeap) {
+    if (this.ramPageTableCache != null) {
+      final int localOffset = ramOffsetInHeap - this.getHeapOffset();
+      if (localOffset >= 0 && localOffset < 0x20000) {
+        this.ramPageTableCache[localOffset >>> 8] = TABLE_UNKNOWN;
+      }
+    }
+  }
+
+  private byte resolvePageTableKind(final int valueAt7ffd, final int address) {
+    final int heapPageBase = this.ramOffset2HeapAddress(valueAt7ffd, address & 0xFF00);
+    final int cacheIndex = (heapPageBase - this.getHeapOffset()) >>> 8;
+    final byte cached = this.ramPageTableCache[cacheIndex];
+    if (cached != TABLE_UNKNOWN) {
+      return cached;
+    }
+    final byte classified = this.classifyRamPageAsShiftTable(heapPageBase);
+    this.ramPageTableCache[cacheIndex] = classified;
+    return classified;
+  }
+
+  private byte classifyRamPageAsShiftTable(final int heapPageBase) {
+    final int baseByte = this.board.readRam(this, heapPageBase);
+    if (baseByte != 0x00 && baseByte != 0xFF) {
+      return TABLE_NONE;
+    }
+
+    final int[] basis = new int[8];
+    int activeBits = 0;
+    for (int bit = 0; bit < 8; bit++) {
+      final int mapped = this.board.readRam(this, heapPageBase + (1 << bit)) ^ baseByte;
+      if (Integer.bitCount(mapped) > 1) {
+        return TABLE_NONE;
+      }
+      if (mapped != 0) {
+        activeBits++;
+      }
+      basis[bit] = mapped;
+    }
+    if (activeBits == 0) {
+      return TABLE_NONE;
+    }
+
+    for (int entry = 0; entry < 256; entry++) {
+      int expected = baseByte;
+      for (int bit = 0; bit < 8; bit++) {
+        if (((entry >>> bit) & 1) != 0) {
+          expected ^= basis[bit];
+        }
+      }
+      if (this.board.readRam(this, heapPageBase + entry) != expected) {
+        return TABLE_NONE;
+      }
+    }
+    return baseByte == 0x00 ? TABLE_SHIFT_ZERO : TABLE_SHIFT_INVERTED;
   }
 
   public void makeCopyOfRomToGfxRom() {
-    final byte[] data = this.romData.get().getAsArray();
-    int offst = 0;
-    for (int i = 0; i < 0x8000 && i < data.length; i++) {
-      final int value = data[i] & 0xFF;
-      for (int j = 0; j < 8; j++) {
-        this.gfxRom[offst++] = (byte) value;
+    this.gfxRomLock.lock();
+    try {
+      final byte[] data = this.romData.get().getAsArray();
+      final int limit = Math.min(0x8000, data.length);
+      for (int i = 0; i < limit; i++) {
+        LONG_LE.set(this.gfxRom, i << 3, Z80Gfx.broadcastByte(data[i]));
       }
+    } finally {
+      this.gfxRomLock.unlock();
     }
   }
+
   private final Lock gfxRamLock = new ReentrantLock();
 
   public void writeHeapPage(final int heapPageIndex, final byte[] data) {
@@ -597,14 +714,26 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
     for (int i = 0; i < data.length; i++) {
       this.board.writeRam(this, this.getHeapOffset() + pageOffset + i, data[i]);
     }
+    if (this.ramPageTableCache != null) {
+      Arrays.fill(
+          this.ramPageTableCache,
+          heapPageIndex << 6,
+          (heapPageIndex + 1) << 6,
+          TABLE_UNKNOWN);
+    }
   }
 
   public void writeGfxRomPage(final Spec256Arch.Spec256GfxOrigPage page) {
     this.gfxRomLock.lock();
     try {
-      int startOffset = page.getPageIndex() * GFX_PAGE_SIZE;
+      final int startOffset = page.getPageIndex() * GFX_PAGE_SIZE;
       final byte[] data = page.getGfxData();
-      System.arraycopy(data, 0, this.gfxRom, startOffset, data.length);
+      for (int offset = 0; offset + 8 <= data.length; offset += 8) {
+        final long planes = (long) LONG_LE.get(data, offset);
+        if (planes != 0L) {
+          LONG_LE.set(this.gfxRom, startOffset + offset, planes);
+        }
+      }
     } finally {
       this.gfxRomLock.unlock();
     }
@@ -624,34 +753,26 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
   public void writeGfxRamPage(final Spec256Arch.Spec256GfxOrigPage page) {
     this.gfxRamLock.lock();
     try {
-      int startOffset = page.getPageIndex() * GFX_PAGE_SIZE;
-      for (final byte gfxPageDatum : page.getGfxData()) {
-        this.gfxRam[startOffset++] = gfxPageDatum;
-      }
+      final byte[] gfxData = page.getGfxData();
+      System.arraycopy(gfxData, 0, this.gfxRam, page.getPageIndex() * GFX_PAGE_SIZE,
+          gfxData.length);
     } finally {
       this.gfxRamLock.unlock();
     }
   }
 
-  public void writeGfxMemory(final int gfxCoreIndex,
-                             final int valueAt7FFD,
-                             final int address,
-                             final int value) {
-    if (address >= 0x4000) {
-      final int page;
-      final int offsetInPage;
-      if (address < 0x8000) {
-        page = 5;
-        offsetInPage = address - 0x4000;
-      } else if (address < 0xC000) {
-        page = 2;
-        offsetInPage = address - 0x8000;
-      } else {
-        page = valueAt7FFD & 7;
-        offsetInPage = address - 0xC000;
+  public void fillGfxRamPageFromMainRam(final int pageIndex, final byte[] mainRamPage) {
+    if (mainRamPage.length != 0x4000) {
+      throw new IllegalArgumentException("Page size must be 0x4000:" + mainRamPage.length);
+    }
+    this.gfxRamLock.lock();
+    try {
+      final int startOffset = pageIndex * GFX_PAGE_SIZE;
+      for (int i = 0; i < 0x4000; i++) {
+        LONG_LE.set(this.gfxRam, startOffset + (i << 3), Z80Gfx.broadcastByte(mainRamPage[i]));
       }
-      final int ramHeapAddr = page * GFX_PAGE_SIZE + (offsetInPage << 3) + gfxCoreIndex;
-      this.gfxRam[ramHeapAddr] = (byte) value;
+    } finally {
+      this.gfxRamLock.unlock();
     }
   }
 
@@ -752,6 +873,7 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
   public void poke(final int page, final int offset, final int value) {
     final int addr = this.getHeapOffset() + page * 0x4000 + (offset & 0x3FFF);
     this.board.writeRam(this, addr, value);
+    this.invalidateRamPageTableCache(addr);
   }
 
   private int accessCpuTstate() {
@@ -795,22 +917,12 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
         }
       }
       break;
-      case ZX128: {
-        final int ramOffsetInHeap = ramOffset2HeapAddress(value7FFD, address);
-        if (address >= 0x4000) {
-          // RAM AREA
-          this.board.writeRam(this, ramOffsetInHeap, val);
-        }
-      }
-      break;
+      case ZX128:
       case SPEC256: {
         if (address >= 0x4000) {
-          if (ctx == 0) {
-            final int ramOffsetInHeap = ramOffset2HeapAddress(value7FFD, address);
-            this.board.writeRam(this, ramOffsetInHeap, val);
-          } else {
-            this.writeGfxMemory(ctx - 1, value7FFD, address, val);
-          }
+          final int ramOffsetInHeap = this.ramOffset2HeapAddress(value7FFD, address);
+          this.board.writeRam(this, ramOffsetInHeap, val);
+          this.invalidateRamPageTableCache(ramOffsetInHeap);
         }
       }
       break;
@@ -821,64 +933,6 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
         value7FFD,
         address,
         this.accessCpuTstate()));
-  }
-
-  @Override
-  public int readPtr(Z80 cpu, int ctx, int reg, int valueInReg) {
-    if (ctx != 0 && this.gfxPtrFromMainCpu) {
-      final Z80 mainCpu = this.cpu;
-      switch (reg) {
-        case Z80.REG_SP:
-          return mainCpu.getSP();
-        case Z80.REG_IX:
-        case Z80.REG_IY:
-          return mainCpu.getRegister(reg, false);
-        case Z80.REGPAIR_BC:
-        case Z80.REGPAIR_DE:
-        case Z80.REGPAIR_HL:
-          return mainCpu.getRegisterPair(reg, false);
-        default:
-          return valueInReg;
-      }
-    } else {
-      return valueInReg;
-    }
-  }
-
-  @Override
-  public int readSpecRegValue(Z80 cpu, int ctx, int reg, int origValue) {
-    if (ctx != 0 && this.gfxPtrFromMainCpu) {
-      final Z80 mainCpu = this.cpu;
-      return mainCpu.getRegister(reg, false);
-    } else {
-      return origValue;
-    }
-  }
-
-  @Override
-  public int readSpecRegPairValue(Z80 cpu, int ctx, int regPair, int origValue) {
-    if (ctx != 0 && this.gfxPtrFromMainCpu) {
-      final Z80 mainCpu = this.cpu;
-      return mainCpu.getRegisterPair(regPair, false);
-    } else {
-      return origValue;
-    }
-  }
-
-  @Override
-  public int readRegPortAddr(Z80 cpu, int ctx, int reg, int valueInReg) {
-    if (ctx == 0) {
-      return valueInReg;
-    } else {
-      switch (reg) {
-        case REG_A:
-          return this.cpu.getRegister(REG_A);
-        case Z80.REGPAIR_BC:
-          return this.cpu.getRegisterPair(Z80.REGPAIR_BC);
-        default:
-          return valueInReg;
-      }
-    }
   }
 
   @Override
@@ -918,48 +972,6 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
   public void write7FFD(final int value, final boolean writeEvenIfLocked) {
     if (writeEvenIfLocked || ((this.port7FFD.get() & PORTw_ZX128_LOCK) == 0)) {
       this.port7FFD.set(value);
-    }
-  }
-
-  @Override
-  public int postProcessXor(final Z80 cpu, final int ctx, final int regIndex, final int valueA,
-                            final int value, final int result) {
-    if (ctx == 0) {
-      return result;
-    } else {
-      if (this.board.isGfxLeveledXor()) {
-        return regIndex == REG_A ? 0 : Math.max(valueA, value);
-      } else {
-        return result;
-      }
-    }
-  }
-
-  @Override
-  public int postProcessAnd(final Z80 cpu, final int ctx, final int regIndex, final int valueA,
-                            final int value, final int result) {
-    if (ctx == 0) {
-      return result;
-    } else {
-      if (this.board.isGfxLeveledAnd()) {
-        return Math.min(valueA, value);
-      } else {
-        return result;
-      }
-    }
-  }
-
-  @Override
-  public int postProcessOr(final Z80 cpu, final int ctx, final int regIndex, final int valueA,
-                           final int value, final int result) {
-    if (ctx == 0) {
-      return result;
-    } else {
-      if (this.board.isGfxLeveledOr()) {
-        return Math.max(valueA, value);
-      } else {
-        return result;
-      }
     }
   }
 
@@ -1058,6 +1070,9 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
 
     for (int i = 0; i < this.zxPolyRegsWritten.length(); i++) {
       this.zxPolyRegsWritten.set(i, i == 0 ? this.moduleIndex << 1 : 0);
+    }
+    if (this.ramPageTableCache != null) {
+      Arrays.fill(this.ramPageTableCache, TABLE_UNKNOWN);
     }
   }
 

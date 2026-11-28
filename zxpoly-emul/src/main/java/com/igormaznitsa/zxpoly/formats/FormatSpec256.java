@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2014-2019 Igor Maznitsa
+ * Copyright (C) 2014-2026 Igor Maznitsa
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -18,13 +18,13 @@
 package com.igormaznitsa.zxpoly.formats;
 
 import static com.igormaznitsa.zxpoly.formats.Spec256Arch.GFn_PATTERN;
-import static com.igormaznitsa.zxpoly.formats.Spec256Arch.readData;
 import static java.util.Objects.requireNonNull;
 
 import com.igormaznitsa.z80.Z80;
 import com.igormaznitsa.zxpoly.MainForm;
 import com.igormaznitsa.zxpoly.components.BoardMode;
 import com.igormaznitsa.zxpoly.components.Motherboard;
+import com.igormaznitsa.zxpoly.components.RomData;
 import com.igormaznitsa.zxpoly.components.ZxPolyConstants;
 import com.igormaznitsa.zxpoly.components.ZxPolyModule;
 import com.igormaznitsa.zxpoly.components.video.VideoController;
@@ -32,20 +32,14 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.StringReader;
-import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
-import java.util.Properties;
 import java.util.function.Function;
 import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
@@ -56,37 +50,13 @@ import org.apache.commons.io.IOUtils;
 
 public class FormatSpec256 extends Snapshot {
 
-  private static final Map<String, BaseItem> APP_BASE = new HashMap<>();
-
   private static byte[] lastReadSnapshot = null;
-  private static BaseItem lastBaseItem = null;
 
-  static {
-    try (InputStream in = FormatSpec256.class.getResourceAsStream("/spec256appbase.txt")) {
-      for (final String str : IOUtils.readLines(in, StandardCharsets.UTF_8)) {
-        final String trimmed = str.trim();
-        if (trimmed.isEmpty() || trimmed.startsWith("//") || trimmed.startsWith("#")) {
-          continue;
-        }
-        final Matcher matcher = BaseItem.PATTERN.matcher(str);
-        if (matcher.find()) {
-          APP_BASE.put
-                  (matcher.group(2).toLowerCase(Locale.ENGLISH),
-                          new BaseItem(matcher.group(1).toLowerCase(Locale.ENGLISH),
-                                  matcher.group(2).toLowerCase(Locale.ENGLISH),
-                                  matcher.group(3)));
-        } else {
-          throw new Error("Can't parse line: " + str);
-        }
-      }
-    } catch (IOException ex) {
-      throw new Error("Can't load app bData()ase", ex);
-    }
-  }
-
-  private static Spec256Arch.Spec256GfxOrigPage decodeGfx(Spec256Arch.Spec256GfxOrigPage from) {
-    final int dataLen = from.getGfxData().length;
-
+  private static Spec256Arch.Spec256GfxOrigPage decodeGfx(
+      final Spec256Arch.Spec256GfxOrigPage from
+  ) {
+    final byte[] gfxData = from.getGfxData();
+    final int dataLen = gfxData.length;
     final byte[] result = new byte[dataLen];
 
     for (int offset = 0; offset < dataLen; offset += 8) {
@@ -94,7 +64,7 @@ public class FormatSpec256 extends Snapshot {
         final int bitMask = 1 << ctx;
         int accumulator = 0;
         for (int i = 0; i < 8; i++) {
-          if ((from.getGfxData()[offset + i] & bitMask) != 0) {
+          if ((gfxData[offset + i] & bitMask) != 0) {
             accumulator |= 1 << i;
           }
         }
@@ -106,7 +76,8 @@ public class FormatSpec256 extends Snapshot {
   }
 
   private static Spec256Arch.Spec256GfxOrigPage adaptPageForColor16(
-          final Spec256Arch.Spec256GfxOrigPage page) {
+      final Spec256Arch.Spec256GfxOrigPage page
+  ) {
     final byte[] origData = page.getOrigData();
     final byte[] gfxData = page.getGfxData();
     final byte[] newGfx = new byte[gfxData.length];
@@ -119,14 +90,10 @@ public class FormatSpec256 extends Snapshot {
         final int gfxAddr = gfxOffset + b;
         final byte oldGfx = gfxData[gfxAddr];
         if (oldGfx != 0 && oldGfx != (byte) 0xFF) {
-          newGfx[gfxAddr] = cache
-                  .computeIfAbsent(oldGfx, spindex -> {
-                    byte zxpIndex = (byte) VideoController.toZxPolyIndex(spindex);
-                    if (zxpIndex == 0) {
-                      zxpIndex = 8;
-                    }
-                    return zxpIndex;
-                  });
+          newGfx[gfxAddr] = cache.computeIfAbsent(oldGfx, spindex -> {
+            byte zxpIndex = (byte) VideoController.toZxPolyIndex(spindex);
+            return zxpIndex == 0 ? (byte) 8 : zxpIndex;
+          });
         } else {
           newGfx[gfxAddr] = oldGfx;
         }
@@ -135,7 +102,8 @@ public class FormatSpec256 extends Snapshot {
     return new Spec256Arch.Spec256GfxOrigPage(page, newGfx);
   }
 
-  private static byte[] makeSna(final Motherboard motherboard, final VideoController vc) throws IOException {
+  private static byte[] makeSna(final Motherboard motherboard, final VideoController vc)
+      throws IOException {
     return new FormatSNA().saveToArray(motherboard, vc);
   }
 
@@ -144,33 +112,44 @@ public class FormatSpec256 extends Snapshot {
 
     if (mode == BoardMode.SPEC256) {
       return IntStream.range(0, 8)
-              .mapToObj(x -> board.getModules()[0].getGfxRamPage(x))
-              .collect(Collectors.toMap(Spec256Arch.Spec256GfxPage::getPageIndex, Function.identity()));
+          .mapToObj(board.getModules()[0]::getGfxRamPage)
+          .collect(Collectors.toMap(Spec256Arch.Spec256GfxPage::getPageIndex, Function.identity()));
     }
     throw new Error("Unexpected board mode: " + mode);
   }
 
-  private static byte[] makeSnapshotSpec256(final byte[] baseSpec256Archive, final BaseItem baseItem, final Motherboard board, final VideoController vc) throws IOException {
-    return replaceInArchive(baseSpec256Archive, baseItem, board.getModules()[0].read7FFD() & 7, makeSna(board, vc), makeGfxPages(board));
+  private static byte[] makeSnapshotSpec256(
+      final byte[] baseSpec256Archive,
+      final Motherboard board,
+      final VideoController vc
+  ) throws IOException {
+    return replaceInArchive(
+        baseSpec256Archive,
+        board.getModules()[0].read7FFD() & 7,
+        makeSna(board, vc),
+        makeGfxPages(board));
   }
 
-  private static byte[] replaceInArchive(final byte[] zipArchive, final BaseItem baseItem, final int topPageIndex, final byte[] snaBody, final Map<Integer, Spec256Arch.Spec256GfxPage> gfxPages) throws IOException {
+  private static byte[] replaceInArchive(
+      final byte[] zipArchive,
+      final int topPageIndex,
+      final byte[] snaBody,
+      final Map<Integer, Spec256Arch.Spec256GfxPage> gfxPages
+  ) throws IOException {
     final ByteArrayOutputStream result = new ByteArrayOutputStream(zipArchive.length);
     final ZipArchiveOutputStream output = new ZipArchiveOutputStream(result);
 
-    try (final ZipFile zipFile = new ZipFile(new SeekableInMemoryByteChannel(zipArchive))) {
+    try (ZipFile zipFile = new ZipFile(new SeekableInMemoryByteChannel(zipArchive))) {
       final Enumeration<ZipArchiveEntry> iterator = zipFile.getEntries();
-      boolean configUpdated = false;
-      String snaName = null;
       while (iterator.hasMoreElements()) {
         final ZipArchiveEntry entry = iterator.nextElement();
         if (entry.isDirectory()) {
           continue;
         }
-        final String normalizedName = entry.getName().replace('\\', '/').toLowerCase(Locale.ENGLISH);
+        final String normalizedName =
+            entry.getName().replace('\\', '/').toLowerCase(Locale.ENGLISH);
         if (normalizedName.endsWith(".sna")) {
-          snaName = entry.getName();
-          output.putArchiveEntry(new ZipArchiveEntry(snaName));
+          output.putArchiveEntry(new ZipArchiveEntry(entry.getName()));
           IOUtils.copy(new ByteArrayInputStream(snaBody), output);
           output.closeArchiveEntry();
         } else if (normalizedName.endsWith(".gfx")) {
@@ -185,28 +164,15 @@ public class FormatSpec256 extends Snapshot {
             final int pageIndex = Integer.parseInt(gfxMatcher.group(1));
             final Spec256Arch.Spec256GfxPage page = gfxPages.get(pageIndex);
             if (page == null) {
-              throw new IOException("Can't find page " + pageIndex + "in GFX page map");
+              throw new IOException("Can't find page " + pageIndex + " in GFX page map");
             }
             output.putArchiveEntry(new ZipArchiveEntry(entry.getName()));
             IOUtils.copy(new ByteArrayInputStream(page.packGfxData()), output);
             output.closeArchiveEntry();
           } else {
-            if (normalizedName.endsWith(".cfg") && baseItem != null) {
-              output.putArchiveEntry(new ZipArchiveEntry(entry.getName()));
-              IOUtils.copy(new ByteArrayInputStream(baseItem.asConfig(readData(zipFile, entry))), output);
-              output.closeArchiveEntry();
-              configUpdated = true;
-            } else {
-              output.addRawArchiveEntry(entry, zipFile.getRawInputStream(entry));
-            }
+            output.addRawArchiveEntry(entry, zipFile.getRawInputStream(entry));
           }
         }
-      }
-      if (baseItem != null && !configUpdated && snaName != null) {
-        final String configName = snaName.substring(0, snaName.lastIndexOf(".")) + ".CFG";
-        output.putArchiveEntry(new ZipArchiveEntry(configName));
-        output.write(baseItem.asConfig());
-        output.closeArchiveEntry();
       }
     }
     output.finish();
@@ -214,21 +180,23 @@ public class FormatSpec256 extends Snapshot {
   }
 
   @Override
-  public void loadFromArray(final File srcFile, final Motherboard board, final VideoController vc,
-                            final byte[] array) throws IOException {
-    final Spec256Arch archive = new Spec256Arch(MainForm.BASE_ROM, array);
-    final BaseItem dbItem = APP_BASE.get(archive.getSha256().toLowerCase(Locale.ENGLISH));
-    if (dbItem == null) {
-      LOGGER.info("Application not found in Spec256 app base");
-    }
+  public void loadFromArray(
+      final File srcFile,
+      final Motherboard board,
+      final VideoController vc,
+      final byte[] array
+  ) throws IOException {
+    final RomData activeRom =
+        MainForm.BASE_ROM != null ? MainForm.BASE_ROM : board.getModules()[0].getRomData();
+    final Spec256Arch archive = new Spec256Arch(activeRom, array);
 
     LOGGER.info("Archive: " + archive);
     final SNAParser parser = archive.getParsedSna();
 
     if (archive.is128()) {
-      doModeSpec256_128(board);
+      this.doModeSpec256_128(board);
     } else {
-      doModeSpec256_48(board);
+      this.doModeSpec256_48(board);
     }
 
     final ZxPolyModule module = board.getModules()[0];
@@ -257,24 +225,29 @@ public class FormatSpec256 extends Snapshot {
     cpu.setIFF(iff, iff);
 
     final int[] pages =
-            archive.is128() ? new int[]{0, 1, 2, 3, 4, 5, 6, 7} : new int[]{5, 2, 0};
+        archive.is128() ? new int[] {0, 1, 2, 3, 4, 5, 6, 7} : new int[] {5, 2, 0};
 
     for (final int pageIndex : pages) {
-      archive.getGfxRamPages().stream()
-              .filter(x -> x.getPageIndex() == pageIndex)
-              .findFirst()
-              .ifPresent(p -> {
-                LOGGER.info("Detected RAM page: " + p.getPageIndex());
-                module.writeHeapPage(p.getPageIndex(), p.getOrigData());
-                module.writeGfxRamPage(decodeGfx(p));
-              });
+      final Optional<Spec256Arch.Spec256GfxOrigPage> gfxPage = archive.getGfxRamPages().stream()
+          .filter(x -> x.getPageIndex() == pageIndex)
+          .findFirst();
+      if (gfxPage.isPresent()) {
+        final Spec256Arch.Spec256GfxOrigPage page = gfxPage.get();
+        LOGGER.info("Detected RAM page: " + page.getPageIndex());
+        module.writeHeapPage(page.getPageIndex(), page.getOrigData());
+        module.writeGfxRamPage(decodeGfx(page));
+      } else if (archive.is128()) {
+        final byte[] ramPage = Spec256Arch.findRam(pageIndex, parser);
+        module.writeHeapPage(pageIndex, ramPage);
+        module.fillGfxRamPageFromMainRam(pageIndex, ramPage);
+      }
     }
 
     module.makeCopyOfRomToGfxRom();
     if (!archive.getGfxRoms().isEmpty()) {
       LOGGER.info("provided adapted ROM");
       archive.getGfxRoms()
-              .forEach(x -> module.writeGfxRomPage(decodeGfx(x)));
+          .forEach(x -> module.writeGfxRomPage(decodeGfx(x)));
     }
 
     if (archive.is128()) {
@@ -292,8 +265,7 @@ public class FormatSpec256 extends Snapshot {
       final int lowPc;
       final int highPc;
       if (spValue < 0x4000) {
-        // ROM area
-        final byte[] romData = MainForm.BASE_ROM.getAsArray();
+        final byte[] romData = activeRom.getAsArray();
         lowPc = romData[spValue] & 0xFF;
         spValue = (spValue + 1) & 0xFFFF;
         highPc = romData[spValue] & 0xFF;
@@ -312,14 +284,12 @@ public class FormatSpec256 extends Snapshot {
     }
     LOGGER.info("Interrupt mode: " + parser.getINTMODE());
 
-
     board.set3D00(0b1_00_000_0_1, true);
     vc.setBorderColor(parser.getBORDERCOLOR() & 7);
-
     vc.setVideoMode(ZxPolyConstants.VIDEOMODE_SPEC256);
 
     final Optional<Spec256Arch.Spec256Bkg> bkg = archive.getBackgrounds().stream()
-            .min(Comparator.comparingInt(Spec256Arch.Spec256Bkg::getIndex));
+        .min(Comparator.comparingInt(Spec256Arch.Spec256Bkg::getIndex));
     if (bkg.isPresent()) {
       LOGGER.info("Detected GFX background image");
       VideoController.setGfxBack(bkg.get());
@@ -328,39 +298,26 @@ public class FormatSpec256 extends Snapshot {
       VideoController.setGfxBack(null);
     }
 
-    board.setGfxAlignParams(findProperty(archive, "zxpAlignRegs", dbItem, "1PSsT"));
-
-    VideoController
-            .setGfxBackOverFF(!"0".equals(findProperty(archive, "BkOverFF", dbItem, "0")));
-
-    VideoController
-            .setGfxHideSameInkPaper(
-                    !"0".equals(findProperty(archive, "HideSameInkPaper", dbItem, "1")));
-
+    VideoController.setGfxBackOverFF(!"0".equals(this.findProperty(archive, "BkOverFF", "0")));
+    VideoController.setGfxHideSameInkPaper(
+        !"0".equals(this.findProperty(archive, "HideSameInkPaper", "1")));
     VideoController.setGfxDownColorsMixed(
-            safeParseInt(findProperty(archive, "DownColorsMixed", dbItem, "0"), 0));
-
+        this.safeParseInt(this.findProperty(archive, "DownColorsMixed", "0"), 0));
     VideoController.setGfxUpColorsMixed(
-            safeParseInt(findProperty(archive, "UpColorsMixed", dbItem, "64"), 64));
+        this.safeParseInt(this.findProperty(archive, "UpColorsMixed", "64"), 64));
+    VideoController.setGfxPaper00InkFF(
+        !"0".equals(this.findProperty(
+            archive,
+            "Paper00InkFF",
+            this.defaultPaper00InkFF(archive.getSnaName(), bkg.isPresent()))));
 
-    VideoController
-            .setGfxPaper00InkFF(!"0".equals(
-                    findProperty(archive, "Paper00InkFF", dbItem, bkg.isPresent() ? "0" : "1")));
+    final boolean leveledXor = !"0".equals(this.findProperty(archive, "GFXLeveledXOR", "0"));
+    final boolean leveledOr = !"0".equals(this.findProperty(archive, "GFXLeveledOR", "0"));
+    final boolean leveledAnd = !"0".equals(this.findProperty(archive, "GFXLeveledAND", "0"));
+    board.setGfxLeveledLogicalOps(leveledXor, leveledOr, leveledAnd);
 
-    final boolean leveledXor = !"0".equals(
-            findProperty(archive, "GFXLeveledXOR", dbItem, "0"));
+    cpu.syncGfxStateFromMain();
 
-    final boolean leveledAnd = !"0".equals(
-            findProperty(archive, "GFXLeveledAND", dbItem, "0"));
-
-    final boolean leveledOr = !"0".equals(
-            findProperty(archive, "GFXLeveledOR", dbItem, "0"));
-
-    board.setGfxLeveledLogicalOps(leveledXor, leveledAnd, leveledOr);
-
-    board.syncGfxCpuState(cpu);
-
-    lastBaseItem = dbItem;
     lastReadSnapshot = array;
   }
 
@@ -369,16 +326,26 @@ public class FormatSpec256 extends Snapshot {
     return mode == BoardMode.SPEC256;
   }
 
-  private String findProperty(final Spec256Arch arch, final String name, final BaseItem baseItem,
-                              final String dflt) {
-    return arch.getProperties()
-            .getProperty(name,
-                    baseItem == null ? dflt : baseItem.findProperty(name, dflt));
+  private String findProperty(final Spec256Arch arch, final String name, final String dflt) {
+    return arch.getProperties().getProperty(name, dflt);
+  }
+
+  private String defaultPaper00InkFF(final String snaName, final boolean hasBackground) {
+    return this.isPaper00InkFfOffBySnapshot(snaName) || hasBackground ? "0" : "1";
+  }
+
+  private boolean isPaper00InkFfOffBySnapshot(final String snaName) {
+    final String name = snaName.toLowerCase(Locale.ENGLISH);
+    return name.contains("booty")
+        || name.contains("cybernoid_ii")
+        || name.contains("cybernoidii")
+        || name.startsWith("eaglesn")
+        || name.startsWith("rene");
   }
 
   private int safeParseInt(final String str, final int dflt) {
     try {
-      return Integer.parseInt(str.trim());
+      return Integer.parseInt(str.strip());
     } catch (NumberFormatException ex) {
       return dflt;
     }
@@ -390,15 +357,14 @@ public class FormatSpec256 extends Snapshot {
   }
 
   @Override
-  public byte[] saveToArray(Motherboard board, VideoController vc) throws IOException {
-    final byte[] origSnapshot = Objects.requireNonNull(lastReadSnapshot, "Can't find last read Spec256 snapshot");
+  public byte[] saveToArray(final Motherboard board, final VideoController vc) throws IOException {
+    final byte[] origSnapshot =
+        requireNonNull(lastReadSnapshot, "Can't find last read Spec256 snapshot");
 
-    switch (board.getBoardMode()) {
-      case SPEC256:
-        return makeSnapshotSpec256(requireNonNull(origSnapshot, "Unexpectedly not found base archive"), lastBaseItem, board, vc);
-      default:
-        throw new IOException("Unsupported board mode: " + board.getBoardMode());
+    if (board.getBoardMode() == BoardMode.SPEC256) {
+      return makeSnapshotSpec256(origSnapshot, board, vc);
     }
+    throw new IOException("Unsupported board mode: " + board.getBoardMode());
   }
 
   @Override
@@ -409,73 +375,11 @@ public class FormatSpec256 extends Snapshot {
   @Override
   public boolean accept(final File f) {
     return f != null
-            && (f.isDirectory() || f.getName().toLowerCase(Locale.ENGLISH).endsWith(".zip"));
+        && (f.isDirectory() || f.getName().toLowerCase(Locale.ENGLISH).endsWith(".zip"));
   }
 
   @Override
   public String getDescription() {
     return "Spec256 archive (*.zip)";
   }
-
-  private static class BaseItem {
-    private static final Pattern PATTERN = Pattern.compile(
-            "^\\s*(\\S+)\\s*,\\s*([0-9a-f]+)\\s*(?:,\\s*([\\S]+)\\s*)?$");
-    private final String name;
-    private final String sha256;
-    private final Properties properties;
-
-    private BaseItem(
-            final String name,
-            final String sha256,
-            final String defaultPropertiesList
-    ) {
-      this.name = name;
-      this.sha256 = sha256;
-      this.properties = new Properties();
-      if (defaultPropertiesList != null && !defaultPropertiesList.trim().isEmpty()) {
-        for (final String line : defaultPropertiesList.split(";")) {
-          final String trimmed = line.trim();
-          if (!trimmed.isEmpty()) {
-            final String[] pair = trimmed.split("=");
-            if (pair.length != 2) {
-              throw new Error("Can't find name-value: " + trimmed);
-            } else {
-              this.properties.setProperty(pair[0].trim(), pair[1].trim());
-            }
-          }
-        }
-      }
-    }
-
-    private String findProperty(final String name, final String dflt) {
-      return this.properties.getProperty(name, dflt);
-    }
-
-    public byte[] asConfig(final byte[] configData) {
-      try {
-        final Properties parsed = new Properties();
-        parsed.load(new StringReader(new String(configData, StandardCharsets.UTF_8)));
-
-        for (final String name : this.properties.stringPropertyNames()) {
-          parsed.setProperty(name, this.properties.getProperty(name));
-        }
-        return parsed.stringPropertyNames()
-                .stream()
-                .map(x -> x + '=' + parsed.getProperty(x))
-                .collect(Collectors.joining("\n"))
-                .getBytes(StandardCharsets.UTF_8);
-      } catch (IOException ex) {
-        throw new Error("Unexpected error during config property save", ex);
-      }
-    }
-
-    public byte[] asConfig() {
-      return this.properties.stringPropertyNames()
-              .stream()
-              .map(x -> x + '=' + this.properties.getProperty(x))
-              .collect(Collectors.joining("\n"))
-              .getBytes(StandardCharsets.UTF_8);
-    }
-  }
-
 }

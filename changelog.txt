@@ -1,3 +1,8 @@
+__2.4.2 (SNAPSHOT)__
+
+- improved Spec256 emulation accuracy and reduced CPU usage by replacing multi-CPU simulation with built-in Z80_GFX mode
+- fixed Spec256 games such as Renegade showing yellow attribute ink instead of black sprite edges when Paper00InkFF was left on by default
+
 __2.4.1 (04-oct-2026)__
 
 - "Try use less resources" sleeps until the next frame instead of waking continuously, and steady borders use less CPU

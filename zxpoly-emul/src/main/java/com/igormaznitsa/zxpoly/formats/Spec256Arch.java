@@ -243,7 +243,7 @@ public class Spec256Arch {
     return null;
   }
 
-  private static byte[] findRam(final int pageIndex, final SNAParser parsedSna) {
+  static byte[] findRam(final int pageIndex, final SNAParser parsedSna) {
     if (pageIndex == 5) {
       return copyOfRange(parsedSna.ramdump, 0x0000, 0x4000);
     } else if (pageIndex == 2) {

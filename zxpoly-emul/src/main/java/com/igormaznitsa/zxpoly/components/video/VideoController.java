@@ -1083,6 +1083,10 @@ public final class VideoController extends JComponent
     gfxPaper00InkFF = flag;
   }
 
+  public static boolean isGfxPaper00InkFF() {
+    return gfxPaper00InkFF;
+  }
+
   public static void setGfxHideSameInkPaper(final boolean flag) {
     gfxHideSameInkPaper = flag;
   }

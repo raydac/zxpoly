@@ -39,47 +39,12 @@ public class Z80Test extends AbstractZ80Test {
     final Z80 cpu = new Z80(new Z80CPUBus() {
 
       @Override
-      public int postProcessXor(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-        return result;
-      }
-
-      @Override
-      public int postProcessAnd(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-        return result;
-      }
-
-      @Override
-      public int postProcessOr(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-        return result;
-      }
-
-      @Override
-      public int readRegPortAddr(Z80 cpu, int ctx, int reg, int valueInReg) {
-        return valueInReg;
-      }
-
-      @Override
       public byte readMemory(Z80 cpu, int ctx, int address, boolean m1, boolean cmdOrPrefix) {
         return 0;
       }
 
       @Override
       public void writeMemory(Z80 cpu, int ctx, int address, byte data) {
-      }
-
-      @Override
-      public int readPtr(Z80 cpu, int ctx, int reg, int valueInReg) {
-        return valueInReg;
-      }
-
-      @Override
-      public int readSpecRegValue(Z80 cpu, int ctx, int reg, int origValue) {
-        return origValue;
-      }
-
-      @Override
-      public int readSpecRegPairValue(Z80 cpu, int ctx, int regPair, int origValue) {
-        return origValue;
       }
 
       @Override
@@ -5662,28 +5627,8 @@ public class Z80Test extends AbstractZ80Test {
     final Z80 cpu = new Z80(new Z80CPUBus() {
 
       @Override
-      public int postProcessXor(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-        return result;
-      }
-
-      @Override
-      public int postProcessAnd(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-        return result;
-      }
-
-      @Override
-      public int postProcessOr(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-        return result;
-      }
-
-      @Override
       public void onInterrupt(Z80 cpu, int ctx, boolean nmi) {
 
-      }
-
-      @Override
-      public int readRegPortAddr(Z80 cpu, int ctx, int reg, int valueInReg) {
-        return valueInReg;
       }
 
       @Override
@@ -5694,21 +5639,6 @@ public class Z80Test extends AbstractZ80Test {
       @Override
       public void writeMemory(Z80 cpu, int ctx, int address, byte data) {
         memory[address] = data;
-      }
-
-      @Override
-      public int readPtr(Z80 cpu, int ctx, int reg, int valueInReg) {
-        return valueInReg;
-      }
-
-      @Override
-      public int readSpecRegValue(Z80 cpu, int ctx, int reg, int origValue) {
-        return origValue;
-      }
-
-      @Override
-      public int readSpecRegPairValue(Z80 cpu, int ctx, int regPair, int origValue) {
-        return origValue;
       }
 
       @Override
@@ -5765,28 +5695,8 @@ public class Z80Test extends AbstractZ80Test {
     final Z80 cpu = new Z80(new Z80CPUBus() {
 
       @Override
-      public int postProcessXor(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-        return result;
-      }
-
-      @Override
-      public int postProcessAnd(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-        return result;
-      }
-
-      @Override
-      public int postProcessOr(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-        return result;
-      }
-
-      @Override
       public void onInterrupt(Z80 cpu, int ctx, boolean nmi) {
 
-      }
-
-      @Override
-      public int readRegPortAddr(Z80 cpu, int ctx, int reg, int valueInReg) {
-        return valueInReg;
       }
 
       @Override
@@ -5797,21 +5707,6 @@ public class Z80Test extends AbstractZ80Test {
       @Override
       public void writeMemory(Z80 cpu, int ctx, int address, byte data) {
         memory[address] = data;
-      }
-
-      @Override
-      public int readPtr(Z80 cpu, int ctx, int reg, int valueInReg) {
-        return valueInReg;
-      }
-
-      @Override
-      public int readSpecRegValue(Z80 cpu, int ctx, int reg, int origValue) {
-        return origValue;
-      }
-
-      @Override
-      public int readSpecRegPairValue(Z80 cpu, int ctx, int regPair, int origValue) {
-        return origValue;
       }
 
       @Override
@@ -5879,28 +5774,8 @@ public class Z80Test extends AbstractZ80Test {
     final Z80 cpu = new Z80(new Z80CPUBus() {
 
       @Override
-      public int postProcessXor(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-        return result;
-      }
-
-      @Override
-      public int postProcessAnd(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-        return result;
-      }
-
-      @Override
-      public int postProcessOr(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-        return result;
-      }
-
-      @Override
       public void onInterrupt(Z80 cpu, int ctx, boolean nmi) {
 
-      }
-
-      @Override
-      public int readRegPortAddr(Z80 cpu, int ctx, int reg, int valueInReg) {
-        return valueInReg;
       }
 
       @Override
@@ -5911,21 +5786,6 @@ public class Z80Test extends AbstractZ80Test {
       @Override
       public void writeMemory(Z80 cpu, int ctx, int address, byte data) {
         memory[address] = data;
-      }
-
-      @Override
-      public int readPtr(Z80 cpu, int ctx, int reg, int valueInReg) {
-        return valueInReg;
-      }
-
-      @Override
-      public int readSpecRegValue(Z80 cpu, int ctx, int reg, int origValue) {
-        return origValue;
-      }
-
-      @Override
-      public int readSpecRegPairValue(Z80 cpu, int ctx, int regPair, int origValue) {
-        return origValue;
       }
 
       @Override
@@ -6008,26 +5868,6 @@ public class Z80Test extends AbstractZ80Test {
     final Z80 cpu = new Z80(new Z80CPUBus() {
 
       @Override
-      public int postProcessXor(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-        return result;
-      }
-
-      @Override
-      public int postProcessAnd(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-        return result;
-      }
-
-      @Override
-      public int postProcessOr(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-        return result;
-      }
-
-      @Override
-      public int readRegPortAddr(Z80 cpu, int ctx, int reg, int valueInReg) {
-        return valueInReg;
-      }
-
-      @Override
       public void onInterrupt(Z80 cpu, int ctx, boolean nmi) {
 
       }
@@ -6040,21 +5880,6 @@ public class Z80Test extends AbstractZ80Test {
       @Override
       public void writeMemory(Z80 cpu, int ctx, int address, byte data) {
         memory[address] = data;
-      }
-
-      @Override
-      public int readPtr(Z80 cpu, int ctx, int reg, int valueInReg) {
-        return valueInReg;
-      }
-
-      @Override
-      public int readSpecRegValue(Z80 cpu, int ctx, int reg, int origValue) {
-        return origValue;
-      }
-
-      @Override
-      public int readSpecRegPairValue(Z80 cpu, int ctx, int regPair, int origValue) {
-        return origValue;
       }
 
       @Override

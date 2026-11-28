@@ -17,9 +17,9 @@
 
 package com.igormaznitsa.z80;
 
-import java.util.Arrays;
-
 import static org.junit.Assert.assertFalse;
+
+import java.util.Arrays;
 
 public final class TestBus implements Z80CPUBus {
 
@@ -45,11 +45,6 @@ public final class TestBus implements Z80CPUBus {
     }
   }
 
-  @Override
-  public int readRegPortAddr(Z80 cpu, int ctx, int reg, int valueInReg) {
-    return valueInReg;
-  }
-
   public void resetRETIFlag() {
     this.reti = false;
   }
@@ -67,37 +62,6 @@ public final class TestBus implements Z80CPUBus {
   @Override
   public void writeMemory(final Z80 cpu, final int ctx, final int address, final byte data) {
     this.memory[address] = data;
-  }
-
-  @Override
-  public int readPtr(Z80 cpu, int ctx, int reg, int valueInReg) {
-    return valueInReg;
-  }
-
-
-  @Override
-  public int postProcessXor(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-    return result;
-  }
-
-  @Override
-  public int postProcessAnd(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-    return result;
-  }
-
-  @Override
-  public int postProcessOr(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-    return result;
-  }
-
-  @Override
-  public int readSpecRegValue(Z80 cpu, int ctx, int reg, int origValue) {
-    return origValue;
-  }
-
-  @Override
-  public int readSpecRegPairValue(Z80 cpu, int ctx, int regPair, int origValue) {
-    return origValue;
   }
 
   @Override

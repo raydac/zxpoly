@@ -75,11 +75,9 @@ Emulator supports two system properties:
     <li><b>zxpoly.int.ticks</b> number of INT ticks between screen refresh request</li>
 </ul>
 <h3>Emulation of Spec256</h3>
-Since 2.0.1 version, the emulator provides minimalistic support for <a
+Since 2.0.1 version, the emulator supports <a
         href="http://www.emulatronia.com/emusdaqui/spec256/index-eng.htm">Spec256</a> games. <a
         href="http://www.emulatronia.com/emusdaqui/spec256/index-eng.htm">Spec256</a> games must be zipped and contain
-SNA file in its archive. Because emulation based on multiple (9) working in-parallel CPU (instead virtual 64 bit CPU
-in the
-original emulator), some games can work not well and they need some extra tuning on register synchronization level.
+SNA and GFX files in the archive. Spec256 mode runs a single Z80 CPU with integrated 64-bit Z80_GFX bitplane data path.
 </body>
 </html>

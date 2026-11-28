@@ -22,19 +22,20 @@ public interface Z80CPUBus {
 
   void writeMemory(Z80 cpu, int ctx, int address, byte data);
 
-  int readPtr(Z80 cpu, int ctx, int reg, int valueInReg);
+  default long readGfxMemory(
+      final Z80 cpu,
+      final int ctx,
+      final int address,
+      final int mainByte,
+      final long gfxAddressHigh,
+      final long gfxAddressLow,
+      final boolean indexedByPair
+  ) {
+    return Z80Gfx.broadcastByte(mainByte);
+  }
 
-  int readSpecRegValue(Z80 cpu, int ctx, int reg, int origValue);
-
-  int readSpecRegPairValue(Z80 cpu, int ctx, int regPair, int origValue);
-
-  int readRegPortAddr(Z80 cpu, int ctx, int reg, int valueInReg);
-
-  int postProcessXor(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result);
-
-  int postProcessAnd(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result);
-
-  int postProcessOr(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result);
+  default void writeGfxMemory(final Z80 cpu, final int ctx, final int address, final long data) {
+  }
 
   byte readPort(Z80 cpu, int ctx, int port);
 

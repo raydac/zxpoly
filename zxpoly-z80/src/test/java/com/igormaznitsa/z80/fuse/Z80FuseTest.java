@@ -13,6 +13,7 @@ import static org.junit.Assert.fail;
 import com.igormaznitsa.z80.Pair;
 import com.igormaznitsa.z80.Z80;
 import com.igormaznitsa.z80.Z80CPUBus;
+import com.igormaznitsa.z80.Z80Gfx;
 import java.io.BufferedReader;
 import java.io.EOFException;
 import java.io.IOException;
@@ -138,6 +139,140 @@ public class Z80FuseTest {
     }
   }
 
+  @Test
+  public void doAllTestsInNaturalGfxMode() {
+    for (final Pair<InfoIn, InfoExpected> test : testList) {
+      if (OUTDATED_FUSE_BLOCK_REPEAT.contains(test.getLeft().name)) {
+        continue;
+      }
+      this.verifyNaturalGfxEquivalence(test.getLeft(), test.getRight());
+    }
+  }
+
+  private void verifyNaturalGfxEquivalence(final InfoIn in, final InfoExpected expected) {
+    final byte[] areaRam = new byte[0x10000];
+    final long[] areaGfxRam = new long[0x10000];
+    final byte[] areaIoRd = new byte[0x10000];
+    final byte[] areaIoWr = new byte[0x10000];
+
+    expected.actions.stream()
+        .filter(x -> x.type == InfoExpected.ActionType.PR)
+        .forEach(x -> areaIoRd[x.address] = (byte) x.data);
+
+    final Z80 cpu = new Z80(new Z80CPUBus() {
+      @Override
+      public byte readMemory(
+          final Z80 cpuInstance,
+          final int ctx,
+          final int address,
+          final boolean m1,
+          final boolean cmdOrPrefix
+      ) {
+        return areaRam[address & 0xFFFF];
+      }
+
+      @Override
+      public void writeMemory(
+          final Z80 cpuInstance,
+          final int ctx,
+          final int address,
+          final byte data
+      ) {
+        areaRam[address & 0xFFFF] = data;
+      }
+
+      @Override
+      public long readGfxMemory(
+          final Z80 cpuInstance,
+          final int ctx,
+          final int address,
+          final int mainByte,
+          final long gfxAddressHigh,
+          final long gfxAddressLow,
+          final boolean indexedByPair
+      ) {
+        return areaGfxRam[address & 0xFFFF];
+      }
+
+      @Override
+      public void writeGfxMemory(
+          final Z80 cpuInstance,
+          final int ctx,
+          final int address,
+          final long data
+      ) {
+        areaGfxRam[address & 0xFFFF] = data;
+      }
+
+      @Override
+      public byte readPort(final Z80 cpuInstance, final int ctx, final int port) {
+        return areaIoRd[port & 0xFFFF];
+      }
+
+      @Override
+      public void writePort(final Z80 cpuInstance, final int ctx, final int port, final byte data) {
+        areaIoWr[port & 0xFFFF] = data;
+      }
+
+      @Override
+      public byte onCPURequestDataLines(final Z80 cpuInstance, final int ctx) {
+        return 0;
+      }
+
+      @Override
+      public void onRETI(final Z80 cpuInstance, final int ctx) {
+      }
+
+      @Override
+      public void onInterrupt(final Z80 cpuInstance, final int ctx, final boolean nmi) {
+      }
+    });
+
+    cpu.doReset();
+    this.fillCpu(cpu, in);
+    for (int addr = 0; addr < 0x10000; addr++) {
+      areaGfxRam[addr] = Z80Gfx.broadcastByte(areaRam[addr]);
+    }
+    cpu.setGfxMode(true);
+
+    assertEquals("T-states in " + in.name, 0, this.executeForTstates(cpu, expected.tstates));
+    if (!this.checkCpuState(cpu, expected, true, true)) {
+      fail("Main CPU state mismatch in GFX mode for " + in.name);
+    }
+
+    for (int plane = 0; plane < Z80Gfx.LANES; plane++) {
+      assertEquals("Lane " + plane + " AF in " + in.name,
+          expected.af, cpu.getGfxRegisterPair(plane, Z80.REGPAIR_AF, false));
+      assertEquals("Lane " + plane + " BC in " + in.name,
+          expected.bc, cpu.getGfxRegisterPair(plane, Z80.REGPAIR_BC, false));
+      assertEquals("Lane " + plane + " DE in " + in.name,
+          expected.de, cpu.getGfxRegisterPair(plane, Z80.REGPAIR_DE, false));
+      assertEquals("Lane " + plane + " HL in " + in.name,
+          expected.hl, cpu.getGfxRegisterPair(plane, Z80.REGPAIR_HL, false));
+      assertEquals("Lane " + plane + " AF' in " + in.name,
+          expected.altAf, cpu.getGfxRegisterPair(plane, Z80.REGPAIR_AF, true));
+      assertEquals("Lane " + plane + " BC' in " + in.name,
+          expected.altBc, cpu.getGfxRegisterPair(plane, Z80.REGPAIR_BC, true));
+      assertEquals("Lane " + plane + " DE' in " + in.name,
+          expected.altDe, cpu.getGfxRegisterPair(plane, Z80.REGPAIR_DE, true));
+      assertEquals("Lane " + plane + " HL' in " + in.name,
+          expected.altHl, cpu.getGfxRegisterPair(plane, Z80.REGPAIR_HL, true));
+      assertEquals("Lane " + plane + " IX in " + in.name,
+          expected.ix, cpu.getGfxRegister(plane, Z80.REG_IX));
+      assertEquals("Lane " + plane + " IY in " + in.name,
+          expected.iy, cpu.getGfxRegister(plane, Z80.REG_IY));
+    }
+
+    expected.actions.stream()
+        .filter(x -> x.type == InfoExpected.ActionType.MW)
+        .forEach(x -> {
+          assertEquals("Main RAM in " + in.name + " at " + x.address,
+              x.data, areaRam[x.address] & 0xFF);
+          assertEquals("GFX RAM in " + in.name + " at " + x.address,
+              Z80Gfx.broadcastByte(x.data), areaGfxRam[x.address]);
+        });
+  }
+
   private void printTestHeader(final Pair<InfoIn, InfoExpected> test) {
     final StringBuilder buffer = new StringBuilder();
     buffer.append(test.getLeft().name);
@@ -174,26 +309,6 @@ public class Z80FuseTest {
       }
 
       @Override
-      public int readPtr(Z80 cpu, int ctx, int reg, int valueInReg) {
-        return valueInReg;
-      }
-
-      @Override
-      public int readSpecRegValue(Z80 cpu, int ctx, int reg, int origValue) {
-        return origValue;
-      }
-
-      @Override
-      public int readSpecRegPairValue(Z80 cpu, int ctx, int regPair, int origValue) {
-        return origValue;
-      }
-
-      @Override
-      public int readRegPortAddr(Z80 cpu, int ctx, int reg, int valueInReg) {
-        return valueInReg;
-      }
-
-      @Override
       public byte readPort(Z80 cpu, int ctx, int port) {
         return areaIoRd[port];
       }
@@ -216,21 +331,6 @@ public class Z80FuseTest {
       @Override
       public void onInterrupt(Z80 cpu, int ctx, boolean nmi) {
 
-      }
-
-      @Override
-      public int postProcessXor(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-        return result;
-      }
-
-      @Override
-      public int postProcessAnd(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-        return result;
-      }
-
-      @Override
-      public int postProcessOr(Z80 cpu, int ctx, int regIndex, int valueA, int value, int result) {
-        return result;
       }
     });
     cpu.doReset();

@@ -106,6 +106,8 @@ public final class Z80 {
   }
 
   private final Z80CPUBus bus;
+  private final Z80Gfx gfx = new Z80Gfx();
+  private boolean gfxMode;
   private int regA;
   private int regF;
   private int regB;
@@ -187,39 +189,9 @@ public final class Z80 {
     this.prevInSignals = cpu.prevInSignals;
     this.stepAllowsInterruption = cpu.stepAllowsInterruption;
     this.nmiTrigger = cpu.nmiTrigger;
+    this.gfxMode = cpu.gfxMode;
+    this.gfx.copyFrom(cpu.gfx);
     this.bus = cpu.bus;
-  }
-
-  /**
-   * Parse string with id of registers and prepare bit vector for it.
-   * main set: <b>A,F,B,C,D,E,H,L,1(F without C)</b>
-   * alt.set: <b>sa,f,b,c,d,e,h,l,0(F' without C)</b>
-   * special: <b>T(use PTR reg values from main CPU)</b>
-   * index: <b>X(high byte IX), x(lower byte IX),Y(high byte IY), y(lower byte IY)</b>
-   * spec: <b>P(PC),S(high byte SP),s(lower byte SP)</b>
-   *
-   * @param regs string where each char means register or its part
-   * @return formed bit vector
-   * @see #alignRegisterValuesWith(Z80, int)
-   * @since 2.0.1
-   */
-  public static int parseAndPackRegAlignValue(final String regs) {
-    final String allowedPositions = "AFBCDEHLXxYy10PSsafbcdehl";
-    final String trimmed = regs.trim();
-    int result = 0;
-    for (final char c : trimmed.toCharArray()) {
-      if (c == 'T') {
-        continue;
-      }
-      final int index = allowedPositions.indexOf(c);
-      if (index < 0) {
-        throw new IllegalArgumentException(
-            "Unexpected char: " + c + " expected one from '" + allowedPositions + "'");
-      } else {
-        result |= 1 << index;
-      }
-    }
-    return result;
   }
 
   private static boolean isHiLoFront(final int oldValue, final int newValue, final int mask) {
@@ -249,7 +221,77 @@ public final class Z80 {
     this.prevInSignals = sourceCpu.prevInSignals;
     this.stepAllowsInterruption = sourceCpu.stepAllowsInterruption;
     this.nmiTrigger = sourceCpu.nmiTrigger;
+    this.gfxMode = sourceCpu.gfxMode;
+    this.gfx.copyFrom(sourceCpu.gfx);
     return this;
+  }
+
+  public boolean isGfxMode() {
+    return this.gfxMode;
+  }
+
+  public void setGfxMode(final boolean enabled) {
+    this.gfxMode = enabled;
+    if (enabled) {
+      this.gfx.syncFromMain(this);
+    }
+  }
+
+  public void syncGfxStateFromMain() {
+    this.gfx.syncFromMain(this);
+  }
+
+  public boolean isGfxLeveledXor() {
+    return this.gfx.isLeveledXor();
+  }
+
+  public boolean isGfxLeveledOr() {
+    return this.gfx.isLeveledOr();
+  }
+
+  public boolean isGfxLeveledAnd() {
+    return this.gfx.isLeveledAnd();
+  }
+
+  public void setGfxLeveledLogicalOps(final boolean xor, final boolean or, final boolean and) {
+    this.gfx.setLeveledLogicalOps(xor, or, and);
+  }
+
+  public int getGfxRegister(final int plane, final int reg) {
+    return this.getGfxRegister(plane, reg, false);
+  }
+
+  public int getGfxRegister(final int plane, final int reg, final boolean alt) {
+    return this.gfx.getRegister(plane, reg, alt, this);
+  }
+
+  public void setGfxRegister(final int plane, final int reg, final int value) {
+    this.setGfxRegister(plane, reg, value, false);
+  }
+
+  public void setGfxRegister(final int plane, final int reg, final int value, final boolean alt) {
+    this.gfx.setRegister(plane, reg, value, alt);
+  }
+
+  public int getGfxRegisterPair(final int plane, final int regPair) {
+    return this.getGfxRegisterPair(plane, regPair, false);
+  }
+
+  public int getGfxRegisterPair(final int plane, final int regPair, final boolean alt) {
+    return this.gfx.getRegisterPair(plane, regPair, alt, this);
+  }
+
+  public void setGfxRegisterPair(final int plane, final int regPair, final int value) {
+    this.setGfxRegisterPair(plane, regPair, value, false);
+  }
+
+  public void setGfxRegisterPair(
+      final int plane,
+      final int regPair,
+      final int value,
+      final boolean alt
+  ) {
+    this.gfx.setRegisterPair(plane, regPair, value, alt);
   }
 
   public int getMemPtr() {
@@ -563,6 +605,7 @@ public final class Z80 {
         this.regF = 0xFF;
         this.altA = 0xFF;
         this.altF = 0xFF;
+        this.gfx.resetAccumulatorAndCarry();
       }
       break;
       default: {
@@ -606,11 +649,11 @@ public final class Z80 {
       }
       break;
       case 2: {
-        final int vector = ((_readSpecRegValue(ctx, REG_I, this.regI) & 0xFF) << 8)
+        final int vector = ((this.regI & 0xFF) << 8)
             | (this.bus.onCPURequestDataLines(this, ctx) & 0xFF);
-        final int address = _readmem16(ctx, vector);
+        final int address = this._readmem16(ctx, vector);
         this.setMemPtr(address);
-        _call(ctx, address);
+        this._call(ctx, address);
         this.tiStates++;
       }
       break;
@@ -632,10 +675,10 @@ public final class Z80 {
   private void _nmi(final int ctx) {
     this.bus.onInterrupt(this, ctx, true);
 
-    _resetHalt();
+    this._resetHalt();
     this.iff1 = false;
     this.nmiTrigger = false;
-    _call(ctx, 0x66);
+    this._call(ctx, 0x66);
     this.tiStates += 5;
   }
 
@@ -644,8 +687,22 @@ public final class Z80 {
     this.tiStates += 3;
   }
 
+  private void _writemem8Gfx(
+      final int ctx,
+      final int address,
+      final int mainValue,
+      final long gfxValue
+  ) {
+    final int maskedAddress = address & 0xFFFF;
+    this.bus.writeMemory(this, ctx, maskedAddress, (byte) mainValue);
+    if (this.gfxMode) {
+      this.bus.writeGfxMemory(this, ctx, maskedAddress, gfxValue);
+    }
+    this.tiStates += 3;
+  }
+
   private int _readNextPcAddressedWord(final int ctx) {
-    return readInstrOrPrefix(ctx, false) | (readInstrOrPrefix(ctx, false) << 8);
+    return this.readInstrOrPrefix(ctx, false) | (this.readInstrOrPrefix(ctx, false) << 8);
   }
 
   private void _writemem16(final int ctx, final int address, final int value) {
@@ -654,23 +711,18 @@ public final class Z80 {
   }
 
   private void _call(final int ctx, final int address) {
-    final int sp = (_readPtr(ctx, REG_SP, this.regSP) - 2) & 0xFFFF;
-    _writemem8(ctx, sp, (byte) this.regPC);
-    _writemem8(ctx, sp + 1, (byte) (this.regPC >> 8));
+    final int sp = (this.regSP - 2) & 0xFFFF;
+    final int pcLo = this.regPC & 0xFF;
+    final int pcHi = (this.regPC >>> 8) & 0xFF;
+    if (this.gfxMode) {
+      this._writemem8Gfx(ctx, sp, pcLo, Z80Gfx.broadcastByte(pcLo));
+      this._writemem8Gfx(ctx, sp + 1, pcHi, Z80Gfx.broadcastByte(pcHi));
+    } else {
+      this._writemem8(ctx, sp, (byte) pcLo);
+      this._writemem8(ctx, sp + 1, (byte) pcHi);
+    }
     this.regPC = address;
     this.regSP = sp;
-  }
-
-  private int _readSpecRegValue(final int ctx, final int reg, final int origValue) {
-    return this.bus.readSpecRegValue(this, ctx, reg, origValue);
-  }
-
-  private int _readSpecRegPairValue(final int ctx, final int regPair, final int origValue) {
-    return this.bus.readSpecRegPairValue(this, ctx, regPair, origValue);
-  }
-
-  private int _portAddrFromReg(final int ctx, final int reg, final int origValue) {
-    return this.bus.readRegPortAddr(this, ctx, reg, origValue);
   }
 
   private int _readport(final int ctx, final int port) {
@@ -690,8 +742,35 @@ public final class Z80 {
     return result;
   }
 
+  private int _readmem8Gfx(final int ctx, final int address) {
+    final int maskedAddress = address & 0xFFFF;
+    final int result = this.bus.readMemory(this, ctx, maskedAddress, false, false) & 0xFF;
+    if (this.gfxMode) {
+      this.gfx.latchOperand(
+          this.bus.readGfxMemory(this, ctx, maskedAddress, result, 0L, 0L, false));
+    }
+    this.tiStates += 3;
+    return result;
+  }
+
+  private int _readmem8GfxIndexed(
+      final int ctx,
+      final int address,
+      final long gfxHigh,
+      final long gfxLow
+  ) {
+    final int maskedAddress = address & 0xFFFF;
+    final int result = this.bus.readMemory(this, ctx, maskedAddress, false, false) & 0xFF;
+    if (this.gfxMode) {
+      this.gfx.latchOperand(
+          this.bus.readGfxMemory(this, ctx, maskedAddress, result, gfxHigh, gfxLow, true));
+    }
+    this.tiStates += 3;
+    return result;
+  }
+
   private int _readmem16(final int ctx, final int address) {
-    return _readmem8(ctx, address) | (_readmem8(ctx, address + 1) << 8);
+    return this._readmem8(ctx, address) | (this._readmem8(ctx, address + 1) << 8);
   }
 
   private int _read_ixiy_d(final int ctx) {
@@ -765,99 +844,34 @@ public final class Z80 {
     return result;
   }
 
-  private int _readPtr(final int ctx, final int reg, final int origValue) {
-    return this.bus.readPtr(this, ctx, reg, origValue);
-  }
-
-  /**
-   * Set value of some registers from source CPU.
-   *
-   * @param src                 source CPU must not be null
-   * @param packedRegisterFlags bit flags describe needed registers
-   * @return the instance
-   * @see #parseAndPackRegAlignValue(String)
-   * @since 2.0.1
-   */
-  public Z80 alignRegisterValuesWith(final Z80 src, int packedRegisterFlags) {
-    this.cbDisplacementByte = src.cbDisplacementByte;
-    this.prefix = src.prefix;
-    this.iff1 = src.iff1;
-    this.iff2 = src.iff2;
-    this.im = src.im;
-    this.regI = src.regI;
-    this.regR = src.regR;
-    this.lastInstructionByte = src.lastInstructionByte;
-    this.lastM1InstructionByte = src.lastM1InstructionByte;
-    this.prevInSignals = src.prevInSignals;
-    this.stepAllowsInterruption = src.stepAllowsInterruption;
-    this.nmiTrigger = src.nmiTrigger;
-
-    if (packedRegisterFlags == 0) {
-      this.regPC = src.regPC;
-      this.regSP = src.regSP;
-    } else {
-      //"AFBCDEHL XxYy10PSs afbcdehl"
-      int pos = 0;
-      while (packedRegisterFlags != 0) {
-        if ((packedRegisterFlags & 1) != 0) {
-          if (pos < 8) {
-            this.writeGp8(false, pos, src.readGp8(false, pos));
-          } else if (pos < 17) {
-            switch (pos - 8) {
-              case 0:
-                this.regIX = (this.regIX & 0xFF) | (src.regIX & 0xFF00);
-                break;
-              case 1:
-                this.regIX = (this.regIX & 0xFF00) | (src.regIX & 0xFF);
-                break;
-              case 2:
-                this.regIY = (this.regIY & 0xFF) | (src.regIY & 0xFF00);
-                break;
-              case 3:
-                this.regIY = (this.regIY & 0xFF00) | (src.regIY & 0xFF);
-                break;
-              case 4:
-                this.regF = (this.regF & FLAG_C) | (src.regF & ~FLAG_C);
-                break;
-              case 5:
-                this.altF = (this.altF & FLAG_C) | (src.altF & ~FLAG_C);
-                break;
-              case 6:
-                this.regPC = src.regPC;
-                break;
-              case 7:
-                this.regSP = (this.regSP & 0xFF) | (src.regSP & 0xFF00);
-                break;
-              case 8:
-                this.regSP = (this.regSP & 0xFF00) | (src.regSP & 0xFF);
-                break;
-              default:
-                throw new Error("Unexpected state");
-            }
-          } else {
-            final int reg = pos - 17;
-            this.writeGp8(true, reg, src.readGp8(true, reg));
-          }
-        }
-        packedRegisterFlags >>>= 1;
-        pos++;
-      }
-    }
-    return this;
-  }
-
   private int readReg8(final int ctx, final int r) {
     switch (r) {
       case 0:
+        if (this.gfxMode) {
+          this.gfx.latchOperand(this.gfx.getRegB());
+        }
         return this.regB;
       case 1:
+        if (this.gfxMode) {
+          this.gfx.latchOperand(this.gfx.getRegC());
+        }
         return this.regC;
       case 2:
+        if (this.gfxMode) {
+          this.gfx.latchOperand(this.gfx.getRegD());
+        }
         return this.regD;
       case 3:
+        if (this.gfxMode) {
+          this.gfx.latchOperand(this.gfx.getRegE());
+        }
         return this.regE;
       case 4: {
-        switch (this.normalizedPrefix()) {
+        final int pref = this.normalizedPrefix();
+        if (this.gfxMode) {
+          this.gfx.latchOperand(this.gfx.readReg8ByOpcodeIndex(4, pref));
+        }
+        switch (pref) {
           case 0x00:
             return this.regH;
           case 0xDD:
@@ -868,7 +882,11 @@ public final class Z80 {
       }
       break;
       case 5: {
-        switch (this.normalizedPrefix()) {
+        final int pref = this.normalizedPrefix();
+        if (this.gfxMode) {
+          this.gfx.latchOperand(this.gfx.readReg8ByOpcodeIndex(5, pref));
+        }
+        switch (pref) {
           case 0x00:
             return this.regL;
           case 0xDD:
@@ -881,27 +899,28 @@ public final class Z80 {
       case 6: {
         switch (this.normalizedPrefix()) {
           case 0x00: {
-            final int address = this._readPtr(ctx, REGPAIR_HL, this.getRegisterPair(REGPAIR_HL));
-            return this._readmem8(ctx, address);
+            final int address = this.getRegisterPair(REGPAIR_HL);
+            return this._readmem8GfxIndexed(ctx, address, this.gfx.getRegH(), this.gfx.getRegL());
           }
           case 0xDD: {
             this.tiStates += 5;
-            final int address =
-                this._readPtr(ctx, REG_IX, this.regIX) + (byte) this._read_ixiy_d(ctx);
+            final int address = this.regIX + (byte) this._read_ixiy_d(ctx);
             this.setMemPtr(address);
-            return this._readmem8(ctx, address);
+            return this._readmem8Gfx(ctx, address);
           }
           case 0xFD: {
             this.tiStates += 5;
-            final int address =
-                this._readPtr(ctx, REG_IY, this.regIY) + (byte) this._read_ixiy_d(ctx);
+            final int address = this.regIY + (byte) this._read_ixiy_d(ctx);
             this.setMemPtr(address);
-            return this._readmem8(ctx, address);
+            return this._readmem8Gfx(ctx, address);
           }
         }
       }
       break;
       case 7:
+        if (this.gfxMode) {
+          this.gfx.latchOperand(this.gfx.getRegA());
+        }
         return this.regA;
     }
     throw new Error("Unexpected prefix or R index [" + this.prefix + ':' + r + ']');
@@ -972,14 +991,14 @@ public final class Z80 {
     throw new Error("unexpected P index or prefix [" + this.prefix + ':' + p + ']');
   }
 
-  private int readHlPtr(final int ctx) {
+  private int readHlPtr() {
     switch (this.normalizedPrefix()) {
       case 0x00:
-        return this._readPtr(ctx, REGPAIR_HL, (this.regH << 8) | this.regL);
+        return (this.regH << 8) | this.regL;
       case 0xDD:
-        return this._readPtr(ctx, REG_IX, this.regIX);
+        return this.regIX;
       case 0xFD:
-        return this._readPtr(ctx, REG_IY, this.regIY);
+        return this.regIY;
     }
     throw new Error("Unexpected prefix:" + this.prefix);
   }
@@ -1030,23 +1049,36 @@ public final class Z80 {
     throw new Error("Unexpected P index or prefix [" + this.prefix + ':' + p + ']');
   }
 
-  private void writeReg8(final int ctx, final int r, final int value) {
+  private void writeReg8(final int ctx, final int r, final int value, final long gfxValue) {
     switch (r) {
       case 0:
         this.regB = value & 0xFF;
+        if (this.gfxMode) {
+          this.gfx.writeReg8ByOpcodeIndex(0, 0x00, false, gfxValue);
+        }
         return;
       case 1:
         this.regC = value & 0xFF;
+        if (this.gfxMode) {
+          this.gfx.writeReg8ByOpcodeIndex(1, 0x00, false, gfxValue);
+        }
         return;
       case 2:
         this.regD = value & 0xFF;
+        if (this.gfxMode) {
+          this.gfx.writeReg8ByOpcodeIndex(2, 0x00, false, gfxValue);
+        }
         return;
       case 3:
         this.regE = value & 0xFF;
+        if (this.gfxMode) {
+          this.gfx.writeReg8ByOpcodeIndex(3, 0x00, false, gfxValue);
+        }
         return;
-      case 4:
+      case 4: {
+        final int pref = this.normalizedPrefix();
         if (this.cbDisplacementByte < 0) {
-          switch (normalizedPrefix()) {
+          switch (pref) {
             case 0x00:
               this.regH = value & 0xFF;
               break;
@@ -1062,10 +1094,15 @@ public final class Z80 {
         } else {
           this.regH = value & 0xFF;
         }
+        if (this.gfxMode) {
+          this.gfx.writeReg8ByOpcodeIndex(4, pref, this.cbDisplacementByte >= 0, gfxValue);
+        }
         return;
-      case 5:
+      }
+      case 5: {
+        final int pref = this.normalizedPrefix();
         if (this.cbDisplacementByte < 0) {
-          switch (normalizedPrefix()) {
+          switch (pref) {
             case 0x00:
               this.regL = value & 0xFF;
               break;
@@ -1081,25 +1118,30 @@ public final class Z80 {
         } else {
           this.regL = value & 0xFF;
         }
+        if (this.gfxMode) {
+          this.gfx.writeReg8ByOpcodeIndex(5, pref, this.cbDisplacementByte >= 0, gfxValue);
+        }
         return;
-      case 6: { // (HL)
-        switch (normalizedPrefix()) {
+      }
+      case 6: {
+        switch (this.normalizedPrefix()) {
           case 0x00: {
-            final int address = _readPtr(ctx, REGPAIR_HL, this.getRegisterPair(REGPAIR_HL));
-            _writemem8(ctx, address,
-                (byte) value);
+            final int address = this.getRegisterPair(REGPAIR_HL);
+            this._writemem8Gfx(ctx, address, value, gfxValue);
             return;
           }
           case 0xDD: {
-            final int address = _readPtr(ctx, REG_IX, this.regIX) + (byte) value;
-            _writemem8(ctx, address, (byte) readInstrOrPrefix(ctx, false));
+            final int address = this.regIX + (byte) value;
+            final int imm = this.readInstrOrPrefix(ctx, false);
+            this._writemem8Gfx(ctx, address, imm, this.gfxMode ? Z80Gfx.broadcastByte(imm) : 0L);
             this.setMemPtr(address);
             this.tiStates += 2;
             return;
           }
           case 0xFD: {
-            final int address = _readPtr(ctx, REG_IY, this.regIY) + (byte) value;
-            _writemem8(ctx, address, (byte) readInstrOrPrefix(ctx, false));
+            final int address = this.regIY + (byte) value;
+            final int imm = this.readInstrOrPrefix(ctx, false);
+            this._writemem8Gfx(ctx, address, imm, this.gfxMode ? Z80Gfx.broadcastByte(imm) : 0L);
             this.setMemPtr(address);
             this.tiStates += 2;
             return;
@@ -1109,6 +1151,9 @@ public final class Z80 {
       break;
       case 7:
         this.regA = value & 0xFF;
+        if (this.gfxMode) {
+          this.gfx.setRegA(gfxValue);
+        }
         return;
     }
     throw new Error("unexpected P index or prefix [" + this.prefix + ':' + r + ']');
@@ -3833,12 +3878,15 @@ public final class Z80 {
     temp = this.regF;
     this.regF = this.altF;
     this.altF = temp;
+    if (this.gfxMode) {
+      this.gfx.exchangeAf();
+    }
   }
 
   private void doDJNZ(final int ctx) {
-    final int offset = (byte) readInstrOrPrefix(ctx, false);
+    final int offset = (byte) this.readInstrOrPrefix(ctx, false);
     this.tiStates++;
-    int b = _readSpecRegValue(ctx, REG_B, this.regB) & 0xFF;
+    int b = this.regB & 0xFF;
     final int address = (this.regPC + offset) & 0xFFFF;
     if (--b != 0) {
       this.regPC = address;
@@ -3846,11 +3894,14 @@ public final class Z80 {
       this.tiStates += 5;
     }
     this.regB = b & 0xFF;
+    if (this.gfxMode) {
+      this.gfx.setRegB(Z80Gfx.dec8(this.gfx.getRegB()));
+    }
   }
 
   private void doJR(final int ctx, final int cc) {
-    final int offset = (byte) readInstrOrPrefix(ctx, false);
-    if (checkCondition(cc)) {
+    final int offset = (byte) this.readInstrOrPrefix(ctx, false);
+    if (this.checkCondition(cc)) {
       final int address = (this.regPC + offset) & 0xFFFF;
       this.setMemPtr(address);
       this.regPC = address;
@@ -3859,7 +3910,7 @@ public final class Z80 {
   }
 
   private void doJR(final int ctx) {
-    final int offset = (byte) readInstrOrPrefix(ctx, false);
+    final int offset = (byte) this.readInstrOrPrefix(ctx, false);
     final int address = (this.regPC + offset) & 0xFFFF;
     this.regPC = address;
     this.setMemPtr(address);
@@ -3867,15 +3918,25 @@ public final class Z80 {
   }
 
   private void doLDRegPairByNextWord(final int ctx, final int p) {
-    final int value = _readNextPcAddressedWord(ctx);
-    writeReg16(p, value);
+    final int value = this._readNextPcAddressedWord(ctx);
+    this.writeReg16(p, value);
+    if (this.gfxMode) {
+      this.gfx.writePair(
+          p,
+          this.normalizedPrefix(),
+          Z80Gfx.broadcastByte(value >>> 8),
+          Z80Gfx.broadcastByte(value));
+    }
   }
 
   private void doADD_HL_RegPair(final int p) {
-    final int reg = readReg16(2);
-    final int value = readReg16(p);
+    final int reg = this.readReg16(2);
+    final int value = this.readReg16(p);
     final int result = reg + value;
-    writeReg16(2, result);
+    this.writeReg16(2, result);
+    if (this.gfxMode) {
+      this.gfx.addHlPair(p, this.normalizedPrefix(), this.regSP);
+    }
 
     final int c = reg ^ value ^ result;
     final int f = (byte) ((this.regF & FLAG_SZPV)
@@ -3890,8 +3951,8 @@ public final class Z80 {
   }
 
   private void doADC_HL_RegPair(final int p) {
-    final int x = readReg16(2);
-    final int y = readReg16(p);
+    final int x = this.readReg16(2);
+    final int y = this.readReg16(p);
 
     final int z = x + y + (this.regF & FLAG_C);
 
@@ -3904,7 +3965,10 @@ public final class Z80 {
 
     this.internalRegQ = f;
     this.regF = f & 0xFF;
-    writeReg16(2, z);
+    this.writeReg16(2, z);
+    if (this.gfxMode) {
+      this.gfx.adcHlPair(p, this.regSP);
+    }
 
     this.setMemPtr(x + 1);
 
@@ -3912,8 +3976,8 @@ public final class Z80 {
   }
 
   private void doSBC_HL_RegPair(final int p) {
-    final int x = readReg16(2);
-    final int y = readReg16(p);
+    final int x = this.readReg16(2);
+    final int y = this.readReg16(p);
 
     final int z = x - y - (this.regF & FLAG_C);
     int c = x ^ y ^ z;
@@ -3926,7 +3990,10 @@ public final class Z80 {
     f |= FTABLE_OVERFLOW[c >>> 15];
     f |= c >>> (16 - FLAG_C_SHIFT);
 
-    writeReg16(2, z);
+    this.writeReg16(2, z);
+    if (this.gfxMode) {
+      this.gfx.sbcHlPair(p, this.regSP);
+    }
     this.internalRegQ = f;
     this.regF = f & 0xFF;
 
@@ -3935,22 +4002,43 @@ public final class Z80 {
     this.tiStates += 7;
   }
 
-  private void writeReg8_forLdReg8Instruction(final int ctx, final int r, final int value) {
+  private void writeReg8_forLdReg8Instruction(
+      final int ctx,
+      final int r,
+      final int value,
+      final long gfxValue
+  ) {
     switch (r) {
       case 0:
         this.regB = value & 0xFF;
+        if (this.gfxMode) {
+          this.gfx.writeReg8ByOpcodeIndex(0, 0x00, false, gfxValue);
+        }
         return;
       case 1:
         this.regC = value & 0xFF;
+        if (this.gfxMode) {
+          this.gfx.writeReg8ByOpcodeIndex(1, 0x00, false, gfxValue);
+        }
         return;
       case 2:
         this.regD = value & 0xFF;
+        if (this.gfxMode) {
+          this.gfx.writeReg8ByOpcodeIndex(2, 0x00, false, gfxValue);
+        }
         return;
       case 3:
         this.regE = value & 0xFF;
+        if (this.gfxMode) {
+          this.gfx.writeReg8ByOpcodeIndex(3, 0x00, false, gfxValue);
+        }
         return;
-      case 4:
-        switch (normalizedPrefix()) {
+      case 4: {
+        final int pref = this.normalizedPrefix();
+        if (this.gfxMode) {
+          this.gfx.writeReg8ByOpcodeIndex(4, pref, false, gfxValue);
+        }
+        switch (pref) {
           case 0x00:
             this.regH = value & 0xFF;
             return;
@@ -3961,9 +4049,14 @@ public final class Z80 {
             this.regIY = ((value & 0xFF) << 8) | (this.regIY & 0x00FF);
             return;
         }
-        break;
-      case 5:
-        switch (normalizedPrefix()) {
+      }
+      break;
+      case 5: {
+        final int pref = this.normalizedPrefix();
+        if (this.gfxMode) {
+          this.gfx.writeReg8ByOpcodeIndex(5, pref, false, gfxValue);
+        }
+        switch (pref) {
           case 0x00:
             this.regL = value & 0xFF;
             return;
@@ -3974,25 +4067,23 @@ public final class Z80 {
             this.regIY = (this.regIY & 0xFF00) | (value & 0xFF);
             return;
         }
-        break;
-      case 6: { // (HL)
-        switch (normalizedPrefix()) {
+      }
+      break;
+      case 6: {
+        switch (this.normalizedPrefix()) {
           case 0x00:
-            _writemem8(ctx, _readPtr(ctx, REGPAIR_HL, this.getRegisterPair(REGPAIR_HL)),
-                (byte) value);
+            this._writemem8Gfx(ctx, this.getRegisterPair(REGPAIR_HL), value, gfxValue);
             return;
           case 0xDD: {
-            final int address =
-                _readPtr(ctx, REG_IX, this.regIX) + (byte) readInstrOrPrefix(ctx, false);
-            _writemem8(ctx, address, (byte) value);
+            final int address = this.regIX + (byte) this.readInstrOrPrefix(ctx, false);
+            this._writemem8Gfx(ctx, address, value, gfxValue);
             this.setMemPtr(address);
             this.tiStates += 5;
             return;
           }
           case 0xFD: {
-            final int address =
-                _readPtr(ctx, REG_IY, this.regIY) + (byte) readInstrOrPrefix(ctx, false);
-            _writemem8(ctx, address, (byte) value);
+            final int address = this.regIY + (byte) this.readInstrOrPrefix(ctx, false);
+            this._writemem8Gfx(ctx, address, value, gfxValue);
             this.setMemPtr(address);
             this.tiStates += 5;
             return;
@@ -4002,28 +4093,49 @@ public final class Z80 {
       break;
       case 7:
         this.regA = value & 0xFF;
+        if (this.gfxMode) {
+          this.gfx.setRegA(gfxValue);
+        }
         return;
     }
     throw new Error("unexpected P index or prefix [" + this.prefix + ':' + r + ']');
   }
 
-  private void writeReg8_UseCachedInstructionByte(final int ctx, final int r, final int value) {
+  private void writeReg8_UseCachedInstructionByte(
+      final int ctx,
+      final int r,
+      final int value,
+      final long gfxValue
+  ) {
     switch (r) {
       case 0:
         this.regB = value & 0xFF;
+        if (this.gfxMode) {
+          this.gfx.writeReg8ByOpcodeIndex(0, 0x00, false, gfxValue);
+        }
         return;
       case 1:
         this.regC = value & 0xFF;
+        if (this.gfxMode) {
+          this.gfx.writeReg8ByOpcodeIndex(1, 0x00, false, gfxValue);
+        }
         return;
       case 2:
         this.regD = value & 0xFF;
+        if (this.gfxMode) {
+          this.gfx.writeReg8ByOpcodeIndex(2, 0x00, false, gfxValue);
+        }
         return;
       case 3:
         this.regE = value & 0xFF;
+        if (this.gfxMode) {
+          this.gfx.writeReg8ByOpcodeIndex(3, 0x00, false, gfxValue);
+        }
         return;
-      case 4:
+      case 4: {
+        final int pref = this.normalizedPrefix();
         if (this.cbDisplacementByte < 0) {
-          switch (normalizedPrefix()) {
+          switch (pref) {
             case 0x00:
               this.regH = value & 0xFF;
               break;
@@ -4039,10 +4151,15 @@ public final class Z80 {
         } else {
           this.regH = value & 0xFF;
         }
+        if (this.gfxMode) {
+          this.gfx.writeReg8ByOpcodeIndex(4, pref, this.cbDisplacementByte >= 0, gfxValue);
+        }
         return;
-      case 5:
+      }
+      case 5: {
+        final int pref = this.normalizedPrefix();
         if (this.cbDisplacementByte < 0) {
-          switch (normalizedPrefix()) {
+          switch (pref) {
             case 0x00:
               this.regL = value & 0xFF;
               break;
@@ -4058,88 +4175,107 @@ public final class Z80 {
         } else {
           this.regL = value & 0xFF;
         }
+        if (this.gfxMode) {
+          this.gfx.writeReg8ByOpcodeIndex(5, pref, this.cbDisplacementByte >= 0, gfxValue);
+        }
         return;
-      case 6: { // (HL)
+      }
+      case 6: {
         this.tiStates += 1;
-        switch (normalizedPrefix()) {
+        switch (this.normalizedPrefix()) {
           case 0x00:
-            _writemem8(ctx, _readPtr(ctx, REGPAIR_HL, this.getRegisterPair(REGPAIR_HL)),
-                (byte) value);
+            this._writemem8Gfx(ctx, this.getRegisterPair(REGPAIR_HL), value, gfxValue);
             return;
           case 0xDD:
-            _writemem8(ctx, _readPtr(ctx, REG_IX, this.regIX) +
-                (byte) (this.cbDisplacementByte < 0 ? this.lastInstructionByte :
-                    this.cbDisplacementByte), (byte) value);
+            this._writemem8Gfx(
+                ctx,
+                this.regIX
+                    + (byte) (this.cbDisplacementByte < 0
+                    ? this.lastInstructionByte
+                    : this.cbDisplacementByte),
+                value,
+                gfxValue);
             return;
           case 0xFD:
-            _writemem8(ctx, _readPtr(ctx, REG_IY, this.regIY) +
-                (byte) (this.cbDisplacementByte < 0 ? this.lastInstructionByte :
-                    this.cbDisplacementByte), (byte) value);
+            this._writemem8Gfx(
+                ctx,
+                this.regIY
+                    + (byte) (this.cbDisplacementByte < 0
+                    ? this.lastInstructionByte
+                    : this.cbDisplacementByte),
+                value,
+                gfxValue);
             return;
         }
       }
       break;
       case 7:
         this.regA = value & 0xFF;
+        if (this.gfxMode) {
+          this.gfx.setRegA(gfxValue);
+        }
         return;
     }
     throw new Error("unexpected P index or prefix [" + this.prefix + ':' + r + ']');
   }
 
   private void doLD_mNN_HL(final int ctx) {
-    final int address = _readNextPcAddressedWord(ctx);
-    _writemem16(ctx, address, readReg16(2));
-    this.setMemPtr(address + 1);
+    this.doLD_mNN_RegP(ctx, 2);
   }
 
   private void doLD_mNN_A(final int ctx) {
-    final int address = _readNextPcAddressedWord(ctx);
+    final int address = this._readNextPcAddressedWord(ctx);
     final int a = this.regA;
     this.setMemPtr((a << 8) | ((address + 1) & 0xFF));
-    this._writemem8(ctx, address, (byte) a);
+    this._writemem8Gfx(ctx, address, a, this.gfx.getRegA());
   }
 
   private void doLD_mBC_A(final int ctx) {
-    final int regValue = this.getRegisterPair(REGPAIR_BC);
-    final int address = _readPtr(ctx, REGPAIR_BC, regValue);
+    final int address = this.getRegisterPair(REGPAIR_BC);
     final int a = this.regA;
-    this._writemem8(ctx, address, (byte) a);
+    this._writemem8Gfx(ctx, address, a, this.gfx.getRegA());
     this.setMemPtr((a << 8) | ((address + 1) & 0xFF));
   }
 
   private void doLD_mDE_A(final int ctx) {
-    final int regValue = this.getRegisterPair(REGPAIR_DE);
-    final int address = _readPtr(ctx, REGPAIR_DE, regValue);
+    final int address = this.getRegisterPair(REGPAIR_DE);
     final int a = this.regA;
-    this._writemem8(ctx, address, (byte) a);
+    this._writemem8Gfx(ctx, address, a, this.gfx.getRegA());
     this.setMemPtr((a << 8) | ((address + 1) & 0xFF));
   }
 
   private void doLD_HL_mem(final int ctx) {
-    final int nextAddress = _readNextPcAddressedWord(ctx);
-    final int value = _readmem16(ctx, nextAddress);
-    this.setMemPtr(nextAddress + 1);
-    writeReg16(2, value);
+    this.doLD_RegP_mNN(ctx, 2);
   }
 
   private void doLD_A_mem(final int ctx) {
-    final int address = _readNextPcAddressedWord(ctx);
-    this.regA = this._readmem8(ctx, address);
+    final int address = this._readNextPcAddressedWord(ctx);
+    this.regA = this._readmem8Gfx(ctx, address);
+    if (this.gfxMode) {
+      this.gfx.setRegA(this.gfx.getOperand());
+    }
     this.setMemPtr(address + 1);
   }
 
   private void doINCRegPair(final int p) {
-    writeReg16(p, readReg16(p) + 1);
+    this.writeReg16(p, this.readReg16(p) + 1);
+    if (this.gfxMode) {
+      this.gfx.incPair(p, this.normalizedPrefix());
+    }
     this.tiStates += 2;
   }
 
   private void doDECRegPair(final int p) {
-    writeReg16(p, readReg16(p) - 1);
+    this.writeReg16(p, this.readReg16(p) - 1);
+    if (this.gfxMode) {
+      this.gfx.decPair(p, this.normalizedPrefix());
+    }
     this.tiStates += 2;
   }
 
   private void doINCReg(final int ctx, final int y) {
-    final int x = readReg8(ctx, y);
+    final int x = this.readReg8(ctx, y);
+    final long gfxRes = this.gfxMode ? Z80Gfx.inc8(this.gfx.getOperand()) : 0L;
 
     int z = x + 1;
     int c = x ^ z;
@@ -4149,18 +4285,19 @@ public final class Z80 {
     f |= FTABLE_SZYX[z & 0xff];
     f |= FTABLE_OVERFLOW[(c >>> 7) & 0x03];
 
-    writeReg8_UseCachedInstructionByte(ctx, y, z);
+    this.writeReg8_UseCachedInstructionByte(ctx, y, z, gfxRes);
     this.internalRegQ = f;
     this.regF = f & 0xFF;
   }
 
   private void doDECReg(final int ctx, final int y) {
-    final int x = readReg8(ctx, y);
+    final int x = this.readReg8(ctx, y);
+    final long gfxRes = this.gfxMode ? Z80Gfx.dec8(this.gfx.getOperand()) : 0L;
 
     final int z = x - 1;
     final int c = x ^ z;
 
-    writeReg8_UseCachedInstructionByte(ctx, y, z);
+    this.writeReg8_UseCachedInstructionByte(ctx, y, z, gfxRes);
 
     int f = FLAG_N | (this.regF & FLAG_C);
     f |= (c & FLAG_H);
@@ -4172,7 +4309,8 @@ public final class Z80 {
   }
 
   private void doLD_Reg_ByValue(final int ctx, final int y) {
-    writeReg8(ctx, y, readInstrOrPrefix(ctx, false));
+    final int imm = this.readInstrOrPrefix(ctx, false);
+    this.writeReg8(ctx, y, imm, this.gfxMode ? Z80Gfx.broadcastByte(imm) : 0L);
   }
 
   private void doRLCA() {
@@ -4182,6 +4320,9 @@ public final class Z80 {
     this.internalRegQ = f;
     this.regF = f & 0xFF;
     this.regA = a & 0xFF;
+    if (this.gfxMode) {
+      this.gfx.doRlca();
+    }
   }
 
   private void doRRCA() {
@@ -4192,6 +4333,9 @@ public final class Z80 {
     this.internalRegQ = f;
     this.regF = f & 0xFF;
     this.regA = a & 0xFF;
+    if (this.gfxMode) {
+      this.gfx.doRrca();
+    }
   }
 
   private void doRLA() {
@@ -4201,6 +4345,9 @@ public final class Z80 {
     this.internalRegQ = f;
     this.regA = (a | (this.regF & FLAG_C)) & 0xFF;
     this.regF = f & 0xFF;
+    if (this.gfxMode) {
+      this.gfx.doRla();
+    }
   }
 
   private void doRRA() {
@@ -4212,6 +4359,9 @@ public final class Z80 {
     this.internalRegQ = f;
     this.regF = f & 0xFF;
     this.regA = A & 0xFF;
+    if (this.gfxMode) {
+      this.gfx.doRra();
+    }
   }
 
   private void doDAA() {
@@ -4233,6 +4383,9 @@ public final class Z80 {
     final int f = (FTABLE_SZYXP[newa] | ((newa ^ a) & FLAG_H) | (this.regF & FLAG_N) | c);
     this.internalRegQ = f;
     this.regF = f & 0xFF;
+    if (this.gfxMode) {
+      this.gfx.doDaa(flags);
+    }
   }
 
   private void doCPL() {
@@ -4242,6 +4395,9 @@ public final class Z80 {
     final int f = ((this.regF & (FLAG_SZPV | FLAG_C)) | (A & FLAG_XY) | FLAG_H | FLAG_N);
     this.regF = f & 0xFF;
     this.internalRegQ = f;
+    if (this.gfxMode) {
+      this.gfx.doCpl();
+    }
   }
 
   private void doSCF() {
@@ -4250,6 +4406,9 @@ public final class Z80 {
     f = (f & FLAG_SZPV) | (((this.internalRegLastQ ^ f) | a) & FLAG_XY) | FLAG_C;
     this.regF = f & 0xFF;
     this.internalRegQ = f;
+    if (this.gfxMode) {
+      this.gfx.doScf();
+    }
   }
 
   private void doCCF() {
@@ -4260,32 +4419,37 @@ public final class Z80 {
         | (((this.internalRegLastQ ^ f) | a) & FLAG_XY);
     this.regF = f & 0xFF;
     this.internalRegQ = f;
+    if (this.gfxMode) {
+      this.gfx.doCcf();
+    }
   }
 
   private void doLDRegByReg(final int ctx, final int y, final int z) {
     if (z == 6 || y == 6) {
-      // process (HL),(IXd),(IYd)
       if (y == 6) {
         final int oldPrefix = this.prefix;
         this.prefix = 0;
-        final int value = readReg8(ctx, z);
+        final int value = this.readReg8(ctx, z);
+        final long gfxVal = this.gfx.getOperand();
         this.prefix = oldPrefix;
-        writeReg8_forLdReg8Instruction(ctx, y, value);
+        this.writeReg8_forLdReg8Instruction(ctx, y, value, gfxVal);
       } else {
-        final int value = readReg8(ctx, z);
+        final int value = this.readReg8(ctx, z);
+        final long gfxVal = this.gfx.getOperand();
         this.prefix = 0;
-        writeReg8_forLdReg8Instruction(ctx, y, value);
+        this.writeReg8_forLdReg8Instruction(ctx, y, value, gfxVal);
       }
     } else {
-      writeReg8_forLdReg8Instruction(ctx, y, readReg8(ctx, z));
+      final int value = this.readReg8(ctx, z);
+      this.writeReg8_forLdReg8Instruction(ctx, y, value, this.gfx.getOperand());
     }
   }
 
   private void doRETByFlag(final int ctx, final int y) {
-    if (checkCondition(y)) {
-      final int sp = _readPtr(ctx, REG_SP, this.getSP());
+    if (this.checkCondition(y)) {
+      final int sp = this.getSP();
       int sp1 = sp + 1;
-      final int address = _readmem8(ctx, sp) | (_readmem8(ctx, sp1++) << 8);
+      final int address = this._readmem8(ctx, sp) | (this._readmem8(ctx, sp1++) << 8);
       this.setMemPtr(address);
       this.regPC = address;
       this.regSP = sp1 & 0xFFFF;
@@ -4294,18 +4458,25 @@ public final class Z80 {
   }
 
   private void doRET(final int ctx) {
-    final int sp = _readPtr(ctx, REG_SP, this.getSP());
+    final int sp = this.getSP();
     int sp1 = sp + 1;
-    final int address = _readmem8(ctx, sp) | (_readmem8(ctx, sp1++) << 8);
+    final int address = this._readmem8(ctx, sp) | (this._readmem8(ctx, sp1++) << 8);
     this.regPC = address;
     this.setMemPtr(address);
     this.regSP = sp1 & 0xFFFF;
   }
 
   private void doPOPRegPair(final int ctx, final int p) {
-    final int address = _readPtr(ctx, REG_SP, this.getSP());
-    writeReg16_2(p, _readmem16(ctx, address));
-    setRegister(REG_SP, address + 2);
+    final int address = this.getSP();
+    final int lo = this._readmem8Gfx(ctx, address);
+    final long gfxLo = this.gfx.getOperand();
+    final int hi = this._readmem8Gfx(ctx, address + 1);
+    final long gfxHi = this.gfx.getOperand();
+    this.writeReg16_2(p, (hi << 8) | lo);
+    if (this.gfxMode) {
+      this.gfx.writeStackPair(p, this.normalizedPrefix(), gfxHi, gfxLo);
+    }
+    this.setRegister(REG_SP, address + 2);
   }
 
   private void doEXX() {
@@ -4327,53 +4498,69 @@ public final class Z80 {
     temp = this.regL;
     this.regL = this.altL;
     this.altL = temp;
+    if (this.gfxMode) {
+      this.gfx.exchangeAllGp();
+    }
   }
 
   private void doJP_HL(final int ctx) {
-    this.regPC = readHlPtr(ctx);
+    this.regPC = this.readHlPtr();
   }
 
   private void doLD_SP_HL(final int ctx) {
     this.tiStates += 2;
-    setRegister(REG_SP, readHlPtr(ctx));
+    this.setRegister(REG_SP, this.readHlPtr());
   }
 
   private void doJP_cc(final int ctx, final int cc) {
-    final int address = _readNextPcAddressedWord(ctx);
+    final int address = this._readNextPcAddressedWord(ctx);
     this.setMemPtr(address);
-    if (checkCondition(cc)) {
+    if (this.checkCondition(cc)) {
       this.regPC = address;
     }
   }
 
   private void doJP(final int ctx) {
-    final int address = _readNextPcAddressedWord(ctx);
+    final int address = this._readNextPcAddressedWord(ctx);
     this.regPC = address;
     this.setMemPtr(address);
   }
 
   private void doOUTnA(final int ctx) {
-    final int n = readInstrOrPrefix(ctx, false);
-    final int a = _portAddrFromReg(ctx, REG_A, this.regA) & 0xFF;
+    final int n = this.readInstrOrPrefix(ctx, false);
+    final int a = this.regA & 0xFF;
     final int port = (a << 8) | n;
     this.setMemPtr((a << 8) | ((port + 1) & 0xFF));
-    _writeport(ctx, port, a);
+    this._writeport(ctx, port, a);
   }
 
   private void doIN_A_n(final int ctx) {
-    final int address = ((_portAddrFromReg(ctx, REG_A, this.regA) & 0xFF) << 8)
-        | readInstrOrPrefix(ctx, false);
+    final int address = ((this.regA & 0xFF) << 8) | this.readInstrOrPrefix(ctx, false);
     this.setMemPtr(address + 1);
-    this.regA = _readport(ctx, address) & 0xFF;
+    final int value = this._readport(ctx, address) & 0xFF;
+    this.regA = value;
+    if (this.gfxMode) {
+      this.gfx.setRegA(Z80Gfx.broadcastByte(value));
+    }
   }
 
   private void doEX_mSP_HL(final int ctx) {
-    final int stackTop = _readPtr(ctx, REG_SP, this.getSP());
-    final int hl = readReg16(2);
-    final int value = _readmem8(ctx, stackTop) | (_readmem8(ctx, stackTop + 1) << 8);
-    writeReg16(2, value);
-    _writemem8(ctx, stackTop, (byte) hl);
-    _writemem8(ctx, stackTop + 1, (byte) (hl >> 8));
+    final int stackTop = this.getSP();
+    final int hl = this.readReg16(2);
+    final int pref = this.normalizedPrefix();
+    final long oldGfxLo = this.gfxMode ? this.gfx.readPairLow(2, pref, 0) : 0L;
+    final long oldGfxHi = this.gfxMode ? this.gfx.readPairHigh(2, pref, 0) : 0L;
+    final int lo = this._readmem8Gfx(ctx, stackTop);
+    final long newGfxLo = this.gfx.getOperand();
+    final int hi = this._readmem8Gfx(ctx, stackTop + 1);
+    final long newGfxHi = this.gfx.getOperand();
+    final int value = lo | (hi << 8);
+    this.writeReg16(2, value);
+    if (this.gfxMode) {
+      this.gfx.writePair(2, pref, newGfxHi, newGfxLo);
+    }
+    this._writemem8Gfx(ctx, stackTop, hl, oldGfxLo);
+    this._writemem8Gfx(ctx, stackTop + 1, hl >> 8, oldGfxHi);
 
     this.setMemPtr(value);
 
@@ -4387,6 +4574,9 @@ public final class Z80 {
     tmp = this.regE;
     this.regE = this.regL;
     this.regL = tmp;
+    if (this.gfxMode) {
+      this.gfx.exchangeDeHl();
+    }
   }
 
   private void doDI() {
@@ -4402,37 +4592,51 @@ public final class Z80 {
   }
 
   private void doCALL(final int ctx, final int y) {
-    final int address = _readNextPcAddressedWord(ctx);
+    final int address = this._readNextPcAddressedWord(ctx);
     this.setMemPtr(address);
-    if (checkCondition(y)) {
-      _call(ctx, address);
+    if (this.checkCondition(y)) {
+      this._call(ctx, address);
       this.tiStates++;
     }
   }
 
   private void doCALL(final int ctx) {
-    final int address = _readNextPcAddressedWord(ctx);
+    final int address = this._readNextPcAddressedWord(ctx);
     this.setMemPtr(address);
-    _call(ctx, address);
+    this._call(ctx, address);
     this.tiStates++;
   }
 
   private void doPUSH(final int ctx, final int p) {
-    final int address = _readPtr(ctx, REG_SP, this.getSP()) - 2;
-    _writemem16(ctx, address, readReg16_2(p));
-    setRegister(REG_SP, address);
+    final int address = (this.getSP() - 2) & 0xFFFF;
+    final int value = this.readReg16_2(p);
+    if (this.gfxMode) {
+      final int pref = this.normalizedPrefix();
+      this._writemem8Gfx(ctx, address, value, this.gfx.readStackPairLow(p, pref, this.regF));
+      this._writemem8Gfx(ctx, address + 1, value >> 8, this.gfx.readStackPairHigh(p, pref));
+    } else {
+      this._writemem16(ctx, address, value);
+    }
+    this.setRegister(REG_SP, address);
     this.tiStates++;
   }
 
   private void doALU_A_Reg(final int ctx, final int op, final int reg) {
-    _aluAccumulatorOp(ctx, op, reg, readReg8(ctx, reg));
+    final int val = this.readReg8(ctx, reg);
+    this._aluAccumulatorOp(op, reg, val, this.gfx.getOperand());
   }
 
   private void doALU_A_n(final int ctx, final int op) {
-    _aluAccumulatorOp(ctx, op, REG_UNKNOWN, readInstrOrPrefix(ctx, false));
+    final int val = this.readInstrOrPrefix(ctx, false);
+    this._aluAccumulatorOp(op, REG_UNKNOWN, val, this.gfxMode ? Z80Gfx.broadcastByte(val) : 0L);
   }
 
-  private void _aluAccumulatorOp(final int ctx, final int op, final int regIndex, final int value) {
+  private void _aluAccumulatorOp(
+      final int op,
+      final int regIndex,
+      final int value,
+      final long gfxValue
+  ) {
     final int a = this.regA & 0xFF;
     final int flagC = this.regF & FLAG_C;
 
@@ -4441,7 +4645,7 @@ public final class Z80 {
     int f;
 
     switch (op) {
-      case 0: { // ADD
+      case 0: {
         int z = a + value;
         int c = a ^ value ^ z;
         f = c & FLAG_H;
@@ -4451,7 +4655,7 @@ public final class Z80 {
         result = z;
       }
       break;
-      case 1: { // ADC
+      case 1: {
         int z = a + value + flagC;
         int c = a ^ value ^ z;
         f = c & FLAG_H;
@@ -4461,7 +4665,7 @@ public final class Z80 {
         result = z;
       }
       break;
-      case 2: { // SUB
+      case 2: {
         int z = a - value;
         int c = a ^ value ^ z;
         f = FLAG_N | (c & FLAG_H);
@@ -4472,7 +4676,7 @@ public final class Z80 {
         result = z;
       }
       break;
-      case 3: { // SBC
+      case 3: {
         int z = a - value - flagC;
         int c = a ^ value ^ z;
         f = FLAG_N | (c & FLAG_H);
@@ -4483,22 +4687,22 @@ public final class Z80 {
         result = z;
       }
       break;
-      case 4: { // AND
-        result = this.bus.postProcessAnd(this, ctx, regIndex, a, value, a & value);
+      case 4: {
+        result = a & value;
         f = FTABLE_SZYXP[result] | FLAG_H;
       }
       break;
-      case 5: { // XOR
-        result = this.bus.postProcessXor(this, ctx, regIndex, a, value, a ^ value);
+      case 5: {
+        result = a ^ value;
         f = FTABLE_SZYXP[result];
       }
       break;
-      case 6: { // OR
-        result = this.bus.postProcessOr(this, ctx, regIndex, a, value, a | value);
+      case 6: {
+        result = a | value;
         f = FTABLE_SZYXP[result];
       }
       break;
-      case 7: { // CP
+      case 7: {
         int z = a - value;
 
         int c = a ^ value ^ z;
@@ -4518,55 +4722,61 @@ public final class Z80 {
     this.regA = result & 0xFF;
     this.internalRegQ = f;
     this.regF = f & 0xFF;
+    if (this.gfxMode) {
+      this.gfx.doAluAccumulator(op, regIndex, gfxValue);
+    }
   }
 
   private void doRST(final int ctx, final int address) {
-    _call(ctx, address & 0xFF);
+    this._call(ctx, address & 0xFF);
     this.setMemPtr(address);
     this.tiStates++;
   }
 
   private int doRollShift(final int ctx, final int op, final int reg) {
-    int x = readReg8(ctx, reg);
+    int x = this.readReg8(ctx, reg);
+    final long gfxResult = this.gfxMode ? this.gfx.doRollShift(op, this.gfx.getOperand()) : 0L;
+    this.gfx.latchOperand(gfxResult);
+
     final int prevC = this.regF & FLAG_C;
     final int c;
     switch (op) {
-      case 0: { // RLC
+      case 0: {
         c = (x >>> 7) & FLAG_C;
         x = (x << 1) | c;
       }
       break;
-      case 1: { // RRC
+      case 1: {
         c = x & 0x01;
         x = (x >>> 1) | (c << 7);
       }
       break;
-      case 2: { // RL
+      case 2: {
         c = x >>> 7;
         x = (x << 1) | prevC;
       }
       break;
-      case 3: { // RR
+      case 3: {
         c = x & 0x01;
         x = (x >>> 1) | (prevC << 7);
       }
       break;
-      case 4: { // SLA
+      case 4: {
         c = x >>> 7;
         x <<= 1;
       }
       break;
-      case 5: { // SRA
+      case 5: {
         c = x & 0x01;
         x = (x & 0x80) | (x >>> 1);
       }
       break;
-      case 6: { // SLL
+      case 6: {
         c = x >>> 7;
         x = (x << 1) | 0x01;
       }
       break;
-      case 7: { // SRL
+      case 7: {
         c = x & 0x01;
         x >>>= 1;
       }
@@ -4574,7 +4784,7 @@ public final class Z80 {
       default:
         throw new Error("Unexpected operation index [" + op + ']');
     }
-    writeReg8_UseCachedInstructionByte(ctx, reg, x);
+    this.writeReg8_UseCachedInstructionByte(ctx, reg, x, gfxResult);
     final int f = (FTABLE_SZYXP[x & 0xFF] | c);
     this.internalRegQ = f;
     this.regF = f & 0xFF;
@@ -4582,17 +4792,17 @@ public final class Z80 {
   }
 
   private void doROTmem_LDreg(final int ctx, final int reg, final int op) {
-    writeReg8(ctx, reg, doRollShift(ctx, op, 6));
+    final int value = this.doRollShift(ctx, op, 6);
+    this.writeReg8(ctx, reg, value, this.gfx.getOperand());
   }
 
   private void doBIT(final int ctx, final int bit, final int reg) {
-    final int val = readReg8(ctx, reg);
+    final int val = this.readReg8(ctx, reg);
     final int result = val & (1 << bit);
 
     final int h;
     if (reg == 6) {
       this.tiStates++;
-      // (HL),(IX),(IY)
       h = this.memptr >> 8;
     } else {
       h = val;
@@ -4601,12 +4811,10 @@ public final class Z80 {
     int f = this.regF;
     f = (f & FLAG_C) | FLAG_H | (h & FLAG_XY);
 
-    // NB! Flag P/V is UNKNOWN in Z80 manual!
     if (result == 0) {
       f |= FLAG_PV | FLAG_Z;
     }
 
-    // NB! in Z80 manual written that S flag in UNKNOWN
     if (bit == 7 && (val & 0x80) != 0) {
       f |= FLAG_S;
     }
@@ -4615,41 +4823,45 @@ public final class Z80 {
   }
 
   private int doRES(final int ctx, final int bit, final int reg) {
-    final int value = readReg8(ctx, reg) & ~(1 << bit);
-    writeReg8_UseCachedInstructionByte(ctx, reg, value);
+    final int value = this.readReg8(ctx, reg) & ~(1 << bit);
+    final long gfxResult = this.gfxMode ? Z80Gfx.doRes(bit, this.gfx.getOperand()) : 0L;
+    this.gfx.latchOperand(gfxResult);
+    this.writeReg8_UseCachedInstructionByte(ctx, reg, value, gfxResult);
     return value;
   }
 
   private int doSET(final int ctx, final int bit, final int reg) {
-    final int value = readReg8(ctx, reg) | (1 << bit);
-    writeReg8_UseCachedInstructionByte(ctx, reg, value);
+    final int value = this.readReg8(ctx, reg) | (1 << bit);
+    final long gfxResult = this.gfxMode ? Z80Gfx.doSet(bit, this.gfx.getOperand()) : 0L;
+    this.gfx.latchOperand(gfxResult);
+    this.writeReg8_UseCachedInstructionByte(ctx, reg, value, gfxResult);
     return value;
   }
 
   private void doRESmem_LDreg(final int ctx, final int reg, final int bit) {
-    writeReg8(ctx, reg, doRES(ctx, bit, 6));
+    final int value = this.doRES(ctx, bit, 6);
+    this.writeReg8(ctx, reg, value, this.gfx.getOperand());
   }
 
   private void doSETmem_LDreg(final int ctx, final int reg, final int bit) {
-    writeReg8(ctx, reg, doSET(ctx, bit, 6));
+    final int value = this.doSET(ctx, bit, 6);
+    this.writeReg8(ctx, reg, value, this.gfx.getOperand());
   }
 
   private void doIN_C(final int ctx) {
-    final int port = _portAddrFromReg(ctx, REGPAIR_BC, this.getRegisterPair(REGPAIR_BC));
+    final int port = this.getRegisterPair(REGPAIR_BC);
     this.setMemPtr(port + 1);
-    final int value =
-        _readport(ctx, port);
+    final int value = this._readport(ctx, port);
     final int f = (FTABLE_SZYXP[value] | (this.regF & FLAG_C));
     this.internalRegQ = f;
     this.regF = f & 0xFF;
   }
 
   private void doIN_C(final int ctx, final int y) {
-    final int port = _portAddrFromReg(ctx, REGPAIR_BC, getRegisterPair(REGPAIR_BC));
+    final int port = this.getRegisterPair(REGPAIR_BC);
     this.setMemPtr(port + 1);
-    final int value =
-        _readport(ctx, port) & 0xFF;
-    writeReg8(ctx, y, value);
+    final int value = this._readport(ctx, port) & 0xFF;
+    this.writeReg8(ctx, y, value, this.gfxMode ? Z80Gfx.broadcastByte(value) : 0L);
 
     final int f = (FTABLE_SZYXP[value] | (this.regF & FLAG_C));
     this.internalRegQ = f;
@@ -4657,27 +4869,40 @@ public final class Z80 {
   }
 
   private void doOUT_C(final int ctx) {
-    final int port = _portAddrFromReg(ctx, REGPAIR_BC, this.getRegisterPair(REGPAIR_BC));
+    final int port = this.getRegisterPair(REGPAIR_BC);
     this.setMemPtr(port + 1);
-    _writeport(ctx, port, 0);
+    this._writeport(ctx, port, 0);
   }
 
   private void doOUT_C(final int ctx, final int y) {
-    final int port = _portAddrFromReg(ctx, REGPAIR_BC, this.getRegisterPair(REGPAIR_BC));
-    _writeport(ctx, port, readReg8(ctx, y));
+    final int port = this.getRegisterPair(REGPAIR_BC);
+    this._writeport(ctx, port, this.readReg8(ctx, y));
     this.setMemPtr(port + 1);
   }
 
   private void doLD_mNN_RegP(final int ctx, final int p) {
-    final int address = _readNextPcAddressedWord(ctx);
-    _writemem16(ctx, address, readReg16(p));
+    final int address = this._readNextPcAddressedWord(ctx);
+    final int value = this.readReg16(p);
+    if (this.gfxMode) {
+      final int pref = this.normalizedPrefix();
+      this._writemem8Gfx(ctx, address, value, this.gfx.readPairLow(p, pref, this.regSP));
+      this._writemem8Gfx(ctx, address + 1, value >> 8, this.gfx.readPairHigh(p, pref, this.regSP));
+    } else {
+      this._writemem16(ctx, address, value);
+    }
     this.setMemPtr(address + 1);
   }
 
   private void doLD_RegP_mNN(final int ctx, final int p) {
-    final int addressSource = _readNextPcAddressedWord(ctx);
-    final int value = _readmem16(ctx, addressSource);
-    writeReg16(p, value);
+    final int addressSource = this._readNextPcAddressedWord(ctx);
+    final int lo = this._readmem8Gfx(ctx, addressSource);
+    final long gfxLo = this.gfx.getOperand();
+    final int hi = this._readmem8Gfx(ctx, addressSource + 1);
+    final long gfxHi = this.gfx.getOperand();
+    this.writeReg16(p, lo | (hi << 8));
+    if (this.gfxMode) {
+      this.gfx.writePair(p, this.normalizedPrefix(), gfxHi, gfxLo);
+    }
     this.setMemPtr(addressSource + 1);
   }
 
@@ -4694,6 +4919,9 @@ public final class Z80 {
     this.internalRegQ = f;
     this.regA = z & 0xFF;
     this.regF = f & 0xFF;
+    if (this.gfxMode) {
+      this.gfx.doNeg();
+    }
   }
 
   private void doRETI(final int ctx) {
@@ -4740,6 +4968,9 @@ public final class Z80 {
   private void doLD_A_I(final boolean signalIntActive) {
     final int value = this.regI;
     this.regA = value;
+    if (this.gfxMode) {
+      this.gfx.setRegA(Z80Gfx.broadcastByte(value));
+    }
 
     final int f = (FTABLE_SZYX[value]
         | (this.iff2 && !(signalIntActive || this.nmiTrigger) ? FLAG_PV : 0)
@@ -4753,6 +4984,9 @@ public final class Z80 {
   private void doLD_A_R(final boolean signalIntActive) {
     final int value = this.regR;
     this.regA = value;
+    if (this.gfxMode) {
+      this.gfx.setRegA(Z80Gfx.broadcastByte(value));
+    }
 
     final int f = (FTABLE_SZYX[value]
         | (this.iff2 && !(signalIntActive || this.nmiTrigger) ? FLAG_PV : 0)
@@ -4764,12 +4998,13 @@ public final class Z80 {
   }
 
   private void doRRD(final int ctx) {
-    int hl = _readPtr(ctx, REGPAIR_HL, this.getRegisterPair(REGPAIR_HL));
+    int hl = this.getRegisterPair(REGPAIR_HL);
     final int a = this.regA & 0xFF;
-    int x = _readmem8(ctx, hl);
+    int x = this._readmem8GfxIndexed(ctx, hl, this.gfx.getRegH(), this.gfx.getRegL());
+    final long gfxMem = this.gfxMode ? this.gfx.doRrd(this.gfx.getOperand()) : 0L;
     int y = (a & 0xf0) << 8;
     y |= ((x & 0x0f) << 8) | ((a & 0x0f) << 4) | (x >> 4);
-    _writemem8(ctx, hl, (byte) y);
+    this._writemem8Gfx(ctx, hl, y, gfxMem);
     y >>>= 8;
     this.regA = y & 0xFF;
     final int f = (FTABLE_SZYXP[y] | (this.regF & FLAG_C));
@@ -4782,12 +5017,13 @@ public final class Z80 {
   }
 
   private void doRLD(final int ctx) {
-    int hl = _readPtr(ctx, REGPAIR_HL, this.getRegisterPair(REGPAIR_HL));
+    int hl = this.getRegisterPair(REGPAIR_HL);
     final int A = this.regA & 0xFF;
-    int x = _readmem8(ctx, hl);
+    int x = this._readmem8GfxIndexed(ctx, hl, this.gfx.getRegH(), this.gfx.getRegL());
+    final long gfxMem = this.gfxMode ? this.gfx.doRld(this.gfx.getOperand()) : 0L;
     int y = (A & 0xf0) << 8;
     y |= (x << 4) | (A & 0x0f);
-    _writemem8(ctx, hl, (byte) y);
+    this._writemem8Gfx(ctx, hl, y, gfxMem);
     y >>>= 8;
     this.regA = y & 0xFF;
     final int f = (FTABLE_SZYXP[y] | (this.regF & FLAG_C));
@@ -4884,8 +5120,10 @@ public final class Z80 {
 
   private void doLD_A_mBC(final int ctx) {
     final int regValue = this.getRegisterPair(REGPAIR_BC);
-    final int address = _readPtr(ctx, REGPAIR_BC, regValue);
-    this.regA = this._readmem8(ctx, address);
+    this.regA = this._readmem8GfxIndexed(ctx, regValue, this.gfx.getRegB(), this.gfx.getRegC());
+    if (this.gfxMode) {
+      this.gfx.setRegA(this.gfx.getOperand());
+    }
     this.setMemPtr(regValue + 1);
   }
 
@@ -4914,8 +5152,10 @@ public final class Z80 {
 
   private void doLD_A_mDE(final int ctx) {
     final int regValue = this.getRegisterPair(REGPAIR_DE);
-    final int address = _readPtr(ctx, REGPAIR_DE, regValue);
-    this.regA = this._readmem8(ctx, address);
+    this.regA = this._readmem8GfxIndexed(ctx, regValue, this.gfx.getRegD(), this.gfx.getRegE());
+    if (this.gfxMode) {
+      this.gfx.setRegA(this.gfx.getOperand());
+    }
     this.setMemPtr(regValue + 1);
   }
 
@@ -4931,14 +5171,17 @@ public final class Z80 {
   private int doINI_IND(final int ctx, final boolean ini) {
     final int delta = ini ? 1 : -1;
 
-    int hl = _readPtr(ctx, REGPAIR_HL, this.getRegisterPair(REGPAIR_HL));
-    final int bc = _portAddrFromReg(ctx, REGPAIR_BC, getRegisterPair(REGPAIR_BC));
-    final int data = _readport(ctx, bc);
-    _writemem8(ctx, hl, (byte) data);
+    int hl = this.getRegisterPair(REGPAIR_HL);
+    final int bc = this.getRegisterPair(REGPAIR_BC);
+    final int data = this._readport(ctx, bc);
+    this._writemem8Gfx(ctx, hl, data, this.gfxMode ? Z80Gfx.broadcastByte(data) : 0L);
     hl += delta;
     final int b = ((bc >>> 8) - 1) & 0xFF;
     this.regB = b & 0xFF;
-    setRegisterPair(REGPAIR_HL, hl);
+    this.setRegisterPair(REGPAIR_HL, hl);
+    if (this.gfxMode) {
+      this.gfx.doIniInd(data, ini);
+    }
 
     final int initemp2 = (data + (bc & 0xFF) + delta) & 0xff;
     final int f = ((data & 0x80) == 0 ? 0 : FLAG_N)
@@ -5000,18 +5243,22 @@ public final class Z80 {
   }
 
   private void doLDI(final int ctx) {
-    int hl = _readPtr(ctx, REGPAIR_HL, this.getRegisterPair(REGPAIR_HL));
-    int de = _readPtr(ctx, REGPAIR_DE, this.getRegisterPair(REGPAIR_DE));
+    int hl = this.getRegisterPair(REGPAIR_HL);
+    int de = this.getRegisterPair(REGPAIR_DE);
 
-    int value = _readmem8(ctx, hl++);
+    int value = this._readmem8GfxIndexed(ctx, hl++, this.gfx.getRegH(), this.gfx.getRegL());
+    this._writemem8Gfx(ctx, de++, value, this.gfx.getOperand());
 
-    _writemem8(ctx, de++, (byte) value);
-    setRegisterPair(REGPAIR_HL, hl);
-    setRegisterPair(REGPAIR_DE, de);
+    this.setRegisterPair(REGPAIR_HL, hl);
+    this.setRegisterPair(REGPAIR_DE, de);
 
-    final int bc =
-        (_readSpecRegPairValue(ctx, REGPAIR_BC, getRegisterPair(REGPAIR_BC)) - 1) & 0xFFFF;
-    setRegisterPair(REGPAIR_BC, bc);
+    final int bc = (this.getRegisterPair(REGPAIR_BC) - 1) & 0xFFFF;
+    this.setRegisterPair(REGPAIR_BC, bc);
+    if (this.gfxMode) {
+      this.gfx.incPair(2, 0x00);
+      this.gfx.incPair(1, 0x00);
+      this.gfx.decPair(0, 0x00);
+    }
 
     int f = this.regF & FLAG_SZC;
     f |= bc == 0 ? 0 : FLAG_PV;
@@ -5035,14 +5282,18 @@ public final class Z80 {
   }
 
   private void doCPI(final int ctx) {
-    int hl = _readPtr(ctx, REGPAIR_HL, this.getRegisterPair(REGPAIR_HL));
-    int n = _readmem8(ctx, hl++);
+    int hl = this.getRegisterPair(REGPAIR_HL);
+    int n = this._readmem8(ctx, hl++);
 
     final int a = this.regA;
     final int z = a - n;
-    setRegisterPair(REGPAIR_HL, hl);
-    final int bc = _readSpecRegPairValue(ctx, REGPAIR_BC, getRegisterPair(REGPAIR_BC)) - 1;
-    setRegisterPair(REGPAIR_BC, bc);
+    this.setRegisterPair(REGPAIR_HL, hl);
+    final int bc = (this.getRegisterPair(REGPAIR_BC) - 1) & 0xFFFF;
+    this.setRegisterPair(REGPAIR_BC, bc);
+    if (this.gfxMode) {
+      this.gfx.incPair(2, 0x00);
+      this.gfx.decPair(0, 0x00);
+    }
 
     int f = (a ^ n ^ z) & FLAG_H;
     n = z - (f >>> FLAG_H_SHIFT);
@@ -5082,15 +5333,19 @@ public final class Z80 {
   private int doOUTI_OUTD(final int ctx, final boolean inc) {
     final int delta = inc ? 1 : -1;
 
-    final int bc = _portAddrFromReg(ctx, REGPAIR_BC, this.getRegisterPair(REGPAIR_BC));
-    int hl = _readPtr(ctx, REGPAIR_HL, this.getRegisterPair(REGPAIR_HL));
-    final int data = _readmem8(ctx, hl);
+    final int bc = this.getRegisterPair(REGPAIR_BC);
+    int hl = this.getRegisterPair(REGPAIR_HL);
+    final int data = this._readmem8GfxIndexed(ctx, hl, this.gfx.getRegH(), this.gfx.getRegL());
+    final long gfxData = this.gfx.getOperand();
     final int b = ((bc >>> 8) - 1) & 0xFF;
-    _writeport(ctx, (b << 8) | (bc & 0xFF), data);
+    this._writeport(ctx, (b << 8) | (bc & 0xFF), data);
     this.regB = b & 0xFF;
 
     hl += delta;
-    setRegisterPair(REGPAIR_HL, hl);
+    this.setRegisterPair(REGPAIR_HL, hl);
+    if (this.gfxMode) {
+      this.gfx.doOutiOutd(gfxData, inc);
+    }
 
     final int outitemp2 = (data + (hl & 0xFF)) & 0xFF;
     final int f = ((data & 0x80) == 0 ? 0 : FLAG_N)
@@ -5195,18 +5450,22 @@ public final class Z80 {
   }
 
   private void doLDD(final int ctx) {
-    int hl = _readPtr(ctx, REGPAIR_HL, this.getRegisterPair(REGPAIR_HL));
-    int de = _readPtr(ctx, REGPAIR_DE, this.getRegisterPair(REGPAIR_DE));
+    int hl = this.getRegisterPair(REGPAIR_HL);
+    int de = this.getRegisterPair(REGPAIR_DE);
 
-    int x = _readmem8(ctx, hl--);
+    int x = this._readmem8GfxIndexed(ctx, hl--, this.gfx.getRegH(), this.gfx.getRegL());
+    this._writemem8Gfx(ctx, de--, x, this.gfx.getOperand());
 
-    _writemem8(ctx, de--, (byte) x);
-    setRegisterPair(REGPAIR_HL, hl);
-    setRegisterPair(REGPAIR_DE, de);
+    this.setRegisterPair(REGPAIR_HL, hl);
+    this.setRegisterPair(REGPAIR_DE, de);
 
-    final int bc =
-        (_readSpecRegPairValue(ctx, REGPAIR_BC, getRegisterPair(REGPAIR_BC)) - 1) & 0xFFFF;
-    setRegisterPair(REGPAIR_BC, bc);
+    final int bc = (this.getRegisterPair(REGPAIR_BC) - 1) & 0xFFFF;
+    this.setRegisterPair(REGPAIR_BC, bc);
+    if (this.gfxMode) {
+      this.gfx.decPair(2, 0x00);
+      this.gfx.decPair(1, 0x00);
+      this.gfx.decPair(0, 0x00);
+    }
 
     int f = this.regF & FLAG_SZC;
     f |= bc != 0 ? FLAG_PV : 0;
@@ -5220,13 +5479,17 @@ public final class Z80 {
   }
 
   private void doCPD(final int ctx) {
-    int hl = _readPtr(ctx, REGPAIR_HL, this.getRegisterPair(REGPAIR_HL));
-    int n = _readmem8(ctx, hl--);
+    int hl = this.getRegisterPair(REGPAIR_HL);
+    int n = this._readmem8(ctx, hl--);
     final int a = this.regA;
     final int z = a - n;
-    setRegisterPair(REGPAIR_HL, hl);
-    final int bc = _readSpecRegPairValue(ctx, REGPAIR_BC, getRegisterPair(REGPAIR_BC)) - 1;
-    setRegisterPair(REGPAIR_BC, bc);
+    this.setRegisterPair(REGPAIR_HL, hl);
+    final int bc = (this.getRegisterPair(REGPAIR_BC) - 1) & 0xFFFF;
+    this.setRegisterPair(REGPAIR_BC, bc);
+    if (this.gfxMode) {
+      this.gfx.decPair(2, 0x00);
+      this.gfx.decPair(0, 0x00);
+    }
 
     int f = (a ^ n ^ z) & FLAG_H;
     n = z - (f >>> FLAG_H_SHIFT);
