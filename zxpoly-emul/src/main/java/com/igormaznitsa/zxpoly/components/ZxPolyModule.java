@@ -625,10 +625,6 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
 
   @Override
   public void writeGfxMemory(final Z80 cpu, final int ctx, final int address, final long data) {
-    if (address == 0xDCD4 || address == 0xDCF2) {
-      System.out.printf("WRITE %04X at PC=%04X op=%02X data=%016X%n",
-          address, cpu.getPC(), cpu.getLastM1InstructionByte(), data);
-    }
     if (address >= 0x4000) {
       LONG_LE.set(this.gfxRam, resolveGfxRamOffset(this.port7FFD.get(), address), data);
     }
