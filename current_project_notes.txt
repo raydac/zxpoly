@@ -84,6 +84,7 @@
 
 ## 7. Useful References
 
+- Spec256 behaviour, zip layout, and `.CFG` flags: `zxpoly-emul/SPEC256.MD`.
 - Emulator assemblies: `zxpoly-emul/src/assembly/{linux,linux_aarch,windows,mac,mac_aarch}.xml` plus `linux-appimage/`.
 - Sprite zip: `zxpoly-sprite-corrector/src/assemble/zip.xml`; publish zip name is `${project.build.finalName}` (versioned, same as emulator).
 - Publish emulator: Maven `install` with JRE profiles; AppImage extra profile `appimage`.
