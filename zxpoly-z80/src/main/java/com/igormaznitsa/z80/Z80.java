@@ -257,6 +257,14 @@ public final class Z80 {
     this.gfx.setLeveledLogicalOps(xor, or, and);
   }
 
+  public void setGfxScreenXorBuffered(final boolean enabled) {
+    this.gfx.setScreenXorBuffered(enabled);
+  }
+
+  public void clearGfxScreenXorBuffer() {
+    this.gfx.clearScreenXorBuffer();
+  }
+
   public int getGfxRegister(final int plane, final int reg) {
     return this.getGfxRegister(plane, reg, false);
   }
@@ -696,7 +704,11 @@ public final class Z80 {
     final int maskedAddress = address & 0xFFFF;
     this.bus.writeMemory(this, ctx, maskedAddress, (byte) mainValue);
     if (this.gfxMode) {
-      this.bus.writeGfxMemory(this, ctx, maskedAddress, gfxValue);
+      this.bus.writeGfxMemory(
+          this,
+          ctx,
+          maskedAddress,
+          this.gfx.consumeScreenXor(maskedAddress, gfxValue));
     }
     this.tiStates += 3;
   }
@@ -1253,6 +1265,9 @@ public final class Z80 {
   }
 
   private boolean _step(final int ctx, final int commandByte, final boolean incommingInterrupt) {
+    if (this.gfxMode && (this.prefix != 0 || commandByte != 0x77)) {
+      this.gfx.disarmScreenXor();
+    }
     this.lastInstructionByte = commandByte;
 
     switch (this.prefix) {
@@ -4723,6 +4738,9 @@ public final class Z80 {
     this.internalRegQ = f;
     this.regF = f & 0xFF;
     if (this.gfxMode) {
+      if (op == 5 && regIndex == 6 && this.normalizedPrefix() == 0) {
+        this.gfx.armScreenXor(this.getRegisterPair(REGPAIR_HL) & 0xFFFF, gfxValue);
+      }
       this.gfx.doAluAccumulator(op, regIndex, gfxValue);
     }
   }
@@ -5402,6 +5420,7 @@ public final class Z80 {
     this._reset(0);
     this._reset(1);
     this._reset(2);
+    this.gfx.clearScreenXorBuffer();
   }
 
   public boolean compareState(final Z80 other, final boolean compareExe) {

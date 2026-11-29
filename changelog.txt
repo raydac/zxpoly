@@ -1,5 +1,8 @@
 __2.4.2 (SNAPSHOT)__
 
+- Spec256 colour mixing follows the .CFG: ink or paper, brightness percentage, and mixed background pixels
+- Spec256 BkOverFF lets the background show through colour FF except where the ink is white
+- Spec256 GFXScreenXORBuffered restores the previous 256-colour byte when the same screen XOR is repeated
 - improved Spec256 emulation accuracy and reduced CPU usage by replacing multi-CPU simulation with built-in Z80_GFX mode
 - fixed Spec256 games such as Renegade showing yellow attribute ink instead of black sprite edges when Paper00InkFF was left on by default
 - sprite corrector no longer asks for or saves Spec256 register alignment (`zxpAlignRegs`)

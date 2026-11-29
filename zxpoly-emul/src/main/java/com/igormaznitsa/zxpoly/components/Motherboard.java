@@ -207,6 +207,10 @@ public final class Motherboard implements ZxPolyConstants {
     this.modules[0].getCpu().setGfxLeveledLogicalOps(xor, or, and);
   }
 
+  public void setGfxScreenXorBuffered(final boolean enabled) {
+    this.modules[0].getCpu().setGfxScreenXorBuffered(enabled);
+  }
+
   public Beeper getBeeper() {
     return this.beeper;
   }

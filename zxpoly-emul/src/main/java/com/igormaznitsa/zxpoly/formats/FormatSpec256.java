@@ -38,6 +38,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Properties;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.stream.Collectors;
@@ -298,13 +299,25 @@ public class FormatSpec256 extends Snapshot {
       VideoController.setGfxBack(null);
     }
 
-    VideoController.setGfxBackOverFF(!"0".equals(this.findProperty(archive, "BkOverFF", "0")));
+    VideoController.setGfxBackOverFF(!"0".equals(this.findProperty(archive, "BkOverFF", "1")));
     VideoController.setGfxHideSameInkPaper(
         !"0".equals(this.findProperty(archive, "HideSameInkPaper", "1")));
     VideoController.setGfxDownColorsMixed(
         this.safeParseInt(this.findProperty(archive, "DownColorsMixed", "0"), 0));
     VideoController.setGfxUpColorsMixed(
         this.safeParseInt(this.findProperty(archive, "UpColorsMixed", "64"), 64));
+    VideoController.setGfxUpMixChgBright(
+        this.safeParseInt(this.findProperty(archive, "UpMixChgBright", "0"), 0));
+    VideoController.setGfxDownMixChgBright(
+        this.safeParseInt(this.findProperty(archive, "DownMixChgBright", "0"), 0));
+    VideoController.setGfxUseBrightInMix(
+        !"0".equals(this.findProperty(archive, "UseBrightInMix", "0")));
+    VideoController.setGfxUpMixPaper(!"0".equals(this.findProperty(archive, "UpMixPaper", "0")));
+    VideoController.setGfxDownMixPaper(
+        !"0".equals(this.findProperty(archive, "DownMixPaper", "0")));
+    VideoController.setGfxBkMixed(!"0".equals(this.findProperty(archive, "BkMixed", "0")));
+    VideoController.setGfxBkMixBkAttr(
+        !"0".equals(this.findProperty(archive, "BkMixBkAttr", "0")));
     VideoController.setGfxPaper00InkFF(
         !"0".equals(this.findProperty(
             archive,
@@ -315,6 +328,8 @@ public class FormatSpec256 extends Snapshot {
     final boolean leveledOr = !"0".equals(this.findProperty(archive, "GFXLeveledOR", "0"));
     final boolean leveledAnd = !"0".equals(this.findProperty(archive, "GFXLeveledAND", "0"));
     board.setGfxLeveledLogicalOps(leveledXor, leveledOr, leveledAnd);
+    board.setGfxScreenXorBuffered(
+        !"0".equals(this.findProperty(archive, "GFXScreenXORBuffered", "0")));
 
     cpu.syncGfxStateFromMain();
 
@@ -327,7 +342,22 @@ public class FormatSpec256 extends Snapshot {
   }
 
   private String findProperty(final Spec256Arch arch, final String name, final String dflt) {
-    return arch.getProperties().getProperty(name, dflt);
+    final Properties properties = arch.getProperties();
+    if (properties == null) {
+      return dflt;
+    }
+
+    final String direct = properties.getProperty(name);
+    if (direct != null) {
+      return direct;
+    }
+
+    for (final String key : properties.stringPropertyNames()) {
+      if (key.equalsIgnoreCase(name)) {
+        return properties.getProperty(key);
+      }
+    }
+    return dflt;
   }
 
   private String defaultPaper00InkFF(final String snaName, final boolean hasBackground) {

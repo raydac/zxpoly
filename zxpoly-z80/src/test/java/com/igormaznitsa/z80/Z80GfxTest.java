@@ -250,6 +250,80 @@ public class Z80GfxTest {
     }
   }
 
+  @Test
+  public void testScreenXorBufferRestoresLeveledXorOnTheSameKey() {
+    final int[] screen = new int[] {10, 10, 10, 10, 10, 10, 10, 10};
+    final int[] key = new int[] {20, 20, 20, 20, 20, 20, 20, 20};
+
+    final int[] restored = this.runScreenXorPair(true, 0x4000, screen, key, key);
+    final int[] leveledAgain = this.runScreenXorPair(false, 0x4000, screen, key, key);
+    final int[] outsideScreen = this.runScreenXorPair(true, 0x5800, screen, key, key);
+
+    for (int pixel = 0; pixel < 8; pixel++) {
+      assertEquals(screen[pixel], restored[pixel]);
+      assertEquals(key[pixel], leveledAgain[pixel]);
+      assertEquals(key[pixel], outsideScreen[pixel]);
+    }
+  }
+
+  @Test
+  public void testScreenXorBufferIgnoresABrokenPair() {
+    final GfxTestMemory mem = new GfxTestMemory();
+    final Z80 cpu = new Z80(mem);
+    cpu.setGfxMode(true);
+    cpu.setGfxLeveledLogicalOps(true, false, false);
+    cpu.setGfxScreenXorBuffered(true);
+    mem.writePair(0x4000, 0x00, packPixelColorsToPlanes(10, 10, 10, 10, 10, 10, 10, 10));
+    mem.writePair(0x8100, 0x00, packPixelColorsToPlanes(20, 20, 20, 20, 20, 20, 20, 20));
+    mem.writeCode(0xC000,
+        0x21, 0x00, 0x40,
+        0x3A, 0x00, 0x81,
+        0xAE,
+        0x00,
+        0x77);
+    cpu.setRegister(Z80.REG_PC, 0xC000);
+    this.runUntil(cpu, 0xC00A);
+
+    final int[] written = unpackPlanesToPixelColors(mem.gfxRam[0x4000]);
+    for (int pixel = 0; pixel < 8; pixel++) {
+      assertEquals(20, written[pixel]);
+    }
+  }
+
+  private int[] runScreenXorPair(
+      final boolean buffered,
+      final int address,
+      final int[] screen,
+      final int[] firstKey,
+      final int[] secondKey
+  ) {
+    final GfxTestMemory mem = new GfxTestMemory();
+    final Z80 cpu = new Z80(mem);
+    cpu.setGfxMode(true);
+    cpu.setGfxLeveledLogicalOps(true, false, false);
+    cpu.setGfxScreenXorBuffered(buffered);
+    mem.writePair(address, 0x00, packPixelColorsToPlanes(screen));
+    mem.writePair(0x8100, 0x00, packPixelColorsToPlanes(firstKey));
+    mem.writePair(0x8101, 0x00, packPixelColorsToPlanes(secondKey));
+    mem.writeCode(0xC000,
+        0x21, address & 0xFF, (address >>> 8) & 0xFF,
+        0x3A, 0x00, 0x81,
+        0xAE,
+        0x77,
+        0x3A, 0x01, 0x81,
+        0xAE,
+        0x77);
+    cpu.setRegister(Z80.REG_PC, 0xC000);
+    this.runUntil(cpu, 0xC00D);
+    return unpackPlanesToPixelColors(mem.gfxRam[address]);
+  }
+
+  private void runUntil(final Z80 cpu, final int endPc) {
+    while (cpu.getPC() < endPc) {
+      cpu.nextInstruction(0, false, false, false);
+    }
+  }
+
   private static final class GfxTestMemory implements Z80CPUBus {
 
     private final byte[] mainRam = new byte[0x10000];

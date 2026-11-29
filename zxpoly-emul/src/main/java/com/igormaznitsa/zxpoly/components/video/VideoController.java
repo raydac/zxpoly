@@ -130,7 +130,15 @@ public final class VideoController extends JComponent
   private static volatile boolean gfxHideSameInkPaper = true;
   private static volatile int gfxUpColorsMixed = 64;
   private static volatile int gfxDownColorsMixed = 0;
+  private static volatile int gfxUpMixChgBright = 0;
+  private static volatile int gfxDownMixChgBright = 0;
+  private static volatile boolean gfxUseBrightInMix = false;
+  private static volatile boolean gfxUpMixPaper = false;
+  private static volatile boolean gfxDownMixPaper = false;
+  private static volatile boolean gfxBkMixed = false;
+  private static volatile boolean gfxBkMixBkAttr = false;
   private static volatile int[] gfxPrerenderedBack = null;
+  private static volatile int[] gfxBackIndex = null;
   private final VirtualKeyboardDecoration vkbdContainer;
   private final Motherboard board;
   private final BufferedImage workZxScreenImage;
@@ -352,22 +360,30 @@ public final class VideoController extends JComponent
   public static void setGfxBack(final Spec256Arch.Spec256Bkg bkg) {
     if (bkg == null) {
       gfxPrerenderedBack = null;
+      gfxBackIndex = null;
     } else {
       final int yoffset = (bkg.getHeight() - ZXSCREEN_ROWS) / 2;
       final int xoffset = (bkg.getWidth() - ZXSCREEN_COLS) / 2;
       final int[] prerendered = new int[SCREEN_WIDTH * SCREEN_HEIGHT];
+      final int[] indices = new int[SCREEN_WIDTH * SCREEN_HEIGHT];
       final byte[] imgData = bkg.getData();
       for (int y = 0; y < ZXSCREEN_ROWS; y++) {
         for (int x = 0; x < ZXSCREEN_COLS; x++) {
-          final int color =
-              PALETTE_SPEC256[imgData[(y + yoffset) * bkg.getWidth() + x + xoffset] & 0xFF];
+          final int index = imgData[(y + yoffset) * bkg.getWidth() + x + xoffset] & 0xFF;
+          final int color = PALETTE_SPEC256[index];
           int zxoffset = y * 512 * 2 + x * 2;
           prerendered[zxoffset] = color;
-          prerendered[zxoffset++ + SCREEN_WIDTH] = color;
-          prerendered[zxoffset] = color;
+          indices[zxoffset] = index;
           prerendered[zxoffset + SCREEN_WIDTH] = color;
+          indices[zxoffset + SCREEN_WIDTH] = index;
+          zxoffset++;
+          prerendered[zxoffset] = color;
+          indices[zxoffset] = index;
+          prerendered[zxoffset + SCREEN_WIDTH] = color;
+          indices[zxoffset + SCREEN_WIDTH] = index;
         }
       }
+      gfxBackIndex = indices;
       gfxPrerenderedBack = prerendered;
     }
   }
@@ -395,21 +411,6 @@ public final class VideoController extends JComponent
     return zxPolyIndex;
   }
 
-  private static int mixRgb(final int rgb1, final int rgb2) {
-    final int r1 = (rgb1 >>> 16) & 0xFF;
-    final int g1 = (rgb1 >>> 8) & 0xFF;
-    final int b1 = rgb1 & 0xFF;
-    final int r2 = (rgb2 >>> 16) & 0xFF;
-    final int g2 = (rgb2 >>> 8) & 0xFF;
-    final int b2 = rgb2 & 0xFF;
-
-    final int avgR = (r1 + r2) >> 1;
-    final int avgG = (g1 + g2) >> 1;
-    final int avgB = (b1 + b2) >> 1;
-
-    return 0xFF000000 | (avgR << 16) | (avgG << 8) | avgB;
-  }
-
   private static void fillDataBufferForSpec256VideoMode(
       final LineRenderMode renderLines,
       final ZxPolyModule[] modules,
@@ -417,12 +418,19 @@ public final class VideoController extends JComponent
       final boolean flashActive,
       int lineFrom, int lineTo) {
     final int[] preRenderedBack = gfxPrerenderedBack;
+    final int[] backIndex = gfxBackIndex;
     final boolean bkOverFF = gfxBackOverFF;
     final boolean paper00inkFF = gfxPaper00InkFF;
     final boolean hideSameInkPaper = gfxHideSameInkPaper;
-
-    final int downAttrMixedIndex = gfxDownColorsMixed;
-    final int upAttrMixedIndex = 0xFF - gfxUpColorsMixed;
+    final boolean useBrightInMix = gfxUseBrightInMix;
+    final boolean upMixPaper = gfxUpMixPaper;
+    final boolean downMixPaper = gfxDownMixPaper;
+    final boolean bkMixed = gfxBkMixed;
+    final boolean bkMixBkAttr = gfxBkMixBkAttr;
+    final int upMixChgBright = gfxUpMixChgBright;
+    final int downMixChgBright = gfxDownMixChgBright;
+    final int downMixed = Spec256GfxMix.clampDown(gfxDownColorsMixed);
+    final int upMixed = Spec256GfxMix.clampUp(gfxDownColorsMixed, gfxUpColorsMixed);
 
     final ZxPolyModule sourceModule = modules[0];
     int offset = 0;
@@ -442,7 +450,6 @@ public final class VideoController extends JComponent
 
         final int attrOffset = aoffset++;
         long pixelData = sourceModule.readGfxVideo(i);
-        int origData = sourceModule.readVideo(i);
 
         final int attrData = sourceModule.readVideo(attrOffset);
         final int inkColor = extractInkColorSpec256(attrData, flashActive);
@@ -451,16 +458,13 @@ public final class VideoController extends JComponent
         int x = 8;
         while (x-- > 0) {
           final int colorIndex = (int) ((pixelData >>> 56) & 0xFF);
-          final boolean origPixelSet = (origData & 0x80) != 0;
+          final boolean upperMixed = Spec256GfxMix.isUpperBank(colorIndex, downMixed, upMixed);
+          final boolean lowerMixed = Spec256GfxMix.isLowerBank(colorIndex, downMixed, upMixed);
 
           int color = PALETTE_SPEC256[colorIndex];
           boolean draw = true;
 
-          final boolean mixWithAttributes =
-              colorIndex < downAttrMixedIndex || colorIndex > upAttrMixedIndex;
-
           if (preRenderedBack == null) {
-            // No GFX Background
             if (hideSameInkPaper && inkColor == paperColor) {
               color = inkColor;
             } else if (paper00inkFF) {
@@ -471,7 +475,6 @@ public final class VideoController extends JComponent
               }
             }
           } else {
-            // GFX Background is presented
             final boolean backShouldBeShown = ((attrData & 0x80) != 0 && flashActive)
                 || (hideSameInkPaper && inkColor == paperColor);
 
@@ -484,18 +487,39 @@ public final class VideoController extends JComponent
                 draw = !backShouldBeShown;
               }
             } else {
-              draw = !(backShouldBeShown || (colorIndex == 0 || (bkOverFF && colorIndex == 0xFF)));
+              draw = !(backShouldBeShown
+                  || Spec256GfxMix.backgroundOverridesIndex(colorIndex, attrData, bkOverFF));
             }
           }
 
-          if (draw && mixWithAttributes) {
-            color = mixRgb(origPixelSet ? inkColor : paperColor, color);
+          if (draw && (upperMixed || lowerMixed)) {
+            color = Spec256GfxMix.mix(
+                color,
+                attrData,
+                upperMixed ? upMixPaper : downMixPaper,
+                useBrightInMix,
+                upperMixed ? upMixChgBright : downMixChgBright,
+                PALETTE_ALIGNED_ZXPOLY);
           }
 
           pixelData <<= 8;
-          origData <<= 1;
 
-          final int theColor = draw ? color : preRenderedBack[offset];
+          int shown = draw ? color : preRenderedBack[offset];
+          if (!draw && bkMixed && backIndex != null) {
+            final int backgroundIndex = backIndex[offset];
+            if (Spec256GfxMix.isMixedBank(backgroundIndex, downMixed, upMixed)) {
+              final boolean backgroundUpper =
+                  Spec256GfxMix.isUpperBank(backgroundIndex, downMixed, upMixed);
+              shown = Spec256GfxMix.mix(
+                  shown,
+                  attrData,
+                  bkMixBkAttr,
+                  useBrightInMix,
+                  backgroundUpper ? upMixChgBright : downMixChgBright,
+                  PALETTE_ALIGNED_ZXPOLY);
+            }
+          }
+          final int theColor = shown;
           switch (renderLines) {
             case ALL: {
               pixelRgbBuffer[offset++] = theColor;
@@ -1073,6 +1097,34 @@ public final class VideoController extends JComponent
 
   public static void setGfxDownColorsMixed(final int value) {
     gfxDownColorsMixed = value;
+  }
+
+  public static void setGfxUpMixChgBright(final int value) {
+    gfxUpMixChgBright = value;
+  }
+
+  public static void setGfxDownMixChgBright(final int value) {
+    gfxDownMixChgBright = value;
+  }
+
+  public static void setGfxUseBrightInMix(final boolean flag) {
+    gfxUseBrightInMix = flag;
+  }
+
+  public static void setGfxUpMixPaper(final boolean flag) {
+    gfxUpMixPaper = flag;
+  }
+
+  public static void setGfxDownMixPaper(final boolean flag) {
+    gfxDownMixPaper = flag;
+  }
+
+  public static void setGfxBkMixed(final boolean flag) {
+    gfxBkMixed = flag;
+  }
+
+  public static void setGfxBkMixBkAttr(final boolean flag) {
+    gfxBkMixBkAttr = flag;
   }
 
   public static void setGfxBackOverFF(final boolean flag) {

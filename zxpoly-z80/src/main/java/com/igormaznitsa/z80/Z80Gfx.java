@@ -20,6 +20,8 @@ package com.igormaznitsa.z80;
 import static java.util.Objects.checkIndex;
 import static java.util.Objects.requireNonNull;
 
+import java.util.Arrays;
+
 public final class Z80Gfx {
 
   public static final int LANES = 8;
@@ -53,9 +55,21 @@ public final class Z80Gfx {
   private long flagC;
   private long altFlagC;
   private long operand;
+  private static final int SCREEN_XOR_BASE = 0x4000;
+  private static final int SCREEN_XOR_LAST = 0x57FF;
+  private static final int SCREEN_XOR_CELLS = 0x1800;
+
   private boolean leveledXor;
   private boolean leveledOr;
   private boolean leveledAnd;
+  private boolean screenXorBuffered;
+  private boolean screenXorArmed;
+  private int screenXorAddress;
+  private long screenXorMemory;
+  private long screenXorKey;
+  private long[] xorPrevious;
+  private long[] xorKey;
+  private byte[] xorValid;
 
   public Z80Gfx() {
     this.resetAccumulatorAndCarry();
@@ -159,6 +173,14 @@ public final class Z80Gfx {
     this.leveledXor = source.leveledXor;
     this.leveledOr = source.leveledOr;
     this.leveledAnd = source.leveledAnd;
+    this.screenXorBuffered = source.screenXorBuffered;
+    this.screenXorArmed = source.screenXorArmed;
+    this.screenXorAddress = source.screenXorAddress;
+    this.screenXorMemory = source.screenXorMemory;
+    this.screenXorKey = source.screenXorKey;
+    this.xorPrevious = source.xorPrevious == null ? null : source.xorPrevious.clone();
+    this.xorKey = source.xorKey == null ? null : source.xorKey.clone();
+    this.xorValid = source.xorValid == null ? null : source.xorValid.clone();
   }
 
   public void syncFromMain(final Z80 mainCpu) {
@@ -206,6 +228,89 @@ public final class Z80Gfx {
     this.leveledXor = xor;
     this.leveledOr = or;
     this.leveledAnd = and;
+  }
+
+  public void setScreenXorBuffered(final boolean enabled) {
+    this.screenXorBuffered = enabled;
+    this.clearScreenXorBuffer();
+    if (enabled) {
+      this.ensureScreenXorBuffers();
+    }
+  }
+
+  public void clearScreenXorBuffer() {
+    this.screenXorArmed = false;
+    if (this.xorValid != null) {
+      Arrays.fill(this.xorPrevious, 0L);
+      Arrays.fill(this.xorKey, 0L);
+      Arrays.fill(this.xorValid, (byte) 0);
+    }
+  }
+
+  public void disarmScreenXor() {
+    this.screenXorArmed = false;
+  }
+
+  public void armScreenXor(final int address, final long memoryBefore) {
+    this.screenXorArmed = false;
+    if (!this.screenXorBuffered || address < SCREEN_XOR_BASE || address > SCREEN_XOR_LAST) {
+      return;
+    }
+
+    this.ensureScreenXorBuffers();
+    this.screenXorArmed = true;
+    this.screenXorAddress = address;
+    this.screenXorMemory = memoryBefore;
+    this.screenXorKey = this.regA;
+  }
+
+  public long consumeScreenXor(final int address, final long xorResult) {
+    if (!this.screenXorArmed) {
+      return xorResult;
+    }
+
+    this.screenXorArmed = false;
+    if (address != this.screenXorAddress || this.xorPrevious == null) {
+      return xorResult;
+    }
+
+    final int slot = address - SCREEN_XOR_BASE;
+    final long previous = this.xorPrevious[slot];
+    final long storedKey = this.xorKey[slot];
+    final int valid = this.xorValid[slot] & 0xFF;
+    long written = 0L;
+    long nextPrevious = 0L;
+    long nextKey = 0L;
+    int nextValid = 0;
+    for (int plane = 0; plane < LANES; plane++) {
+      final int shift = plane << 3;
+      final int keyByte = (int) ((this.screenXorKey >>> shift) & 0xFFL);
+      final int memoryByte = (int) ((this.screenXorMemory >>> shift) & 0xFFL);
+      final int resultByte = (int) ((xorResult >>> shift) & 0xFFL);
+      final boolean sameKey = (valid & (1 << plane)) != 0
+          && keyByte == (int) ((storedKey >>> shift) & 0xFFL);
+      final int storedPrevious = (int) ((previous >>> shift) & 0xFFL);
+      written |= (long) (sameKey ? storedPrevious : resultByte) << shift;
+      if (!sameKey) {
+        nextPrevious |= (long) memoryByte << shift;
+        nextKey |= (long) keyByte << shift;
+        nextValid |= 1 << plane;
+      }
+    }
+    this.xorPrevious[slot] = nextPrevious;
+    this.xorKey[slot] = nextKey;
+    this.xorValid[slot] = (byte) nextValid;
+    return written;
+  }
+
+  private void ensureScreenXorBuffers() {
+    if (this.xorPrevious != null) {
+      return;
+    }
+
+    this.xorPrevious = new long[SCREEN_XOR_CELLS];
+    this.xorKey = new long[SCREEN_XOR_CELLS];
+    this.xorValid = new byte[SCREEN_XOR_CELLS];
   }
 
   public long getRegA() {

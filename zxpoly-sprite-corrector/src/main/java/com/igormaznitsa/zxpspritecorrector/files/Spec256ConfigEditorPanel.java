@@ -72,7 +72,7 @@ public class Spec256ConfigEditorPanel extends javax.swing.JPanel {
         result.put("DownMixPaper", "0");
         result.put("BkMixed", "0");
         result.put("BkMixBkAttr", "0");
-        result.put("BkOverFF", "0");
+        result.put("BkOverFF", "1");
         result.put("HideSameInkPaper", "1");
         result.put("GFXColors16", "1");
 
@@ -112,7 +112,7 @@ public class Spec256ConfigEditorPanel extends javax.swing.JPanel {
         this.checkDownMixPaper.setSelected(isPropertySet("DownMixPaper", properties, false));
         this.checkBkMixed.setSelected(isPropertySet("BkMixed", properties, false));
         this.checkBkMixBkAttr.setSelected(isPropertySet("BkMixBkAttr", properties, false));
-        this.checkBkOverFF.setSelected(isPropertySet("BkOverFF", properties, false));
+        this.checkBkOverFF.setSelected(isPropertySet("BkOverFF", properties, true));
 
         this.spinnerUpColorsMixed.setValue(getValue("UpColorsMixed", properties, 0, 64));
         this.spinnerDownColorsMixed.setValue(getValue("DownColorsMixed", properties, 0, 64));
