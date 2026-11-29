@@ -4,9 +4,22 @@ ZX-Poly is four ZX Spectrum 128 modules on one clock. Each module has its own Z8
 registers `R0`–`R3`. The modules share a 512 KB RAM heap, one ROM, one video controller, and one set of peripherals.
 CPU0 is the master: only it writes the common control port `#3D00`.
 
-This is the platform. Sections 4 to 9 are the access rules: how a CPU reads and writes memory and ports, when `/WAIT`
-holds it, and how INT and NMI are sent. An earlier wiki page describes the same machine and differs where section 15
-says so.
+This is the platform, written so it can be built from a ZX Spectrum 128. Sections 4 to 10 are the access rules. Section
+8 is the bridge that turns CPU0's I/O cycle into another module's RAM, and the registers that steer it. Section 14 is
+the video combiner. An earlier wiki page differs where section 16 says so.
+
+A Spectrum 128 is one Z80, one `#7FFD`, 128 KB in eight banks of 16 KB, a ULA that paints bank 5 or bank 7, two BASIC
+ROMs, `#FE` for the keyboard, border, and beeper, and an AY. ZX-Poly keeps that machine and adds three more copies of
+the CPU, the paging latch, and the 128 KB window. The four windows sit in one 512 KB RAM. The ROM, the keyboard, the
+border, the beeper, the AY, and the disk stay single. The new logic is `#3D00`, the four sets of `R0`–`R3`, the
+I/O-to-RAM
+bridge on CPU0, the `/WAIT` and interrupt routing, and a combiner that reads all four screens.
+
+Two decodes change from the 128. `#7FFD` is the exact address `0x7FFD`, and it gains bit 6 (RAM in place of ROM) and bit
+7 (CPU0 interrupt mask). `#FE` matches when `A7–A0` are `0xFE`, not merely when `A0` is low.
+
+The formulae use `¬` for not, `∧` for and, and `∨` for or. A bit is written `3D00.7` or `7FFD.6`. `LO` means the address
+is below `0x4000`. `M1` is an instruction fetch. `cpu0` is module 0. `slave` is module 1, 2, or 3.
 
 ## 1. Modules
 
@@ -97,7 +110,7 @@ Every read uses the module that executes it. On an instruction fetch (M1) three 
 2. This CPU's TR-DOS flag is updated from that address. If it is already in TR-DOS, it stays while the high byte is
    below `0x40`. Otherwise it enters TR-DOS when 48 BASIC is selected and the high byte is `0x3D`.
 3. If `#3D00` is unlocked and a local reset is not currently supplying `R1`–`R3`, the address is compared with the stop
-   address `(R3 << 8) | R2`. Address 0 is never a stop. A match puts this CPU into `/WAIT` (section 8).
+   address `(R3 << 8) | R2`. Address 0 is never a stop. A match puts this CPU into `/WAIT` (section 9).
 
 The byte itself is then chosen in this order:
 
@@ -110,6 +123,24 @@ The byte itself is then chosen in this order:
 4. Otherwise, if the address is below `0x4000`, the byte is 48 BASIC or 128 BASIC, from `#7FFD` bit 4.
 5. Otherwise the byte is the heap cell from the formula above.
 
+On an M1 the TR-DOS flag and the stop latch update as
+
+```text
+DOS'   = M1 ? (DOS ∧ (A[15:8] < 0x40) ∨ ¬DOS ∧ 7FFD.4 ∧ (A[15:8] = 0x3D)) : DOS
+sample = M1 ∧ ¬3D00.7 ∧ ¬FEED
+STOP'  = sample ? ((A ≠ 0) ∧ (A = (R3<<8)|R2)) : STOP
+```
+
+`FEED` is true while the three local-reset bytes are still owed. `STOP` is the latched stop. The byte source, once a
+reset injection is not in progress, is
+
+```text
+bank0  = LO ∧ 7FFD.6
+trdos  = LO ∧ ¬7FFD.6 ∧ DOS
+basic  = LO ∧ ¬7FFD.6 ∧ ¬DOS
+ram    = ¬LO
+```
+
 ## 5. Memory write
 
 A write uses the same heap formula and the module that executes it.
@@ -118,6 +149,12 @@ A write uses the same heap formula and the module that executes it.
 2. If the address is below `0x4000`, the write lands in bank 0 only when `#7FFD` bit 6 is set and `#3D00` is unlocked. A
    locked `#7FFD` does not block it. ROM is never written.
 3. From `0x4000` upward, the write lands in the heap cell from the formula.
+
+```text
+writeEn = ¬R0.3 ∧ (¬LO ∨ (7FFD.6 ∧ ¬3D00.7))
+```
+
+`R0.3` is this CPU's write protect. A write below `0x4000` that passes `writeEn` stores bank 0. ROM has no write enable.
 
 ## 6. Port write
 
@@ -148,6 +185,17 @@ another request.
 On the shared bus, a CPU in TR-DOS drives the disk ports and not `#FE` or the AY. A CPU outside TR-DOS drives `#FE` and
 the AY and not the disk.
 
+```text
+dropOut = R0.4 ∧ (port ≠ 7FFD)
+MAP     = (3D00[6:5] ≠ 0)
+bridgeW = cpu0 ∧ MAP ∧ ¬dropOut ∧ WR ∧ (port ≠ 3D00) ∧ ((port ≠ 7FFD) ∨ R1.5)
+own7FFD = ¬dropOut ∧ (port = 7FFD) ∧ ¬(cpu0 ∧ MAP ∧ R1.5) ∧ ¬7FFD.5
+regWr   = ¬3D00.7 ∧ ¬DOS ∧ (writer ≤ target) ∧ portIsRegister
+```
+
+`bridgeW` is a mapped RAM write and a local NMI. `own7FFD` updates this CPU's paging latch. `regWr` is one module
+accepting `R0`–`R3`. `R0.5`, `R0.6`, and `R0.7` in the written byte are the one-shot reset, NMI, and INT.
+
 ## 7. Port read
 
 An `IN` is handled by the CPU that executes it.
@@ -172,7 +220,77 @@ Spectrum address, and it is OR-combined with any peripheral that also answers. C
 read is the paged one in step 3. A reader that is in TR-DOS does not receive `R0` and does not raise this interrupt. The
 disk still answers that reader.
 
-## 8. Wait
+```text
+bridgeR = cpu0 ∧ MAP ∧ RD
+status  = (port = 3D00) ∧ ¬bridgeR
+flatR   = MAP ∧ ¬cpu0 ∧ ¬DOS ∧ (reader ≠ target)
+```
+
+`bridgeR` is the paged RAM read and a local INT, and it suppresses every peripheral. `status` is this module's `#3D00`
+byte. `flatR` is an `IN` by a CPU other than CPU0 and other than the target; `DOS` there is the reader's TR-DOS flag.
+The byte is `heapBase + port`, OR-combined with any peripheral, and the target gets a local INT.
+
+## 8. Mapping a module's RAM onto CPU0 I/O
+
+`#3D00` bits 6–5 choose the bridge. Zero leaves CPU0's I/O cycle as a normal Spectrum I/O cycle. A value of 1, 2, or 3
+turns that cycle into a RAM cycle of that module. CPU1–CPU3 do not get this paged bridge on their own `OUT`.
+
+The address is the 16-bit value the Z80 drives during the I/O cycle. It is split like a CPU address, but the cycle
+always uses RAM. ROM, `#7FFD` bit 6, the target's write-protect bit, and the target CPU itself are not in the path.
+
+```text
+base       = (target R0 bits 2–0) × 64 KB
+A15–A14 00 → bank 0          (RAM, not ROM)
+A15–A14 01 → bank 5          (the screen bank, whatever #7FFD bit 3 says)
+A15–A14 10 → bank 2
+A15–A14 11 → bank (target #7FFD bits 2–0)
+cell       = base + bank × 16 KB + (address bits 13–0)
+MAP        = (3D00[6:5] ≠ 0)
+bridge     = cpu0 ∧ MAP
+bridgeR    = bridge ∧ RD
+bridgeW    = bridge ∧ WR ∧ (port ≠ 3D00) ∧ ((port ≠ 7FFD) ∨ R1.5)
+```
+
+`bridgeR` sets the target's local INT. `bridgeW` sets its local NMI. Neither term includes `R0.3` or `7FFD.6`.
+
+A read places that RAM byte on CPU0's data bus and sets the target's local INT request. A write stores CPU0's data bus
+into that cell and sets the target's local NMI request. The request is one flag, not a count: further reads or writes
+before the target accepts it leave the same request pending. The next one after it has been accepted requests another.
+Delivery still follows section 10. In particular the target's `R1` bit 4 drops the NMI, and a maskable INT whose pulse
+ends while the target is in `/WAIT` is not taken. An NMI is remembered until the target can run.
+
+Two writes from CPU0 do not enter the bridge:
+
+| Cycle          | Where it goes                                                                                                                              |
+|----------------|--------------------------------------------------------------------------------------------------------------------------------------------|
+| `OUT (0x3D00)` | the control register, even from TR-DOS and even while the bridge is on. No NMI                                                             |
+| `OUT (0x7FFD)` | CPU0's own paging latch, unless CPU0's `R1` bit 5 is set. With that bit set, this `OUT` is a bridge write and CPU0's latch does not change |
+
+Every `IN`, including `IN (0x3D00)` and `IN (0x7FFD)`, is a bridge read while the bridge is on. CPU0 cannot see the
+keyboard, the AY, the disk, or the `#3D00` status byte until bits 6–5 are written back to zero.
+
+The registers that steer the bridge:
+
+| Register                | What it tunes                                                                                      |
+|-------------------------|----------------------------------------------------------------------------------------------------|
+| `#3D00` bits 6–5        | 0 off, or module 1, 2, or 3                                                                        |
+| `#3D00` bit 7           | freezes bits 6–5, and also freezes every `R0`–`R3`                                                 |
+| `#3D00` bit 0           | 0 holds the target in `/WAIT` while CPU0 fills its RAM. The NMI is kept until this bit is set      |
+| target `R0` bits 2–0    | which 128 KB window in the 512 KB RAM                                                              |
+| target `#7FFD` bits 2–0 | which bank is seen by port addresses `C000–FFFF`. The target sets this with its own `OUT (0x7FFD)` |
+| CPU0 `R1` bit 5         | 0 keeps `OUT (0x7FFD)` on CPU0. 1 sends that `OUT` across the bridge                               |
+| target `R1` bit 4       | 1 makes the target ignore the NMI from a bridge write                                              |
+| target `R0` bit 3       | write-protect for that CPU's own memory cycles. Bridge writes ignore it                            |
+
+Port addresses `4000–7FFF` always land in bank 5, so CPU0 can paint the target's main screen without changing the
+target's `#7FFD`. Addresses `0000–3FFF` always land in bank 0 RAM. Addresses `8000–BFFF` always land in bank 2.
+
+While bits 6–5 select module 1, 2, or 3, an `IN` by some other CPU also reads one byte of that module and sets its local
+INT. That byte is the flat cell at the module's heap base plus the port address, not the paged address above, and it is
+combined by OR with any peripheral that also answers. A reader in TR-DOS does not do this. This is separate from CPU0's
+bridge.
+
+## 9. Wait
 
 `/WAIT` freezes one CPU. The others keep running.
 
@@ -188,7 +306,14 @@ The stop compare runs only on an M1 fetch, and only while `#3D00` is unlocked an
 being supplied. A matched CPU does not fetch again, so it does not make a later compare, and the hold remains. The held
 state is visible as bit 1 of that module's `R0`.
 
-## 9. Notifications
+```text
+WAIT = (slave ∧ ¬3D00.0) ∨ STOP
+```
+
+`3D00.0` is a level. `STOP` is the latch from section 4, so clearing `R2` and `R3` does not clear `WAIT` until a later
+M1 samples them, and a waited CPU does not fetch.
+
+## 10. Notifications
 
 A local INT and a local NMI are single requests. The frame interrupt is the ordinary Spectrum interrupt, once per frame.
 NMI is taken ahead of a maskable interrupt. A CPU in `/WAIT` or in reset does not execute either request at that moment.
@@ -216,7 +341,23 @@ The common NMI always reaches the CPU. A local NMI is discarded when that CPU's 
 - A mapped memory read sends one INT to the mapped module. A mapped memory write sends one NMI to it. The rules are in
   sections 6 and 7. `R1` bit 4 of the target can still discard that NMI.
 
-## 10. Port `#7FFD`
+```text
+mask7    = ¬3D00.7 ∧ ¬7FFD.5 ∧ 7FFD.7
+INT(0)   = (FRAME ∨ LINT(0)) ∧ ¬mask7
+INT(k)   = ¬FEED ∧ ((3D00.7 ∧ FRAME) ∨ LINT(k))     for k ∈ {1,2,3}
+NMI(k)   = CNMI ∨ (LNMI(k) ∧ ¬R1(k).4)
+haltN(j) = enterHALT(j) ∧ ¬3D00.7
+LINT(k)  = R0wr(k).7 ∨ (∨ⱼ haltN(j) ∧ R1(j).6 ∧ R1(j).k) ∨ ((bridgeR ∨ flatR) ∧ k = target)
+LNMI(k)  = R0wr(k).6 ∨ (∨ⱼ haltN(j) ∧ R1(j).7 ∧ R1(j).k) ∨ (bridgeW ∧ k = target)
+take(k)  = ¬WAIT(k) ∧ ¬RESET(k) ∧ (NMI(k) ∨ (INT(k) ∧ IFF1(k)))
+```
+
+`FRAME` is the screen interrupt. `CNMI` is the common NMI. `R0wr(k).6` and `R0wr(k).7` are the bits of one write to
+that module's `R0`. `R1(j).k` is module j's select bit for CPU k. The `∨ⱼ` term is true if any module that has just
+entered `HALT` selects k. `take` is the Z80 accepting a request: NMI wins over INT, and a CPU in `/WAIT` or reset
+accepts neither on that cycle. `NMI` stays pending across `/WAIT`. `INT` does not.
+
+## 11. Port `#7FFD`
 
 Each module has its own port, at the exact address `0x7FFD`. An `OUT` updates the module that executes it, except the
 mapped write in section 6.
@@ -232,7 +373,7 @@ mapped write in section 6.
 
 `OUT (0x7FFD)` is still accepted when `R0` bit 4 has disabled every other output.
 
-## 11. Port `#3D00`
+## 12. Port `#3D00`
 
 One register for the whole machine. Only CPU0 writes it, and only at `0x3D00`. A write is ignored once bit 7 is set,
 until a system reset clears the lock. `OUT (0x3D00)` stays this register when I/O mapping is on, including while CPU0 is
@@ -244,11 +385,11 @@ in TR-DOS.
 |----:|-----------------------|------------------------------------------------------------------------------|
 |   0 | `/WAIT` for CPU1–CPU3 | 0 holds them. This is the state after reset. CPU0 is not held                |
 |   1 | local reset           | 1 resets all four CPUs and supplies `R1`–`R3` as their first three bytes     |
-| 2–4 | video mode            | section 13                                                                   |
+| 2–4 | video mode            | section 14                                                                   |
 | 5–6 | I/O map               | 0 = CPU0 uses the real ports. 1–3 = that module's memory is CPU0's I/O space |
 |   7 | lock                  | freezes this register and rejects writes of `R0`–`R3`. Does not lock `#7FFD` |
 
-Bit 7 also changes who receives the frame interrupt (section 9). It does not change NMI by itself.
+Bit 7 also changes who receives the frame interrupt (section 10). It does not change NMI by itself.
 
 ### Read
 
@@ -263,7 +404,7 @@ non-zero, CPU0's read of `#3D00` is a mapped memory read instead (section 7).
 |   4 | 1 if this module is the I/O-map target     |
 | 5–7 | `R0 & 7`, the heap base                    |
 
-## 12. Module registers
+## 13. Module registers
 
 The address is `(module << 12) | (register << 8) | 0xFF`:
 
@@ -323,35 +464,98 @@ Bits 6 and 7 may both be set. The notification is sent only when `#3D00` is unlo
 not feeding `R1`–`R3`, the CPU compares the address with `(R3 << 8) | R2`. Address 0 is never a stop. A match asserts
 `/WAIT` on that CPU, which is how the modules are lined up with each other.
 
-## 13. Video
+## 14. Video
 
-Bits 2–4 of `#3D00` select the mode. The border colour is bits 0–2 of the shared `#FE` latch. `FLASH` swaps ink and
-paper on the Spectrum flash phase, except where a mode below ignores that phase.
+`#3D00` bits 4–2 select the mode. The combiner reads four ordinary Spectrum screens and scans the paper as 512×384.
+A 256×192 mode repeats each source pixel as a 2×2 block. Mode 5, and the chess cells of mode 7, put a different module
+in each corner of that block.
 
-| Mode | Picture                                                                                                                                                                                                                                                                             |
-|-----:|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-|  0–3 | 256×192 attributed screen of that module                                                                                                                                                                                                                                            |
-|    4 | 256×192, 16 colours, no attributes                                                                                                                                                                                                                                                  |
-|    5 | 512×384. The four screens are interleaved in chess order, and each pixel uses its own module's attribute, including `FLASH`                                                                                                                                                         |
-|    6 | 256×192. A cell whose ink and paper are the same colour is filled with that colour. Every other cell is the 16-colour picture. `FLASH` does not change which of the two is used                                                                                                     |
-|    7 | Decided per cell from module 0's attribute. `FLASH` clear: the same chess as mode 5, coloured only by module 0, with the flash phase ignored. `FLASH` set and ink equal to paper: the cell is filled with that ink. `FLASH` set and ink different from paper: the 16-colour picture |
+Each module's screen is the usual bitmap and attributes in the bank selected by that module's own `#7FFD` bit 3:
+0 is bank 5, 1 is bank 7. The bitmap layout, the attribute layout, and the rule that bit 7 of a byte is the left pixel
+are unchanged from the 128. One attribute byte covers an 8×8 source cell: bits 2–0 ink, bits 5–3 paper, bit 6 bright,
+bit 7 flash. Inside the colour bits, bit 0 is blue, bit 1 is red, and bit 2 is green.
 
-Chess order, used by mode 5 and by mode 7 when `FLASH` is clear: on an even row the pixels alternate CPU0, CPU1; on an
-odd row they alternate CPU2, CPU3.
+The border is not combined. It is one latch, `#FE` bits 2–0, in the eight normal Spectrum colours, around every mode.
 
-The 16-colour value uses ZX attribute bit order:
+The palette is the Spectrum palette. A normal component is `0x00` or `0xBE`. A bright component is `0x00` or `0xFF`.
+Bright black is the same black as normal black. Bright adds 8 to the palette index.
 
-| Bit | Plane | Colour |
-|----:|-------|--------|
-|   0 | CPU2  | blue   |
-|   1 | CPU1  | red    |
-|   2 | CPU0  | green  |
-|   3 | CPU3  | bright |
+| Index | Colour  | Index | Colour         |
+|------:|---------|------:|----------------|
+|     0 | black   |     8 | black          |
+|     1 | blue    |     9 | bright blue    |
+|     2 | red     |    10 | bright red     |
+|     3 | magenta |    11 | bright magenta |
+|     4 | green   |    12 | bright green   |
+|     5 | cyan    |    13 | bright cyan    |
+|     6 | yellow  |    14 | bright yellow  |
+|     7 | white   |    15 | bright white   |
 
-A normal red ink bit (attribute bit 1) is a set pixel on CPU1 only. The colours are the Spectrum palette, normal and
-bright. Bright black is black.
+For one source pixel, take that module's bitmap bit (1 when the bit is set) and form
 
-## 14. Peripherals
+```text
+index = (CPU3 << 3) | (CPU0 << 2) | (CPU1 << 1) | CPU2
+```
+
+CPU0 is green, CPU1 is red, CPU2 is blue, CPU3 is bright. A lone red pixel is CPU1 set and the other three clear,
+which is index 2.
+
+Ink and paper of an attribute are `palette[(colour bits) | (bright ? 8 : 0)]`. When the attribute's flash bit is set
+and the global flash phase is in its swapped half, ink and paper are exchanged. The phase is the Spectrum flash. A
+mode that says the phase is ignored still looks at the flash bit when the mode table says so, but does not exchange
+the colours.
+
+Name the four pixels of the 2×2 block, for source pixel `(x, y)`, as
+
+| Output pixel | Position                    |
+|--------------|-----------------------------|
+| A            | `(2x, 2y)` top left         |
+| B            | `(2x+1, 2y)` top right      |
+| C            | `(2x, 2y+1)` bottom left    |
+| D            | `(2x+1, 2y+1)` bottom right |
+
+`S(n)` is module n's bitmap bit. `ink(n)` and `paper(n)` are that module's colours for this cell.
+
+| Mode | What the 2×2 block shows                                                                                                                                                                                                                                                                                                  |
+|-----:|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+|  0–3 | All four pixels are module `mode`'s ink when `S(mode)` is 1, otherwise its paper. Flash phase applies                                                                                                                                                                                                                     |
+|    4 | All four pixels are palette index `(S3<<3)\|(S0<<2)\|(S1<<1)\|S2`. Attributes are not read                                                                                                                                                                                                                                |
+|    5 | A is module 0, B is module 1, C is module 2, D is module 3. Each is that module's own ink or paper. Flash phase applies per module                                                                                                                                                                                        |
+|    6 | Read module 0's attribute. If its ink and paper are the same palette colour, all four pixels are that colour and the bitmaps are ignored. Otherwise the block is mode 4. The flash phase does not change the comparison, because exchanging two equal colours leaves them equal                                           |
+|    7 | Read module 0's attribute, per cell. Flash bit clear: the mode 5 placement, but every pixel uses module 0's ink and paper, and the flash phase does not exchange them. Flash bit set and ink equal to paper: all four pixels are that ink, phase ignored. Flash bit set and ink different from paper: the block is mode 4 |
+
+Mode 7 therefore changes inside the frame. The flash bit is constant for an 8×8 source cell, so the choice is constant
+across that cell's 16×16 output pixels. Neighbouring cells on the same scan can be chess and 16-colour at once. A
+circuit can fetch all four bitmap bytes and module 0's attribute for the cell, then fill each 2×2 block from the table.
+
+```text
+mode    = 3D00[4:2]
+screen  = 7FFD.3 ? 7 : 5
+index   = (S3 << 3) | (S0 << 2) | (S1 << 1) | S2
+same    = (ink(0) = paper(0))
+swap    = flash ∧ phase
+shownI  = swap ? paper : ink
+shownP  = swap ? ink : paper
+bit(n)  = S(n) ? shownI(n) : shownP(n)
+```
+
+`S(n)` is module n's bitmap bit. `phase` is the half of the flash cycle that exchanges ink and paper. `same` does not
+depend on `phase`. The 2×2 block is then
+
+```text
+mode ∈ {0,1,2,3}              →  A = B = C = D = bit(mode)
+mode = 4 ∨ (mode = 6 ∧ ¬same)
+        ∨ (mode = 7 ∧ flash ∧ ¬same)  →  A = B = C = D = palette[index]
+mode = 5                      →  A = bit(0), B = bit(1), C = bit(2), D = bit(3)
+mode = 6 ∧ same               →  A = B = C = D = ink(0)
+mode = 7 ∧ ¬flash             →  A = raw(0), B = raw(1), C = raw(2), D = raw(3)
+mode = 7 ∧ flash ∧ same       →  A = B = C = D = ink(0)
+```
+
+`raw(n)` is module n's bitmap bit coloured by module 0's ink and paper with `phase` forced false. `flash` in the mode 7
+lines is module 0's attribute bit 7.
+
+## 15. Peripherals
 
 A CPU that is in TR-DOS sees the disk ports and not the others. CPU0 with I/O mapping on sees the mapped memory instead
 of these ports.
@@ -364,7 +568,7 @@ of these ports.
 | `#FFFD` `#BFFD`               | same partial decode as the Spectrum 128 | the AY-8910                                                                              |
 | `#1F` `#3F` `#5F` `#7F` `#FF` | low byte, and only in TR-DOS            | VG93 command, track, sector, data, and system register                                   |
 
-## 15. Where the earlier description differs
+## 16. Where the earlier description differs
 
 The platform above is the one to follow. The older wiki page differs in these points:
 

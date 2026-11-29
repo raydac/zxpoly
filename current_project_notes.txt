@@ -63,7 +63,7 @@
 
 ## 4. Current Work In Progress
 
-- ZX-Poly platform documentation (`docs/ZXPOLY.MD`, `docs/zxpoly.mmd`) describes the hardware, including the memory and port read/write order, `/WAIT`, and INT/NMI notification. The rotating CPU call order stays an emulator-only race simulation and is not in those files.
+- ZX-Poly platform documentation (`docs/ZXPOLY.MD`, `docs/zxpoly.mmd`) is the hardware description for building the machine from a Spectrum 128, including boolean equations for memory enable, the I/O bridge, `/WAIT`, INT/NMI, and the video pixel select. The rotating CPU call order stays an emulator-only race simulation and is not in those files.
 - Spec256 CFG flags that were previously ignored (`Up/DownMixChgBright`, `UseBrightInMix`, `Up/DownMixPaper`, `BkMixed`, `BkMixBkAttr`, `GFXScreenXORBuffered`, white-ink `BkOverFF`) are now applied. Background probe lines (`NN: addr=...`) are still not applied.
 - Spec256 yellow sprite edges: Renegade CFG omits `Paper00InkFF` and has no `.Bnn`, so the loader defaulted it on and mapped GFX `0xFF` to attribute ink (yellow). Fixed by forcing `Paper00InkFF=0` for Renegade/Booty/Cybernoid II/Eagle's Nest by SNA name (same rule as Spec256 `SIMD.md` / old appbase). Knight Lore already defaults off via `.B00`–`.B03`; remaining yellow lines there (if any after retest) are a separate GFX/mask issue.
 - Aquaplane 48K vs Fuse: Fuse window in the comparison shot was labelled Spectrum 128K; ZX-Poly SPECTRUM48 side borders went blue 4 ZX lines before the paper sea. Border raster for 48K now lags the CPU raster by those 4 lines; contention/paper are unchanged. Needs a retest on SPECTRUM48.

@@ -6,7 +6,7 @@
 - FILE
 <pre>./ZXPOLY.MD</pre>
 - NOTE
-<pre>Four Z80 modules on one clock. Sections of ZXPOLY.MD numbered 4 to 9 are the access rules: memory read, memory write, port write, port read, /WAIT, and INT/NMI.</pre>
+<pre>Built from a ZX Spectrum 128: four CPU and paging blocks, one shared ROM and one set of peripherals. New glue is #3D00, R0-R3, the CPU0 I/O-to-RAM bridge, WAIT and interrupt routing, and the video combiner.</pre>
 
 ## Modules
 > leftSide=`true`
@@ -260,39 +260,35 @@
 
 ## Video
 - NOTE
-<pre>Selected by #3D00 bits 2-4. Border colour is #FE bits 0-2.</pre>
+<pre>Paper is scanned as 512x384. A 256x192 mode repeats each source pixel as a 2x2 block. Each module's picture is a normal Spectrum screen in bank 5 or 7, from that module's #7FFD bit 3. Border is the single #FE latch, colours 0-7.</pre>
 
-### Modes
-
-#### 0\-3 one module, 256x192
+### 2x2 block
 - NOTE
-<pre>Ordinary attributes. FLASH swaps ink and paper.</pre>
+<pre>For source pixel (x, y): A=(2x,2y), B=(2x+1,2y), C=(2x,2y+1), D=(2x+1,2y+1).</pre>
 
-#### 4  256x192, 16 colours
-
-#### 5  512x384 chess
+### 16\-colour index
 - NOTE
-<pre>Even row: CPU0, CPU1. Odd row: CPU2, CPU3. Each pixel uses its own module attribute, including FLASH.</pre>
+<pre>index = (CPU3&lt;&lt;3) | (CPU0&lt;&lt;2) | (CPU1&lt;&lt;1) | CPU2. CPU0 green, CPU1 red, CPU2 blue, CPU3 bright. Normal level 00 or BE, bright level 00 or FF.</pre>
 
-#### 6  same ink and paper fills the cell
+### Modes 0\-3
 - NOTE
-<pre>Otherwise the cell is the 16-colour picture. FLASH does not change the choice.</pre>
+<pre>All four pixels are that module's ink or paper. Flash phase applies.</pre>
 
-#### 7  per cell of module 0
+### Mode 4
 - NOTE
-<pre>FLASH clear: mode 5 chess coloured only by module 0. FLASH set and ink equals paper: solid ink. Otherwise the 16-colour picture.</pre>
+<pre>All four pixels are the 16-colour index. Attributes are not read.</pre>
 
-### 16\-colour planes
+### Mode 5
 - NOTE
-<pre>ZX attribute order.</pre>
+<pre>A module 0, B module 1, C module 2, D module 3. Each uses its own attribute, including flash.</pre>
 
-#### D0 CPU2 blue
+### Mode 6
+- NOTE
+<pre>Module 0 attribute. Same ink and paper: fill the block with that colour. Otherwise mode 4. Flash does not change the comparison.</pre>
 
-#### D1 CPU1 red
-
-#### D2 CPU0 green
-
-#### D3 CPU3 bright
+### Mode 7
+- NOTE
+<pre>Per cell, from module 0. Flash bit clear: mode 5 placement coloured only by module 0, phase ignored. Flash set and ink equals paper: solid ink. Otherwise mode 4. The choice is constant for the 8x8 source cell.</pre>
 
 ## Wait and notifications
 > leftSide=`true`
@@ -324,9 +320,37 @@
 - NOTE
 <pre>R0 bit 7 is one INT, bit 6 is one NMI, once per write. Entering HALT, if #3D00 is unlocked, notifies the CPUs marked in R1 bits 0-3: bit 6 as INT, bit 7 as NMI. A mapped read sends INT; a mapped write sends NMI.</pre>
 
-## I/O mapping
+## CPU0 I/O\-to\-RAM bridge
 - NOTE
-<pre>Bits 5-6 of #3D00 select module 1, 2, or 3 for CPU0. The read and write steps, and the INT or NMI they send, are under Port read and Port write.</pre>
+<pre>#3D00 bits 6-5 select module 1, 2, or 3. CPU0's I/O address is then a RAM address of that module. A read sets the target's local INT. A write sets its local NMI. The request is a flag, not a count. ROM, #7FFD bit 6, and the target's write-protect are not on this path.</pre>
+
+### Address
+- NOTE
+<pre>base = (target R0 &amp; 7) * 64KB. A15-A14 = 00 bank 0 RAM, 01 bank 5, 10 bank 2, 11 bank (target #7FFD &amp; 7).</pre>
+
+### OUT \#3D00 stays the latch
+- NOTE
+<pre>No NMI. Accepted from TR-DOS and while the bridge is on.</pre>
+
+### OUT \#7FFD
+- NOTE
+<pre>CPU0's own latch, unless CPU0 R1 bit 5 is set. Then it is a bridge write and the latch does not change.</pre>
+
+### Every IN is a bridge read
+- NOTE
+<pre>Including #3D00 and #7FFD. CPU0 sees no keyboard, AY, disk, or status byte until bits 6-5 are 0.</pre>
+
+### Tune the window
+- NOTE
+<pre>Target R0 bits 2-0 pick the 128KB window. Target #7FFD bits 2-0 pick the bank for ports C000-FFFF. Ports 4000-7FFF are always bank 5.</pre>
+
+### Tune the notify
+- NOTE
+<pre>Target R1 bit 4 drops the write NMI. #3D00 bit 0 holds the target in /WAIT and keeps the NMI until the bit is set. An INT pulse that ends during /WAIT is lost.</pre>
+
+### Other CPU IN
+- NOTE
+<pre>Not the paged bridge. Flat byte at heap base + port, OR-combined with peripherals, plus one local INT. A TR-DOS reader does not.</pre>
 
 ## Peripherals
 - NOTE
@@ -349,3 +373,31 @@
 ### TR\-DOS \#1F \#3F \#5F \#7F \#FF
 - NOTE
 <pre>Per CPU: M1 at 3Dxx with 48 BASIC enters, M1 at 4000h or above leaves. One shared VG93.</pre>
+
+## Boolean logic
+- NOTE
+<pre>¬ not, ∧ and, ∨ or. Bit names are 3D00.7 and 7FFD.6. LO is an address below 4000h. slave is CPU1–CPU3.</pre>
+
+### TR\-DOS and stop
+- NOTE
+<pre>DOS' = M1 ? (DOS ∧ hi&lt;40h ∨ ¬DOS ∧ 7FFD.4 ∧ hi=3Dh) : DOS. STOP' = sample ? ((A≠0) ∧ A=(R3&lt;&lt;8)|R2) : STOP. sample = M1 ∧ ¬3D00.7 ∧ ¬FEED.</pre>
+
+### Memory enable
+- NOTE
+<pre>bank0 = LO ∧ 7FFD.6. trdos = LO ∧ ¬7FFD.6 ∧ DOS. ram = ¬LO. writeEn = ¬R0.3 ∧ (¬LO ∨ (7FFD.6 ∧ ¬3D00.7)).</pre>
+
+### Port and bridge
+- NOTE
+<pre>dropOut = R0.4 ∧ port≠7FFD. MAP = 3D00[6:5]≠0. bridgeR = cpu0 ∧ MAP ∧ RD. bridgeW = cpu0 ∧ MAP ∧ ¬dropOut ∧ WR ∧ port≠3D00 ∧ (port≠7FFD ∨ R1.5).</pre>
+
+### WAIT
+- NOTE
+<pre>WAIT = (slave ∧ ¬3D00.0) ∨ STOP.</pre>
+
+### INT and NMI
+- NOTE
+<pre>mask7 = ¬3D00.7 ∧ ¬7FFD.5 ∧ 7FFD.7. INT(0) = (FRAME ∨ LINT(0)) ∧ ¬mask7. INT(k&gt;0) = ¬FEED ∧ ((3D00.7 ∧ FRAME) ∨ LINT(k)). NMI(k) = CNMI ∨ (LNMI(k) ∧ ¬R1(k).4). take = ¬WAIT ∧ ¬RESET ∧ (NMI ∨ (INT ∧ IFF1)).</pre>
+
+### Pixel
+- NOTE
+<pre>index = (S3&lt;&lt;3)|(S0&lt;&lt;2)|(S1&lt;&lt;1)|S2. mode = 3D00[4:2]. same = ink0=paper0. Modes 0–3 repeat bit(mode). Mode 4 repeats palette[index]. Mode 5 is bit(0..3) on the four corners.</pre>
