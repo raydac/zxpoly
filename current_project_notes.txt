@@ -1,5 +1,6 @@
 ## 1. Implementation Progress
 
+- ZX-Poly platform docs (`docs/ZXPOLY.MD`, `docs/zxpoly.mmd`) describe the machine: four Z80s on one 3.5 MHz clock, shared 512 KB heap, ports, and video. Colour planes are CPU0 green, CPU1 red, CPU2 blue, CPU3 bright. The rotating CPU call order is only the Java race simulation and is not part of the platform description.
 - Spec256 .CFG mix flags, BkOverFF white-ink exception, and GFXScreenXORBuffered are applied in SPEC256 mode. Background probe lines are still ignored.
 - Replaced 9-CPU parallel Spec256 simulation with a single `Z80` running an integrated 64-bit SWAR 8-bitplane `Z80Gfx` data path (`Z80_GFX` mode). Removed the 7 Spec256 register/ALU restoration callbacks from `Z80CPUBus`, deleted `spec256appbase.txt` and `zxpAlignRegs` syncing, added automatic cached detection of 256-byte bit-shift/bit-reverse sprite tables (including inverted tables with `AND (HL)` mask exclusion and runtime-generated shift tables), preserved ROM bitmaps for zeroed words in sparse `.GFB`/`.GFA` files, and populated natural GFX planes for 128K banks without `.GFn` files.
 - Linux Mint + JDK 27: GTK chrome colors follow GNOME dark/light, and packing `MainForm` before the menu bar was finished could hide the JMenuBar. L&F is installed with fallback; the frame packs once after the bar is complete; Metal is used if the bar still has no height. Changing L&F hides the bar, updates UIs without `updateComponentTreeUI` (that repaint NPEs), then sets a concrete non-UIResource menu font so Synth uses it instead of a null GTK style font. A failed switch restores Metal so titles do not stay blank.
@@ -62,6 +63,7 @@
 
 ## 4. Current Work In Progress
 
+- ZX-Poly platform documentation (`docs/ZXPOLY.MD`, `docs/zxpoly.mmd`) describes the hardware, including the memory and port read/write order, `/WAIT`, and INT/NMI notification. The rotating CPU call order stays an emulator-only race simulation and is not in those files.
 - Spec256 CFG flags that were previously ignored (`Up/DownMixChgBright`, `UseBrightInMix`, `Up/DownMixPaper`, `BkMixed`, `BkMixBkAttr`, `GFXScreenXORBuffered`, white-ink `BkOverFF`) are now applied. Background probe lines (`NN: addr=...`) are still not applied.
 - Spec256 yellow sprite edges: Renegade CFG omits `Paper00InkFF` and has no `.Bnn`, so the loader defaulted it on and mapped GFX `0xFF` to attribute ink (yellow). Fixed by forcing `Paper00InkFF=0` for Renegade/Booty/Cybernoid II/Eagle's Nest by SNA name (same rule as Spec256 `SIMD.md` / old appbase). Knight Lore already defaults off via `.B00`–`.B03`; remaining yellow lines there (if any after retest) are a separate GFX/mask issue.
 - Aquaplane 48K vs Fuse: Fuse window in the comparison shot was labelled Spectrum 128K; ZX-Poly SPECTRUM48 side borders went blue 4 ZX lines before the paper sea. Border raster for 48K now lags the CPU raster by those 4 lines; contention/paper are unchanged. Needs a retest on SPECTRUM48.
@@ -84,7 +86,8 @@
 
 ## 7. Useful References
 
-- Spec256 behaviour, zip layout, and `.CFG` flags: `zxpoly-emul/SPEC256.MD`.
+- ZX-Poly mode (ports, video, four CPUs): `docs/ZXPOLY.MD` and `docs/zxpoly.mmd`.
+- Spec256 behaviour, zip layout, and `.CFG` flags: `docs/SPEC256.MD`.
 - Emulator assemblies: `zxpoly-emul/src/assembly/{linux,linux_aarch,windows,mac,mac_aarch}.xml` plus `linux-appimage/`.
 - Sprite zip: `zxpoly-sprite-corrector/src/assemble/zip.xml`; publish zip name is `${project.build.finalName}` (versioned, same as emulator).
 - Publish emulator: Maven `install` with JRE profiles; AppImage extra profile `appimage`.
