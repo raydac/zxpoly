@@ -1,5 +1,6 @@
 __2.4.2 (SNAPSHOT)__
 
+- beeper tones stay clean with the sound filter off; speaker edges are mixed into the samples they cover instead of replacing the whole sample
 - closing a CPU trace window restores full emulation speed after the memory dialog was used
 - Spec256 colour mixing follows the .CFG: ink or paper, brightness percentage, and mixed background pixels
 - Spec256 BkOverFF lets the background show through colour FF except where the ink is white

@@ -14,6 +14,7 @@
 - Aligned 48K/128K ULA raster with INT: first paper at 14336/14362, border paint uses raster phase, IN/OUT contention applied on the executing CPU. Border bitmap is scaled to the paper rectangle (2px/line). FULL layout uses left/top insets so Pentagon's uneven borders do not show black strips. 48K games that race the beam (Aquaplane) keep the border horizon on the same scanline as the paper.
 - Window padding outside the CRT rectangle is filled with the current ULA border color (TV-filter/ULA+ aware) instead of black.
 - Sound LPF is a per-channel one-pole IIR applied once before stereo mix. Preferences store 0–100% strength (Mild→Strong); `alphaFromLevel` log-maps that onto a usable α band (~0.25…0.012). Left is no longer near-mute.
+- Beeper PCM no longer snaps each edge to the nearest 48 kHz sample. Edges that share a sample are averaged, so a fast speaker square stays a square when the low-pass filter is off.
 - Start scripts and `zxpoly.exe` pin host scheduling so an unfocused window keeps full emulation speed.
 - Remaining `zxpoly-emul` wall-clock elapsed timeouts now use `System.nanoTime()` (FDD motor 2s, Linux evdev recycle 400 ms, fullscreen debounce 1 s, TZX conversion log). Frame INT pacing was already `nanoTime` via `Timer`.
 - INT is issued when the frame’s T-states finish if the 20 ms slot is already due (or in turbo). The 20 ms wall clock still ticks for AY so a late frame does not starve the sound line.
@@ -55,6 +56,7 @@
 - Mac Resources already contain `appico.png` / `appico.icns` (binary files hidden from some workspace searches). Sprite zip already contains `icon.png`.
 - Windows start scripts now `cd /d "%~dp0"` then use `%cd%` as the install directory.
 - Beeper LPF must run once per channel before left/right mix. Calling `SoundChannelLowPassFilter.update` from both mixers double-stepped the IIR on beeper/AY/TS center channels and made L≠R. Slider is 0–100% Mild→Strong; values stored as 0–1000 pass-through α are inverted back on load.
+- PCM sample position is an integral over T-states (`SndBufferContainer`). Sample `s` covers `[s * tstatesFrame / 960, (s+1) * tstatesFrame / 960)`. Each edge adds `level * overlap` and the sample is the average. Do not round to the nearest sample and leave the cursor on that sample: the next edge rewrote it, so several beeper toggles inside one ~74 T sample collapsed to the last level (hash). AY periods span many samples, so the same bug stayed quiet there.
 
 ## 3. Technical Debt & Refactoring
 
