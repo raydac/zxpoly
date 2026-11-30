@@ -19,6 +19,7 @@
 - INT is issued when the frame’s T-states finish if the 20 ms slot is already due (or in turbo). The 20 ms wall clock still ticks for AY so a late frame does not starve the sound line.
 - Hot-path housekeeping: contention and border-raster T are tables on `TimingProfile`; blink blit is `arraycopy`; 7FFD is not re-read for contention; RAM garbage uses one `Random`.
 - "Try use less resources" parks once until 1 ms before the 20 ms deadline, then only spins that tail. With the flag on, border pixels are filled in runs (same raster mapping) instead of one store per T-state.
+- CPU trace windows recount open forms on activate/close. A modal memory dialog reactivates the trace frame; the old increment stuck `activeTracerWindowCounter` above zero, so every instruction kept calling `invokeAndWait` after both windows were gone.
 
 ## 2. Architecture & Technical Discoveries
 

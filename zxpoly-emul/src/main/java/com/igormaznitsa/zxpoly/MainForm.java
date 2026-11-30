@@ -282,13 +282,13 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   private final Runnable traceWindowsUpdater = new Runnable() {
     @Override
     public void run() {
-      int index = 0;
-      for (final TraceCpuForm form : cpuTracers) {
-        if (form != null) {
-          final Z80 cpu = board.getModules()[index++].getCpu();
-          if (cpu.getPrefixInProcessing() == 0) {
-            form.refresh();
-          }
+      for (int index = 0; index < cpuTracers.length; index++) {
+        final TraceCpuForm form = cpuTracers[index];
+        if (form == null) {
+          continue;
+        }
+        if (board.getModules()[index].getCpu().getPrefixInProcessing() == 0) {
+          form.refresh();
         }
       }
     }
@@ -3581,17 +3581,23 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   }
 
   public void onTracerActivated(final TraceCpuForm tracer) {
-    final int index = tracer.getModuleIndex();
-    this.cpuTracers[index] = tracer;
-    updateTracerCheckBoxes();
-    this.activeTracerWindowCounter.incrementAndGet();
+    this.cpuTracers[tracer.getModuleIndex()] = tracer;
+    this.syncActiveTracerCount();
+    this.updateTracerCheckBoxes();
   }
 
   public void onTracerDeactivated(final TraceCpuForm tracer) {
     final int index = tracer.getModuleIndex();
-    this.cpuTracers[index] = null;
-    updateTracerCheckBoxes();
-    this.activeTracerWindowCounter.decrementAndGet();
+    if (this.cpuTracers[index] == tracer) {
+      this.cpuTracers[index] = null;
+    }
+    this.syncActiveTracerCount();
+    this.updateTracerCheckBoxes();
+  }
+
+  private void syncActiveTracerCount() {
+    this.activeTracerWindowCounter.set(
+        (int) Arrays.stream(this.cpuTracers).filter(Objects::nonNull).count());
   }
 
   private File chooseFileForOpen(final String title, final File initial,
