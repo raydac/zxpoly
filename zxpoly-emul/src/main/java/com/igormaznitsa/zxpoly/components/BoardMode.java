@@ -1,7 +1,17 @@
 package com.igormaznitsa.zxpoly.components;
 
 public enum BoardMode {
-  ZXPOLY,
-  ZX128,
-  SPEC256
+  ZXPOLY(4),
+  ZX128(1),
+  SPEC256(1);
+
+  private final int activeCpuCount;
+
+  BoardMode(final int activeCpuCount) {
+    this.activeCpuCount = activeCpuCount;
+  }
+
+  public int getActiveCpuCount() {
+    return this.activeCpuCount;
+  }
 }

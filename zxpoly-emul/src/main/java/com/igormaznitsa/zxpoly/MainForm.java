@@ -274,7 +274,10 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   private final CpuLoadIndicator indicatorCpu3 =
       new CpuLoadIndicator(48, 14, 4, "CPU3", Color.GREEN, Color.DARK_GRAY, Color.WHITE);
   private final TraceCpuForm[] cpuTracers = new TraceCpuForm[4];
+  private final JCheckBoxMenuItem[] menuTraceCpus = new JCheckBoxMenuItem[4];
   private final AtomicInteger activeTracerWindowCounter = new AtomicInteger();
+  private final AtomicBoolean cpuPausedForUi = new AtomicBoolean();
+  private boolean syncingCpuDebugMenu;
   private final AtomicReference<AnimationEncoder> currentAnimationEncoder = new AtomicReference<>();
   private final Motherboard board;
   private final ZxVideoStreamer videoStreamer;
@@ -372,10 +375,6 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   private JCheckBoxMenuItem menuTapPlay;
   private JMenuItem menuTapPrevBlock;
   private JMenuItem menuTapeRewindToStart;
-  private JCheckBoxMenuItem menuTraceCpu0;
-  private JCheckBoxMenuItem menuTraceCpu1;
-  private JCheckBoxMenuItem menuTraceCpu2;
-  private JCheckBoxMenuItem menuTraceCpu3;
   private JMenu menuTracer;
   private JCheckBoxMenuItem menuTriggerDiffMem;
   private JCheckBoxMenuItem menuTriggerExeCodeDiff;
@@ -526,6 +525,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     );
     this.board.reset();
     this.menuOptionsZX128Mode.setSelected(this.board.getBoardMode() != BoardMode.ZXPOLY);
+    this.syncCpuDebugMenu();
     this.menuOptionsTurbo.setSelected(this.turboMode);
 
     LOGGER.info("Main form completed");
@@ -582,6 +582,9 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
             }
             menuServiceGameControllers
                 .setEnabled(keyboardAndTapeModule.isControllerEngineAllowed());
+            if (e.getSource() == menuService) {
+              MainForm.this.syncCpuDebugMenu();
+            }
           }
 
           @Override
@@ -1253,7 +1256,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
           this.board.doNop();
         }
       }
-      if (this.activeTracerWindowCounter.get() > 0) {
+      if (this.activeTracerWindowCounter.get() > 0 && !this.cpuPausedForUi.get()) {
         updateTracerWindowsForStep();
       }
 
@@ -1791,6 +1794,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
         selectedFilter.loadFromArray(selected, this.board, this.board.getVideoController(),
             readSnapshot);
         this.menuOptionsZX128Mode.setState(this.board.getBoardMode() != BoardMode.ZXPOLY);
+        this.syncCpuDebugMenu();
       } catch (Exception ex) {
         ex.printStackTrace();
         LOGGER.log(Level.WARNING,
@@ -1821,7 +1825,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
       indicatorCpu2.updateForState(board.getCpuActivity(2));
       indicatorCpu3.updateForState(board.getCpuActivity(3));
     }
-    updateTracerCheckBoxes();
+    this.syncCpuDebugMenu();
   }
 
   private void setMenuEnable(final boolean flag) {
@@ -1926,7 +1930,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
           this.setMenuEnable(true);
           this.updateInfoBar();
           this.updateTapeMenu();
-          this.updateTracerCheckBoxes();
+          this.syncCpuDebugMenu();
           this.setVisible(true);
           this.pack();
           this.repaint();
@@ -2010,10 +2014,8 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     menuTriggerModuleCPUDesync = new JCheckBoxMenuItem();
     menuTriggerExeCodeDiff = new JCheckBoxMenuItem();
     menuTracer = new JMenu();
-    menuTraceCpu0 = new JCheckBoxMenuItem();
-    menuTraceCpu1 = new JCheckBoxMenuItem();
-    menuTraceCpu2 = new JCheckBoxMenuItem();
-    menuTraceCpu3 = new JCheckBoxMenuItem();
+    IntStream.range(0, this.menuTraceCpus.length)
+        .forEach(index -> this.menuTraceCpus[index] = new JCheckBoxMenuItem());
     menuOptions = new JMenu();
     menuOptionsShowIndicators = new JCheckBoxMenuItem();
     menuOptionsZX128Mode = new JCheckBoxMenuItem();
@@ -2486,23 +2488,12 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     menuService.add(menuCatcher);
 
     menuTracer.setText("Trace");
-
-    menuTraceCpu0.setText("CPU0");
-    menuTraceCpu0.addActionListener(this::menuTraceCpu0ActionPerformed);
-    menuTracer.add(menuTraceCpu0);
-
-    menuTraceCpu1.setText("CPU1");
-    menuTraceCpu1.addActionListener(this::menuTraceCpu1ActionPerformed);
-    menuTracer.add(menuTraceCpu1);
-
-    menuTraceCpu2.setText("CPU2");
-    menuTraceCpu2.addActionListener(this::menuTraceCpu2ActionPerformed);
-    menuTracer.add(menuTraceCpu2);
-
-    menuTraceCpu3.setText("CPU3");
-    menuTraceCpu3.addActionListener(this::menuTraceCpu3ActionPerformed);
-    menuTracer.add(menuTraceCpu3);
-
+    IntStream.range(0, this.menuTraceCpus.length).forEach(index -> {
+      final JCheckBoxMenuItem item = this.menuTraceCpus[index];
+      item.setText("CPU" + index);
+      item.addActionListener(this::menuTraceCpuActionPerformed);
+      this.menuTracer.add(item);
+    });
     menuService.add(menuTracer);
 
     menuBar.add(menuService);
@@ -2971,6 +2962,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
       this.board
           .setBoardMode(this.menuOptionsZX128Mode.isSelected() ? BoardMode.ZX128 : BoardMode.ZXPOLY,
               true);
+      this.syncCpuDebugMenu();
     } finally {
       this.stepLocker.unlock();
     }
@@ -3208,39 +3200,20 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     }
   }
 
-  private void menuTraceCpu0ActionPerformed(ActionEvent evt) {
-    if (this.menuTraceCpu0.isSelected()) {
-      activateTracerForCPUModule(0);
-      this.setSoundActivate(false);
-    } else {
-      deactivateTracerForCPUModule(0);
+  private void menuTraceCpuActionPerformed(final ActionEvent evt) {
+    final int index = IntStream.range(0, this.menuTraceCpus.length)
+        .filter(cpu -> this.menuTraceCpus[cpu] == evt.getSource())
+        .findFirst()
+        .orElse(-1);
+    if (index < 0 || index >= this.board.getBoardMode().getActiveCpuCount()) {
+      this.syncCpuDebugMenu();
+      return;
     }
-  }
-
-  private void menuTraceCpu1ActionPerformed(ActionEvent evt) {
-    if (this.menuTraceCpu1.isSelected()) {
-      activateTracerForCPUModule(1);
+    if (this.menuTraceCpus[index].isSelected()) {
+      this.activateTracerForCPUModule(index);
       this.setSoundActivate(false);
     } else {
-      deactivateTracerForCPUModule(1);
-    }
-  }
-
-  private void menuTraceCpu2ActionPerformed(ActionEvent evt) {
-    if (this.menuTraceCpu2.isSelected()) {
-      activateTracerForCPUModule(2);
-      this.setSoundActivate(false);
-    } else {
-      deactivateTracerForCPUModule(2);
-    }
-  }
-
-  private void menuTraceCpu3ActionPerformed(ActionEvent evt) {
-    if (this.menuTraceCpu3.isSelected()) {
-      activateTracerForCPUModule(3);
-      this.setSoundActivate(false);
-    } else {
-      deactivateTracerForCPUModule(3);
+      this.deactivateTracerForCPUModule(index);
     }
   }
 
@@ -3364,6 +3337,23 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
       }
     } finally {
       this.resumeSteps();
+    }
+  }
+
+  public void withCpuPaused(final Runnable action) {
+    Objects.requireNonNull(action, "action");
+    final boolean alreadyHeld = this.stepLocker.isHeldByCurrentThread();
+    if (!alreadyHeld) {
+      this.cpuPausedForUi.set(true);
+      this.suspendSteps();
+    }
+    try {
+      action.run();
+    } finally {
+      if (!alreadyHeld) {
+        this.resumeSteps();
+        this.cpuPausedForUi.set(false);
+      }
     }
   }
 
@@ -3558,6 +3548,9 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   }
 
   private void activateTracerForCPUModule(final int index) {
+    if (index < 0 || index >= this.board.getBoardMode().getActiveCpuCount()) {
+      return;
+    }
     TraceCpuForm form = this.cpuTracers[index];
     if (form == null) {
       form = new TraceCpuForm(this, this.board, index);
@@ -3568,31 +3561,98 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   }
 
   private void deactivateTracerForCPUModule(final int index) {
-    Arrays.stream(this.cpuTracers)
-        .filter(Objects::nonNull)
-        .forEach(Window::dispose);
+    final TraceCpuForm form = this.cpuTracers[index];
+    if (form != null) {
+      form.dispose();
+    }
   }
 
-  private void updateTracerCheckBoxes() {
-    this.menuTraceCpu0.setSelected(this.cpuTracers[0] != null);
-    this.menuTraceCpu1.setSelected(this.cpuTracers[1] != null);
-    this.menuTraceCpu2.setSelected(this.cpuTracers[2] != null);
-    this.menuTraceCpu3.setSelected(this.cpuTracers[3] != null);
+  private void syncCpuDebugMenu() {
+    if (this.syncingCpuDebugMenu || this.board == null) {
+      return;
+    }
+    this.syncingCpuDebugMenu = true;
+    try {
+      final int available = this.board.getBoardMode().getActiveCpuCount();
+      final boolean multiCpu = available > 1;
+      final List<TraceCpuForm> closing = new ArrayList<>();
+      for (int index = 0; index < this.menuTraceCpus.length; index++) {
+        final JCheckBoxMenuItem item = this.menuTraceCpus[index];
+        if (item == null) {
+          continue;
+        }
+        final boolean present = index < available;
+        final String label = multiCpu ? "CPU" + index : "CPU";
+        if (!label.equals(item.getText())) {
+          item.setText(label);
+        }
+        final String tip = present
+            ? (multiCpu ? "Trace window for CPU" + index : "Trace window for the CPU")
+            : null;
+        if (!Objects.equals(item.getToolTipText(), tip)) {
+          item.setToolTipText(tip);
+        }
+        if (item.isVisible() != present) {
+          item.setVisible(present);
+        }
+        if (item.isEnabled() != present) {
+          item.setEnabled(present);
+        }
+        if (!present && this.cpuTracers[index] != null) {
+          closing.add(this.cpuTracers[index]);
+        }
+      }
+      closing.forEach(Window::dispose);
+
+      for (int index = 0; index < this.menuTraceCpus.length; index++) {
+        final JCheckBoxMenuItem item = this.menuTraceCpus[index];
+        if (item == null) {
+          continue;
+        }
+        final boolean open = this.cpuTracers[index] != null;
+        if (item.isSelected() != open) {
+          item.setSelected(open);
+        }
+      }
+      this.syncModuleCompareMenu(multiCpu);
+    } finally {
+      this.syncingCpuDebugMenu = false;
+    }
+  }
+
+  private void syncModuleCompareMenu(final boolean multiCpu) {
+    if (this.menuCatcher.isVisible() == multiCpu) {
+      return;
+    }
+    if (!multiCpu) {
+      this.board.resetTrigger(Motherboard.TRIGGER_DIFF_MODULESTATES
+          | Motherboard.TRIGGER_DIFF_MEM_ADDR
+          | Motherboard.TRIGGER_DIFF_EXE_CODE);
+      this.menuTriggerDiffMem.setSelected(false);
+      this.menuTriggerModuleCPUDesync.setSelected(false);
+      this.menuTriggerExeCodeDiff.setSelected(false);
+    }
+    this.menuCatcher.setVisible(multiCpu);
   }
 
   public void onTracerActivated(final TraceCpuForm tracer) {
-    this.cpuTracers[tracer.getModuleIndex()] = tracer;
+    final int index = tracer.getModuleIndex();
+    if (index >= this.board.getBoardMode().getActiveCpuCount()) {
+      tracer.dispose();
+      return;
+    }
+    this.cpuTracers[index] = tracer;
     this.syncActiveTracerCount();
-    this.updateTracerCheckBoxes();
+    this.syncCpuDebugMenu();
   }
 
   public void onTracerDeactivated(final TraceCpuForm tracer) {
     final int index = tracer.getModuleIndex();
-    if (this.cpuTracers[index] == tracer) {
+    if (index >= 0 && index < this.cpuTracers.length && this.cpuTracers[index] == tracer) {
       this.cpuTracers[index] = null;
     }
     this.syncActiveTracerCount();
-    this.updateTracerCheckBoxes();
+    this.syncCpuDebugMenu();
   }
 
   private void syncActiveTracerCount() {

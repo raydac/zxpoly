@@ -1,5 +1,7 @@
 package com.igormaznitsa.zxpoly.tracer;
 
+import static java.lang.Math.clamp;
+
 import com.igormaznitsa.z80.MemoryAccessProvider;
 import com.igormaznitsa.z80.Z80;
 import com.igormaznitsa.z80.Z80Instruction;
@@ -7,409 +9,138 @@ import com.igormaznitsa.z80.disasm.Z80Disasm;
 import com.igormaznitsa.zxpoly.MainForm;
 import com.igormaznitsa.zxpoly.components.Motherboard;
 import com.igormaznitsa.zxpoly.components.ZxPolyModule;
-import org.apache.commons.lang3.StringUtils;
-
-import javax.swing.*;
-import javax.swing.border.EmptyBorder;
-import javax.swing.border.TitledBorder;
-import java.awt.*;
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.GridLayout;
+import java.awt.Insets;
+import java.awt.Point;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.IntStream;
+import javax.swing.BorderFactory;
+import javax.swing.DefaultButtonModel;
+import javax.swing.DefaultListModel;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComponent;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JViewport;
+import javax.swing.ListSelectionModel;
+import javax.swing.SwingConstants;
+import javax.swing.border.TitledBorder;
 
 public class TraceCpuForm extends JFrame implements MemoryAccessProvider {
 
+  private static final int DISASM_ROWS = 16;
+  private static final int DISASM_ROW_CAP = 64;
+  private static final int[] FLAG_MASKS = {
+      Z80.FLAG_S, Z80.FLAG_Z, Z80.FLAG_Y, Z80.FLAG_H,
+      Z80.FLAG_X, Z80.FLAG_PV, Z80.FLAG_N, Z80.FLAG_C
+  };
+  private static final String[] FLAG_NAMES = {"S", "Z", "F5", "H", "F3", "P/V", "N", "C"};
+
   private final MainForm mainForm;
-  private final Motherboard motherboard;
   private final ZxPolyModule module;
   private final int moduleIndex;
-  private final JCheckBox checkBoxC;
-  private final JCheckBox checkBoxF3;
-  private final JCheckBox checkBoxF5;
-  private final JCheckBox checkBoxH;
-  private final JCheckBox checkBoxIFF1;
-  private final JCheckBox checkBoxIFF2;
-  private final JCheckBox checkBoxTrDos;
-  private final JCheckBox checkBoxN;
-  private final JCheckBox checkBoxPV;
-  private final JCheckBox checkBoxS;
-  private final JCheckBox checkBoxZ;
-  private final JList<String> disasmList;
-  private final HexValue2Field fieldAltRegA;
-  private final HexValue2Field fieldAltRegB;
-  private final HexValue2Field fieldAltRegC;
-  private final HexValue2Field fieldAltRegD;
-  private final HexValue2Field fieldAltRegE;
-  private final HexValue2Field fieldAltRegF;
-  private final HexValue2Field fieldAltRegH;
-  private final HexValue2Field fieldAltRegL;
-  private final HexValue2Field fieldI;
-  private final HexValue2Field fieldIM;
-  private final HexValue4Field fieldIX;
-  private final HexValue4Field fieldIY;
-  private final HexValue4Field fieldPC;
-  private final HexValue2Field fieldR;
-  private final HexValue2Field fieldRegA;
-  private final HexValue2Field fieldRegB;
-  private final HexValue2Field fieldRegC;
-  private final HexValue2Field fieldRegD;
-  private final HexValue2Field fieldRegE;
-  private final HexValue2Field fieldRegF;
-  private final HexValue2Field fieldRegH;
-  private final HexValue2Field fieldRegL;
-  private final HexValue2Field field7FFD;
-  private final HexValue4Field fieldSP;
-  private final JPanel panelAltSet;
-  private final JPanel panelOthers;
-  private final JPanel panelFlags;
-  private final JPanel panelMainSet;
-  private final StringBuilder buffer = new StringBuilder(32);
-  private boolean changeEnabled = true;
+  private final FlagBox[] mainFlagBoxes = this.newFlagBoxes();
+  private final FlagBox[] altFlagBoxes = this.newFlagBoxes();
+  private final FlagBox checkBoxIff1 = new FlagBox("IFF1");
+  private final FlagBox checkBoxIff2 = new FlagBox("IFF2");
+  private final FlagBox checkBoxTrDos = new FlagBox("TR-DOS");
+  private final FlagBox checkBoxHalt = new FlagBox("HALT");
+  private final DefaultListModel<String> disasmModel = new DefaultListModel<>();
+  private final DefaultListModel<String> registerSourceModel = new DefaultListModel<>();
+  private final JList<String> disasmList = new JList<>(this.disasmModel);
+  private final HexValue2Field fieldAltRegA = this.byteField();
+  private final HexValue2Field fieldAltRegB = this.byteField();
+  private final HexValue2Field fieldAltRegC = this.byteField();
+  private final HexValue2Field fieldAltRegD = this.byteField();
+  private final HexValue2Field fieldAltRegE = this.byteField();
+  private final HexValue2Field fieldAltRegF = this.byteField();
+  private final HexValue2Field fieldAltRegH = this.byteField();
+  private final HexValue2Field fieldAltRegL = this.byteField();
+  private final HexValue2Field fieldI = this.byteField();
+  private final HexValue2Field fieldIm = this.byteField();
+  private final HexValue4Field fieldIx = this.wordField();
+  private final HexValue4Field fieldIy = this.wordField();
+  private final HexValue4Field fieldPc = this.wordField();
+  private final HexValue2Field fieldR = this.byteField();
+  private final HexValue2Field fieldRegA = this.byteField();
+  private final HexValue2Field fieldRegB = this.byteField();
+  private final HexValue2Field fieldRegC = this.byteField();
+  private final HexValue2Field fieldRegD = this.byteField();
+  private final HexValue2Field fieldRegE = this.byteField();
+  private final HexValue2Field fieldRegF = this.byteField();
+  private final HexValue2Field fieldRegH = this.byteField();
+  private final HexValue2Field fieldRegL = this.byteField();
+  private final HexValue2Field field7ffd = this.byteField();
+  private final HexValue4Field fieldSp = this.wordField();
 
   public TraceCpuForm(final MainForm mainForm, final Motherboard motherboard,
                       final int moduleIndex) {
     super(mainForm.getGraphicsConfiguration());
-
-    this.setLocation(mainForm.getLocation());
-
     this.mainForm = mainForm;
-    this.motherboard = motherboard;
     this.moduleIndex = moduleIndex;
-    this.module = motherboard.getModules()[this.moduleIndex];
+    this.module = motherboard.getModules()[moduleIndex];
+    this.registerSourceModel.addElement("Registers as data source");
+    this.fieldIm.setToolTipText("Interrupt mode");
+    this.field7ffd.setToolTipText("Memory paging port #7FFD");
+    this.checkBoxHalt.setToolTipText("CPU is halted");
 
-    this.checkBoxC = new JCheckBox();
-    this.checkBoxF3 = new JCheckBox();
-    this.checkBoxF5 = new JCheckBox();
-    this.checkBoxH = new JCheckBox();
-    this.checkBoxIFF1 = new JCheckBox("IFF1");
-    this.checkBoxIFF2 = new JCheckBox("IFF2");
-    this.checkBoxTrDos = new JCheckBox("TrDos");
-    this.checkBoxN = new JCheckBox();
-    this.checkBoxPV = new JCheckBox();
-    this.checkBoxS = new JCheckBox();
-    this.checkBoxZ = new JCheckBox();
-    this.disasmList = new JList();
-    this.disasmList.setPreferredSize(new Dimension(
-            this.disasmList.getFontMetrics(this.disasmList.getFont())
-                    .stringWidth(StringUtils.repeat('@', 24)), 128));
+    final JPanel content = new JPanel(new BorderLayout(0, 8));
+    content.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+    content.add(this.buildBody(), BorderLayout.CENTER);
+    content.add(this.buildButtons(), BorderLayout.SOUTH);
 
-    this.fieldAltRegA = new HexValue2Field();
-    this.fieldAltRegB = new HexValue2Field();
-    this.fieldAltRegC = new HexValue2Field();
-    this.fieldAltRegD = new HexValue2Field();
-    this.fieldAltRegE = new HexValue2Field();
-    this.fieldAltRegF = new HexValue2Field();
-    this.fieldAltRegH = new HexValue2Field();
-    this.fieldAltRegL = new HexValue2Field();
-    this.fieldIM = new HexValue2Field();
-    this.fieldI = new HexValue2Field();
-    this.fieldIX = new HexValue4Field();
-    this.fieldIY = new HexValue4Field();
-    this.fieldPC = new HexValue4Field();
-    this.fieldR = new HexValue2Field();
-    this.fieldRegA = new HexValue2Field();
-    this.fieldRegB = new HexValue2Field();
-    this.fieldRegC = new HexValue2Field();
-    this.fieldRegD = new HexValue2Field();
-    this.fieldRegE = new HexValue2Field();
-    this.fieldRegF = new HexValue2Field();
-    this.fieldRegH = new HexValue2Field();
-    this.fieldRegL = new HexValue2Field();
-    this.field7FFD = new HexValue2Field();
-    this.fieldSP = new HexValue4Field();
-
-    this.panelMainSet = this.makePanelMainSet();
-    this.panelAltSet = this.makePanelAltSet();
-    this.panelOthers = this.makePanelOthers();
-    this.panelFlags = this.makePanelFlags();
-
-    final JPanel mainPanel = new JPanel(new GridBagLayout());
-    final GridBagConstraints gbc = new GridBagConstraints();
-    gbc.fill = GridBagConstraints.BOTH;
-    gbc.anchor = GridBagConstraints.CENTER;
-    gbc.insets = new Insets(0, 0, 0, 0);
-    gbc.ipadx = 0;
-    gbc.ipady = 0;
-    gbc.weightx = 1;
-    gbc.weighty = 1;
-
-    final JPanel disasmPanel = new JPanel(new BorderLayout());
-    disasmPanel.add(this.disasmList, BorderLayout.CENTER);
-    disasmPanel.setBorder(new TitledBorder("Disassembler"));
-    gbc.gridx = 0;
-    gbc.gridy = 0;
-    gbc.gridwidth = 1;
-    gbc.gridheight = 4;
-    gbc.weightx = 1000;
-    gbc.weighty = 1000;
-    gbc.fill = GridBagConstraints.BOTH;
-    mainPanel.add(disasmPanel, gbc);
-    gbc.weightx = 1;
-    gbc.weighty = 1;
-
-    gbc.gridx = 1;
-    gbc.gridy = 0;
-    gbc.gridwidth = 2;
-    gbc.gridheight = 1;
-    gbc.fill = GridBagConstraints.HORIZONTAL;
-    mainPanel.add(this.panelFlags, gbc);
-
-    gbc.gridx = 1;
-    gbc.gridy = 1;
-    gbc.gridwidth = 1;
-    gbc.gridheight = 1;
-    gbc.fill = GridBagConstraints.BOTH;
-    mainPanel.add(this.panelMainSet, gbc);
-
-    gbc.gridx = 2;
-    gbc.gridy = 1;
-    gbc.gridwidth = 1;
-    gbc.gridheight = 1;
-    gbc.fill = GridBagConstraints.BOTH;
-    mainPanel.add(this.panelAltSet, gbc);
-
-    gbc.gridx = 1;
-    gbc.gridy = 2;
-    gbc.gridwidth = 2;
-    gbc.gridheight = 1;
-    gbc.weighty = 1;
-    gbc.fill = GridBagConstraints.HORIZONTAL;
-    mainPanel.add(this.panelOthers, gbc);
-
-    gbc.gridx = 1;
-    gbc.gridy = 3;
-    gbc.gridwidth = 2;
-    gbc.gridheight = 1;
-    gbc.weighty = 1000;
-    gbc.fill = GridBagConstraints.BOTH;
-    mainPanel.add(Box.createVerticalGlue(), gbc);
-
-    final JButton buttonMemory = new JButton("Change memory");
-    buttonMemory.addActionListener(e ->
-            new MemoryDialog(this, true, this.module).setVisible(true));
-
-    final JButton buttonSetIFF1 = new JButton("Set IFF1");
-    buttonSetIFF1.addActionListener(e ->
-            this.module.getCpu().setIFF(true, true));
-
-    final JPanel buttonsPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
-    buttonsPanel.add(buttonMemory);
-    buttonsPanel.add(buttonSetIFF1);
-
-    gbc.gridx = 0;
-    gbc.gridy = 4;
-    gbc.gridwidth = 3;
-    gbc.gridheight = 1;
-    gbc.weighty = 1;
-    gbc.fill = GridBagConstraints.HORIZONTAL;
-    mainPanel.add(buttonsPanel, gbc);
-
-    final JPanel contentPanel = new JPanel(new BorderLayout());
-    contentPanel.setBorder(new EmptyBorder(8, 8, 8, 8));
-    contentPanel.add(mainPanel, BorderLayout.CENTER);
-
-    this.setTitle("CPU Module#" + this.moduleIndex);
-    this.setResizable(true);
-    this.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
-    this.setContentPane(contentPanel);
-
+    this.setTitle("Trace CPU" + moduleIndex);
+    this.setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+    this.setContentPane(content);
     this.pack();
-
+    this.placeBeside(mainForm, moduleIndex);
     this.addWindowListener(new WindowAdapter() {
       @Override
-      public void windowActivated(WindowEvent e) {
+      public void windowActivated(final WindowEvent e) {
         TraceCpuForm.this.mainForm.onTracerActivated(TraceCpuForm.this);
       }
 
       @Override
-      public void windowClosed(WindowEvent e) {
+      public void windowClosed(final WindowEvent e) {
         TraceCpuForm.this.mainForm.onTracerDeactivated(TraceCpuForm.this);
       }
     });
-
-
   }
 
-  private static JLabel makeCntrLabel(final String text) {
-    final JLabel result = new JLabel(text);
-    result.setHorizontalAlignment(JLabel.CENTER);
-    return result;
+  private static void present(final AbstractHexValueField field, final int columns) {
+    field.setEditable(false);
+    field.setFocusable(false);
+    field.setColumns(columns);
+    field.setHorizontalAlignment(SwingConstants.CENTER);
   }
 
-  private static void int2hex4(final StringBuilder buffer, final int value) {
-    final String str = Integer.toHexString(value).toUpperCase(Locale.ENGLISH);
-    if (str.length() < 4) {
-      buffer.append("0".repeat(4 - str.length()));
+  private static JLabel centeredLabel(final String text) {
+    final JLabel label = new JLabel(text);
+    label.setHorizontalAlignment(SwingConstants.CENTER);
+    return label;
+  }
+
+  private static void appendHex(final StringBuilder line, final int value, final int digits) {
+    final String hex =
+        Integer.toHexString(value & ((1 << (digits * 4)) - 1)).toUpperCase(Locale.ENGLISH);
+    if (hex.length() < digits) {
+      line.append("0".repeat(digits - hex.length()));
     }
-    buffer.append(str);
-  }
-
-  private JPanel makePanelFlags() {
-    final JPanel result = new JPanel(new GridLayout(2, 8, 8, 8));
-
-    result.setBorder(new TitledBorder("Flags"));
-
-    result.add(makeCntrLabel("S"));
-    result.add(makeCntrLabel("Z"));
-    result.add(makeCntrLabel("F5"));
-    result.add(makeCntrLabel("H"));
-    result.add(makeCntrLabel("F3"));
-    result.add(makeCntrLabel("P/V"));
-    result.add(makeCntrLabel("N"));
-    result.add(makeCntrLabel("C"));
-
-    this.checkBoxS.setHorizontalAlignment(JCheckBox.CENTER);
-    this.checkBoxC.setHorizontalAlignment(JCheckBox.CENTER);
-    this.checkBoxF3.setHorizontalAlignment(JCheckBox.CENTER);
-    this.checkBoxF5.setHorizontalAlignment(JCheckBox.CENTER);
-    this.checkBoxH.setHorizontalAlignment(JCheckBox.CENTER);
-    this.checkBoxN.setHorizontalAlignment(JCheckBox.CENTER);
-    this.checkBoxZ.setHorizontalAlignment(JCheckBox.CENTER);
-    this.checkBoxPV.setHorizontalAlignment(JCheckBox.CENTER);
-
-    result.add(this.checkBoxS);
-    result.add(this.checkBoxZ);
-    result.add(this.checkBoxF5);
-    result.add(this.checkBoxH);
-    result.add(this.checkBoxF3);
-    result.add(this.checkBoxPV);
-    result.add(this.checkBoxN);
-    result.add(this.checkBoxC);
-
-    result.doLayout();
-
-    return result;
-  }
-
-  private JPanel makePanelOthers() {
-    final JPanel result = new JPanel(new GridBagLayout());
-    result.setBorder(new TitledBorder("Others"));
-
-    final GridBagConstraints gbc = new GridBagConstraints();
-    gbc.fill = GridBagConstraints.NONE;
-    gbc.gridx = 0;
-    gbc.gridy = GridBagConstraints.RELATIVE;
-    gbc.anchor = GridBagConstraints.EAST;
-
-    result.add(new JLabel("PC:"), gbc);
-    result.add(new JLabel("SP:"), gbc);
-    result.add(new JLabel("IX:"), gbc);
-    result.add(new JLabel("IY:"), gbc);
-
-    gbc.gridx = 1;
-    gbc.gridy = GridBagConstraints.RELATIVE;
-    gbc.anchor = GridBagConstraints.WEST;
-
-    result.add(this.fieldPC, gbc);
-    result.add(this.fieldSP, gbc);
-    result.add(this.fieldIX, gbc);
-    result.add(this.fieldIY, gbc);
-
-    gbc.gridx = 2;
-    gbc.gridy = GridBagConstraints.RELATIVE;
-    gbc.anchor = GridBagConstraints.EAST;
-    gbc.insets = new Insets(0, 16, 0, 0);
-
-    result.add(new JLabel("R:"), gbc);
-    result.add(new JLabel("I:"), gbc);
-    result.add(new JLabel("IM:"), gbc);
-    result.add(new JLabel("7FFD:"), gbc);
-
-    gbc.gridx = 3;
-    gbc.gridy = GridBagConstraints.RELATIVE;
-    gbc.anchor = GridBagConstraints.WEST;
-    gbc.insets = new Insets(0, 0, 0, 0);
-
-    result.add(this.fieldR, gbc);
-    result.add(this.fieldI, gbc);
-    result.add(this.fieldI, gbc);
-    result.add(this.fieldIM, gbc);
-    result.add(this.field7FFD, gbc);
-
-    gbc.gridx = 0;
-    gbc.gridy = 4;
-    gbc.gridwidth = 4;
-    gbc.fill = GridBagConstraints.HORIZONTAL;
-
-    final JPanel flagsPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
-    flagsPanel.add(this.checkBoxIFF1);
-    flagsPanel.add(this.checkBoxIFF2);
-    flagsPanel.add(this.checkBoxTrDos);
-
-    result.add(flagsPanel, gbc);
-
-    return result;
-  }
-
-  private JPanel makePanelAltSet() {
-    final JPanel result = new JPanel(new GridBagLayout());
-    result.setBorder(new TitledBorder("Alt set"));
-
-    final GridBagConstraints gbc = new GridBagConstraints();
-    gbc.fill = GridBagConstraints.HORIZONTAL;
-
-    gbc.gridx = 0;
-    gbc.gridy = GridBagConstraints.RELATIVE;
-    gbc.fill = GridBagConstraints.BOTH;
-    gbc.anchor = GridBagConstraints.EAST;
-
-    result.add(new JLabel("A':"), gbc);
-    result.add(new JLabel("B':"), gbc);
-    result.add(new JLabel("C':"), gbc);
-    result.add(new JLabel("D':"), gbc);
-    result.add(new JLabel("E':"), gbc);
-    result.add(new JLabel("H':"), gbc);
-    result.add(new JLabel("L':"), gbc);
-
-    gbc.gridx = 1;
-    gbc.gridy = GridBagConstraints.RELATIVE;
-    gbc.fill = GridBagConstraints.BOTH;
-    gbc.anchor = GridBagConstraints.WEST;
-
-    result.add(this.fieldAltRegA, gbc);
-    result.add(this.fieldAltRegB, gbc);
-    result.add(this.fieldAltRegC, gbc);
-    result.add(this.fieldAltRegD, gbc);
-    result.add(this.fieldAltRegE, gbc);
-    result.add(this.fieldAltRegH, gbc);
-    result.add(this.fieldAltRegL, gbc);
-    return result;
-  }
-
-  private JPanel makePanelMainSet() {
-    final JPanel result = new JPanel(new GridBagLayout());
-    result.setBorder(new TitledBorder("Main set"));
-
-    final GridBagConstraints gbc = new GridBagConstraints();
-    gbc.fill = GridBagConstraints.HORIZONTAL;
-
-    gbc.gridx = 0;
-    gbc.gridy = GridBagConstraints.RELATIVE;
-    gbc.fill = GridBagConstraints.BOTH;
-    gbc.anchor = GridBagConstraints.EAST;
-
-    result.add(new JLabel("A:"), gbc);
-    result.add(new JLabel("B:"), gbc);
-    result.add(new JLabel("C:"), gbc);
-    result.add(new JLabel("D:"), gbc);
-    result.add(new JLabel("E:"), gbc);
-    result.add(new JLabel("H:"), gbc);
-    result.add(new JLabel("L:"), gbc);
-
-    gbc.gridx = 1;
-    gbc.gridy = GridBagConstraints.RELATIVE;
-    gbc.fill = GridBagConstraints.BOTH;
-    gbc.anchor = GridBagConstraints.WEST;
-
-    result.add(this.fieldRegA, gbc);
-    result.add(this.fieldRegB, gbc);
-    result.add(this.fieldRegC, gbc);
-    result.add(this.fieldRegD, gbc);
-    result.add(this.fieldRegE, gbc);
-    result.add(this.fieldRegH, gbc);
-    result.add(this.fieldRegL, gbc);
-    return result;
+    line.append(hex);
   }
 
   public int getModuleIndex() {
@@ -417,122 +148,272 @@ public class TraceCpuForm extends JFrame implements MemoryAccessProvider {
   }
 
   public void refresh() {
-    final int pc = this.module.getCpu().getPC();
-
     if (this.module.isActiveRegistersAsMemorySource()) {
-      final DefaultListModel<String> model = new DefaultListModel<>();
-      model.addElement("Registers as data source!");
-      this.disasmList.setModel(model);
+      this.showRegistersAsData();
     } else {
-      final int lines = this.disasmList.getHeight() / this.disasmList.getFont().getSize();
+      this.showDisassembly();
+    }
+    this.refreshRegisters();
+  }
 
-      final List<Z80Instruction> instructions = Z80Disasm.decodeList(this, null, pc, lines);
-      final DefaultListModel<String> model = new DefaultListModel<>();
-      int address = pc;
+  @Override
+  public byte readAddress(final int address) {
+    return this.module.readAddress(address & 0xFFFF);
+  }
 
-      model.addElement(this.makeCodeLine(this, pc - 9, 8));
+  private JPanel buildBody() {
+    final JPanel body = new JPanel(new GridBagLayout());
+    final GridBagConstraints gbc = new GridBagConstraints();
+    gbc.insets = new Insets(4, 4, 4, 4);
+    gbc.gridx = 0;
+    gbc.gridy = 0;
+    gbc.gridheight = 3;
+    gbc.weightx = 1;
+    gbc.weighty = 1;
+    gbc.fill = GridBagConstraints.BOTH;
+    body.add(this.buildDisassembly(), gbc);
 
-      for (final Z80Instruction i : instructions) {
-        model.addElement(this.makeInstructionLine(i, address));
-        address += i == null ? 1 : i.getLength();
+    gbc.gridx = 1;
+    gbc.gridheight = 1;
+    gbc.weightx = 0;
+    gbc.weighty = 0;
+    gbc.fill = GridBagConstraints.HORIZONTAL;
+    body.add(this.buildFlags(), gbc);
+
+    gbc.gridy = 1;
+    gbc.fill = GridBagConstraints.BOTH;
+    body.add(this.buildRegisterSets(), gbc);
+
+    gbc.gridy = 2;
+    gbc.fill = GridBagConstraints.HORIZONTAL;
+    body.add(this.buildPointers(), gbc);
+    return body;
+  }
+
+  private JScrollPane buildDisassembly() {
+    this.disasmList.setFont(
+        new Font(Font.MONOSPACED, Font.PLAIN, this.disasmList.getFont().getSize()));
+    this.disasmList.setPrototypeCellValue("0000  00 00 00 00  LD (IX+00),#0000");
+    this.disasmList.setVisibleRowCount(DISASM_ROWS);
+    this.disasmList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+    final JScrollPane scroll = new JScrollPane(this.disasmList);
+    scroll.setBorder(new TitledBorder("Disassembler"));
+    return scroll;
+  }
+
+  private JPanel buildFlags() {
+    final JPanel flags = new JPanel(new GridLayout(3, FLAG_NAMES.length + 1, 4, 2));
+    flags.setBorder(new TitledBorder("Flags"));
+    flags.add(new JLabel());
+    Arrays.stream(FLAG_NAMES).map(TraceCpuForm::centeredLabel).forEach(flags::add);
+    flags.add(centeredLabel("F"));
+    Arrays.stream(this.mainFlagBoxes).forEach(flags::add);
+    flags.add(centeredLabel("F'"));
+    Arrays.stream(this.altFlagBoxes).forEach(flags::add);
+    return flags;
+  }
+
+  private JPanel buildRegisterSets() {
+    final JPanel registers = new JPanel(new GridLayout(1, 2, 8, 0));
+    registers.add(this.registerColumn("Main",
+        new String[] {"A:", "F:", "B:", "C:", "D:", "E:", "H:", "L:"},
+        new JComponent[] {
+            this.fieldRegA, this.fieldRegF, this.fieldRegB, this.fieldRegC,
+            this.fieldRegD, this.fieldRegE, this.fieldRegH, this.fieldRegL
+        }));
+    registers.add(this.registerColumn("Alternate",
+        new String[] {"A':", "F':", "B':", "C':", "D':", "E':", "H':", "L':"},
+        new JComponent[] {
+            this.fieldAltRegA, this.fieldAltRegF, this.fieldAltRegB, this.fieldAltRegC,
+            this.fieldAltRegD, this.fieldAltRegE, this.fieldAltRegH, this.fieldAltRegL
+        }));
+    return registers;
+  }
+
+  private JPanel registerColumn(final String title, final String[] names,
+                                final JComponent[] fields) {
+    final JPanel column = new JPanel(new GridBagLayout());
+    column.setBorder(new TitledBorder(title));
+    final GridBagConstraints gbc = new GridBagConstraints();
+    gbc.insets = new Insets(1, 4, 1, 4);
+    IntStream.range(0, names.length).forEach(row -> {
+      gbc.gridy = row;
+      gbc.gridx = 0;
+      gbc.weightx = 0;
+      gbc.fill = GridBagConstraints.NONE;
+      gbc.anchor = GridBagConstraints.EAST;
+      column.add(new JLabel(names[row]), gbc);
+
+      gbc.gridx = 1;
+      gbc.weightx = 1;
+      gbc.fill = GridBagConstraints.HORIZONTAL;
+      gbc.anchor = GridBagConstraints.WEST;
+      column.add(fields[row], gbc);
+    });
+    return column;
+  }
+
+  private JPanel buildPointers() {
+    final JPanel pointers = new JPanel(new GridBagLayout());
+    pointers.setBorder(new TitledBorder("Pointers"));
+    this.placePair(pointers, 0, "PC:", this.fieldPc, "SP:", this.fieldSp);
+    this.placePair(pointers, 1, "IX:", this.fieldIx, "IY:", this.fieldIy);
+    this.placePair(pointers, 2, "I:", this.fieldI, "R:", this.fieldR);
+    this.placePair(pointers, 3, "IM:", this.fieldIm, "7FFD:", this.field7ffd);
+
+    final JPanel status = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+    status.add(this.checkBoxIff1);
+    status.add(this.checkBoxIff2);
+    status.add(this.checkBoxTrDos);
+    status.add(this.checkBoxHalt);
+
+    final GridBagConstraints gbc = new GridBagConstraints();
+    gbc.gridx = 0;
+    gbc.gridy = 4;
+    gbc.gridwidth = 4;
+    gbc.weightx = 1;
+    gbc.fill = GridBagConstraints.HORIZONTAL;
+    gbc.insets = new Insets(6, 0, 0, 0);
+    pointers.add(status, gbc);
+    return pointers;
+  }
+
+  private void placePair(
+      final JPanel panel,
+      final int row,
+      final String leftLabel,
+      final JComponent leftField,
+      final String rightLabel,
+      final JComponent rightField) {
+    final GridBagConstraints gbc = new GridBagConstraints();
+    gbc.gridy = row;
+    gbc.insets = new Insets(2, 4, 2, 4);
+    gbc.anchor = GridBagConstraints.EAST;
+    gbc.gridx = 0;
+    panel.add(new JLabel(leftLabel), gbc);
+
+    gbc.anchor = GridBagConstraints.WEST;
+    gbc.fill = GridBagConstraints.HORIZONTAL;
+    gbc.weightx = 1;
+    gbc.gridx = 1;
+    panel.add(leftField, gbc);
+
+    gbc.fill = GridBagConstraints.NONE;
+    gbc.weightx = 0;
+    gbc.anchor = GridBagConstraints.EAST;
+    gbc.insets = new Insets(2, 16, 2, 4);
+    gbc.gridx = 2;
+    panel.add(new JLabel(rightLabel), gbc);
+
+    gbc.anchor = GridBagConstraints.WEST;
+    gbc.fill = GridBagConstraints.HORIZONTAL;
+    gbc.weightx = 1;
+    gbc.insets = new Insets(2, 4, 2, 4);
+    gbc.gridx = 3;
+    panel.add(rightField, gbc);
+  }
+
+  private JPanel buildButtons() {
+    final JButton memory = new JButton("Memory…");
+    memory.addActionListener(event -> this.mainForm.withCpuPaused(() -> {
+      new MemoryDialog(this, this.module).setVisible(true);
+      this.refresh();
+    }));
+
+    final JButton enableInterrupts = new JButton("Enable interrupts");
+    enableInterrupts.addActionListener(event -> {
+      this.module.getCpu().setIFF(true, true);
+      this.refresh();
+    });
+
+    final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+    buttons.add(memory);
+    buttons.add(enableInterrupts);
+    return buttons;
+  }
+
+  private void showRegistersAsData() {
+    if (this.disasmList.getModel() != this.registerSourceModel) {
+      this.disasmList.setModel(this.registerSourceModel);
+    }
+  }
+
+  private void showDisassembly() {
+    if (this.disasmList.getModel() != this.disasmModel) {
+      this.disasmList.setModel(this.disasmModel);
+    }
+
+    final int pc = this.module.getCpu().getPC() & 0xFFFF;
+    final List<Z80Instruction> instructions =
+        Z80Disasm.decodeList(this, null, pc, this.visibleDisasmRows());
+    int address = pc;
+    for (int row = 0; row < instructions.size(); row++) {
+      final Z80Instruction instruction = instructions.get(row);
+      final String line = this.formatInstruction(instruction, address);
+      if (row < this.disasmModel.getSize()) {
+        if (!line.equals(this.disasmModel.getElementAt(row))) {
+          this.disasmModel.set(row, line);
+        }
+      } else {
+        this.disasmModel.addElement(line);
       }
-
-      this.disasmList.setModel(model);
-      this.disasmList.setSelectedIndex(1);
-
+      address = (address + (instruction == null ? 1 : instruction.getLength())) & 0xFFFF;
     }
-    this.refreshRegisterValue();
+    while (this.disasmModel.getSize() > instructions.size()) {
+      this.disasmModel.remove(this.disasmModel.getSize() - 1);
+    }
+    if (!this.disasmModel.isEmpty() && this.disasmList.getSelectedIndex() != 0) {
+      this.disasmList.setSelectedIndex(0);
+      this.disasmList.ensureIndexIsVisible(0);
+    }
   }
 
-  private String makeCodeLine(
-          final MemoryAccessProvider provider,
-          final int addr,
-          final int bytes
-  ) {
-    final StringBuilder result = new StringBuilder();
-    final String addrAsHex = Integer.toHexString(addr).toUpperCase(Locale.ENGLISH);
-    switch (addrAsHex.length()) {
-      case 3:
-        result.append('0');
-        break;
-      case 2:
-        result.append("00");
-        break;
-      case 1:
-        result.append("000");
-        break;
+  private int visibleDisasmRows() {
+    final int fixedHeight = this.disasmList.getFixedCellHeight();
+    final int rowHeight = fixedHeight > 0
+        ? fixedHeight
+        : Math.max(1, this.disasmList.getFontMetrics(this.disasmList.getFont()).getHeight());
+    final Component parent = this.disasmList.getParent();
+    if (parent instanceof JViewport viewport && viewport.getHeight() > 0) {
+      return clamp(viewport.getHeight() / rowHeight, DISASM_ROWS, DISASM_ROW_CAP);
     }
-    result.append(addrAsHex);
-    for (int i = 0; i < bytes; i++) {
-      result.append(' ')
-              .append(Integer.toHexString(provider.readAddress(addr + i) & 0xFF)
-                      .toUpperCase(Locale.ENGLISH));
-    }
-    return result.toString();
+    return DISASM_ROWS;
   }
 
-  private String makeInstructionLine(final Z80Instruction instruction, final int address) {
-    this.buffer.setLength(0);
-
-    int2hex4(this.buffer, address);
-    this.buffer.append("    ");
-
+  private String formatInstruction(final Z80Instruction instruction, final int address) {
+    final StringBuilder line = new StringBuilder(48);
+    appendHex(line, address, 4);
+    line.append("  ");
+    final int length = instruction == null ? 1 : instruction.getLength();
+    for (int byteIndex = 0; byteIndex < 4; byteIndex++) {
+      if (byteIndex < length) {
+        appendHex(line, this.readAddress(address + byteIndex), 2);
+        line.append(' ');
+      } else {
+        line.append("   ");
+      }
+    }
+    line.append(' ');
     if (instruction == null) {
-      this.buffer.append("---");
-    } else {
-      this.buffer.append(instruction.decode(this, address, address));
+      line.append("---");
+      return line.toString();
     }
 
-    return this.buffer.toString();
+    final String mnemonic = instruction.decode(this, address, address);
+    line.append(mnemonic == null ? "---" : mnemonic);
+    return line.toString();
   }
 
-  private void setEnableForComponentsOfPanel(final JPanel panel, final boolean flag) {
-    for (final Component c : panel.getComponents()) {
-      if (c instanceof AbstractHexValueField) {
-        ((AbstractHexValueField) c).setEditable(flag);
-      } else if (c instanceof JCheckBox) {
-        c.setEnabled(flag);
-      } else if (c instanceof JPanel) {
-        this.setEnableForComponentsOfPanel((JPanel) c, flag);
-      }
-
-    }
-  }
-
-  private void refreshRegisterValue() {
-    if (this.changeEnabled) {
-      this.changeEnabled = false;
-      setEnableForComponentsOfPanel(this.panelAltSet, this.changeEnabled);
-      setEnableForComponentsOfPanel(this.panelOthers, this.changeEnabled);
-      setEnableForComponentsOfPanel(this.panelFlags, this.changeEnabled);
-      setEnableForComponentsOfPanel(this.panelMainSet, this.changeEnabled);
-    }
-
+  private void refreshRegisters() {
     final Z80 cpu = this.module.getCpu();
-    this.fieldPC.setValue(cpu.getPC());
-    this.fieldSP.setValue(cpu.getSP());
-    this.fieldIX.setValue(cpu.getRegister(Z80.REG_IX));
-    this.fieldIY.setValue(cpu.getRegister(Z80.REG_IY));
+    this.fieldPc.setValue(cpu.getPC());
+    this.fieldSp.setValue(cpu.getSP());
+    this.fieldIx.setValue(cpu.getRegister(Z80.REG_IX));
+    this.fieldIy.setValue(cpu.getRegister(Z80.REG_IY));
     this.fieldI.setValue(cpu.getRegister(Z80.REG_I));
-    this.fieldIM.setValue(cpu.getIM());
+    this.fieldIm.setValue(cpu.getIM());
     this.fieldR.setValue(cpu.getRegister(Z80.REG_R));
-
-    final int regf = cpu.getRegister(Z80.REG_F);
-
-    this.checkBoxC.setSelected((regf & Z80.FLAG_C) != 0);
-    this.checkBoxF3.setSelected((regf & Z80.FLAG_X) != 0);
-    this.checkBoxF5.setSelected((regf & Z80.FLAG_Y) != 0);
-    this.checkBoxH.setSelected((regf & Z80.FLAG_H) != 0);
-    this.checkBoxN.setSelected((regf & Z80.FLAG_N) != 0);
-    this.checkBoxPV.setSelected((regf & Z80.FLAG_PV) != 0);
-    this.checkBoxS.setSelected((regf & Z80.FLAG_S) != 0);
-    this.checkBoxZ.setSelected((regf & Z80.FLAG_Z) != 0);
-
-    this.checkBoxIFF1.setSelected(cpu.isIFF1());
-    this.checkBoxIFF2.setSelected(cpu.isIFF2());
-    this.checkBoxTrDos.setSelected(this.module.isTrdosActive());
-
-    this.field7FFD.setValue(this.module.read7FFD());
+    this.field7ffd.setValue(this.module.read7FFD());
 
     this.fieldRegA.setValue(cpu.getRegister(Z80.REG_A));
     this.fieldRegF.setValue(cpu.getRegister(Z80.REG_F));
@@ -552,12 +433,80 @@ public class TraceCpuForm extends JFrame implements MemoryAccessProvider {
     this.fieldAltRegH.setValue(cpu.getRegister(Z80.REG_H, true));
     this.fieldAltRegL.setValue(cpu.getRegister(Z80.REG_L, true));
 
+    this.applyFlags(this.mainFlagBoxes, cpu.getRegister(Z80.REG_F));
+    this.applyFlags(this.altFlagBoxes, cpu.getRegister(Z80.REG_F, true));
+    this.checkBoxIff1.setFlag(cpu.isIFF1());
+    this.checkBoxIff2.setFlag(cpu.isIFF2());
+    this.checkBoxTrDos.setFlag(this.module.isTrdosActive());
+    this.checkBoxHalt.setFlag((cpu.getState() & Z80.SIGNAL_OUT_nHALT) == 0);
   }
 
-
-  @Override
-  public byte readAddress(final int address) {
-    return this.module.readMemory(this.module.getCpu(), 0, address & 0xFFFF, false, false);
+  private void applyFlags(final FlagBox[] boxes, final int flags) {
+    IntStream.range(0, FLAG_MASKS.length)
+        .forEach(index -> boxes[index].setFlag((flags & FLAG_MASKS[index]) != 0));
   }
 
+  private void placeBeside(final MainForm owner, final int cpuIndex) {
+    final Point origin = owner.getLocation();
+    this.setLocation(origin.x + 32 + cpuIndex * 28, origin.y + 32 + cpuIndex * 28);
+  }
+
+  private FlagBox[] newFlagBoxes() {
+    return IntStream.range(0, FLAG_MASKS.length)
+        .mapToObj(index -> new FlagBox(null))
+        .toArray(FlagBox[]::new);
+  }
+
+  private HexValue2Field byteField() {
+    final HexValue2Field field = new HexValue2Field();
+    present(field, 2);
+    return field;
+  }
+
+  private HexValue4Field wordField() {
+    final HexValue4Field field = new HexValue4Field();
+    present(field, 4);
+    return field;
+  }
+
+  private static final class FlagBox extends JCheckBox {
+    private final DisplayModel flagModel = new DisplayModel();
+
+    private FlagBox(final String text) {
+      super(text);
+      this.setModel(this.flagModel);
+      this.setFocusable(false);
+      this.setHorizontalAlignment(SwingConstants.CENTER);
+      this.setMargin(new Insets(0, 2, 0, 2));
+    }
+
+    private void setFlag(final boolean selected) {
+      this.flagModel.show(selected);
+    }
+  }
+
+  private static final class DisplayModel extends DefaultButtonModel {
+    private boolean accept;
+
+    private void show(final boolean selected) {
+      this.accept = true;
+      this.setSelected(selected);
+      this.accept = false;
+    }
+
+    @Override
+    public void setSelected(final boolean selected) {
+      if (this.accept) {
+        super.setSelected(selected);
+      }
+    }
+
+    @Override
+    public void setArmed(final boolean armed) {
+    }
+
+    @Override
+    public void setPressed(final boolean pressed) {
+    }
+  }
 }

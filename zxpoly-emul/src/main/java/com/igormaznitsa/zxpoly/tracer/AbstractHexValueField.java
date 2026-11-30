@@ -17,60 +17,44 @@
 
 package com.igormaznitsa.zxpoly.tracer;
 
-import javax.swing.*;
-import java.awt.*;
-import java.awt.event.KeyAdapter;
-import java.awt.event.KeyEvent;
+import java.awt.Color;
+import java.awt.Font;
 import java.util.Objects;
+import javax.swing.JFormattedTextField;
 
 public abstract class AbstractHexValueField extends JFormattedTextField {
 
   protected static final String ALLOWED_CHARS = "0123456789abcdefABCDEF";
   protected int intValue;
-  private Color lastForeground;
-
+  private final Color stableForeground;
   private Color changeColor = Color.RED;
 
   public AbstractHexValueField() {
     super();
-
-    this.lastForeground = this.getForeground();
+    this.stableForeground = this.getForeground();
     this.setFont(new Font(Font.MONOSPACED, Font.PLAIN, this.getFont().getSize()));
-
-    this.addKeyListener(new KeyAdapter() {
-
-      @Override
-      public void keyTyped(final KeyEvent e) {
-        if (e.getKeyCode() == KeyEvent.VK_DELETE || e.getKeyCode() == KeyEvent.VK_BACK_SPACE ||
-                ALLOWED_CHARS.indexOf(e.getKeyChar()) < 0) {
-          e.consume();
-        }
-      }
-
-    });
-
-
   }
 
   public Color getChangeColor() {
     return this.changeColor;
   }
 
-  public void setChangeColor(Color color) {
+  public void setChangeColor(final Color color) {
     this.changeColor = Objects.requireNonNull(color);
   }
 
-  public void setValue(int value) {
-    value = processValue(value);
-
-    if (this.intValue != value) {
-      this.intValue = value;
-      this.lastForeground = this.getForeground();
-      this.setForeground(this.changeColor);
-      refreshTextValue();
-    } else {
-      this.setForeground(this.lastForeground);
+  public void setValue(final int value) {
+    final int processed = this.processValue(value);
+    if (this.intValue == processed) {
+      if (this.getForeground() != this.stableForeground) {
+        this.setForeground(this.stableForeground);
+      }
+      return;
     }
+
+    this.intValue = processed;
+    this.setForeground(this.changeColor);
+    this.refreshTextValue();
   }
 
   protected abstract void refreshTextValue();
@@ -78,8 +62,14 @@ public abstract class AbstractHexValueField extends JFormattedTextField {
   protected abstract int processValue(int value);
 
   public int getIntValue() {
-    String text = this.getText();
-    text = text.isEmpty() ? "0" : text.trim();
-    return Integer.parseInt(text, 16);
+    final String text = this.getText();
+    if (text == null || text.isBlank()) {
+      return this.intValue;
+    }
+    try {
+      return Integer.parseInt(text.strip(), 16);
+    } catch (final NumberFormatException ex) {
+      return this.intValue;
+    }
   }
 }

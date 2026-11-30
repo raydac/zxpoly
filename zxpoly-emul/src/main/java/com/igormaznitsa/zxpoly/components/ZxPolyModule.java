@@ -872,6 +872,38 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
     this.invalidateRamPageTableCache(addr);
   }
 
+  public void pokeAddress(final int address, final int value) {
+    final int cell = address & 0xFFFF;
+    final int stored = value & 0xFF;
+    final int value7FFD = this.port7FFD.get();
+    switch (this.board.getBoardMode()) {
+      case ZXPOLY: {
+        if (cell < 0x4000
+            && !(this.board.isNotLockedPort3D00() && (value7FFD & PORTw_ZX128_ROMRAM) != 0)) {
+          return;
+        }
+        this.storeVisibleRam(value7FFD, cell, stored);
+      }
+      break;
+      case ZX128:
+      case SPEC256: {
+        if (cell < 0x4000) {
+          return;
+        }
+        this.storeVisibleRam(value7FFD, cell, stored);
+      }
+      break;
+      default:
+        throw new IllegalStateException("Unexpected mode " + this.board.getBoardMode());
+    }
+  }
+
+  private void storeVisibleRam(final int value7FFD, final int address, final int value) {
+    final int ramOffsetInHeap = this.ramOffset2HeapAddress(value7FFD, address);
+    this.board.writeRam(this, ramOffsetInHeap, value);
+    this.invalidateRamPageTableCache(ramOffsetInHeap);
+  }
+
   private int accessCpuTstate() {
     return this.accessCpuTstate(this.cpu);
   }
