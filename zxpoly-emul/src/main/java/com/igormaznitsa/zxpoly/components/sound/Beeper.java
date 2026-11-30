@@ -186,9 +186,7 @@ public final class Beeper {
 
   public void resumeWavWriter() {
     final IWavWriter suspendedWriter = this.suspendedWavWriter.getAndSet(null);
-    if (suspendedWriter == null) {
-      throw new IllegalStateException("Suspended writer is null");
-    } else {
+    if (suspendedWriter != null) {
       this.activeWavWriter.set(suspendedWriter);
     }
   }

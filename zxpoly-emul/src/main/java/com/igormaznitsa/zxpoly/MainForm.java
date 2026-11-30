@@ -131,6 +131,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -383,6 +384,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   private JScrollPane scrollPanel;
   private File lastPokeFileFolder = null;
   private Optional<SourceSoundPort> preTurboSourceSoundPort = Optional.empty();
+  private Optional<SourceSoundPort> soundPortParkedForTrace = Optional.empty();
   private JMenu menuOptionsScaleUi;
   private JMenuItem menuFileMagic;
   private File lastWrittenWavFile = null;
@@ -648,6 +650,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     this.setDropTarget(new DropTarget() {
       @Override
       public void drop(final DropTargetDropEvent e) {
+        MainForm.this.suspendSteps();
         try {
           e.acceptDrop(DnDConstants.ACTION_COPY | DnDConstants.ACTION_LINK);
           final java.util.List<File> files = (java.util.List<File>) e.getTransferable()
@@ -692,6 +695,8 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
           }
         } catch (Exception ex) {
           LOGGER.warning("Can't process drop: " + ex.getMessage());
+        } finally {
+          MainForm.this.resumeSteps();
         }
         SwingUtilities.invokeLater(MainForm.this::requestFocus);
       }
@@ -1069,13 +1074,13 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
         }
         break;
         case START_PAUSE: {
-          abstractButton.setSelected(MainForm.this.stepLocker.isHeldByCurrentThread());
+          abstractButton.setSelected(false);
           abstractButton.addActionListener(e -> {
             final JToggleButton source = (JToggleButton) e.getSource();
             if (source.isSelected()) {
-              MainForm.this.stepLocker.lock();
+              this.suspendSteps();
             } else {
-              MainForm.this.stepLocker.unlock();
+              this.resumeSteps();
             }
           });
         }
@@ -1371,7 +1376,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   }
 
   void onTrigger(final int triggered, final int lastM1Address, final Z80[] cpuModuleStates) {
-    this.stepLocker.lock();
+    this.suspendSteps();
     try {
       logTrigger(triggered, lastM1Address, cpuModuleStates);
 
@@ -1398,7 +1403,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
             "Triggered", JOptionPane.INFORMATION_MESSAGE);
       }
     } finally {
-      this.stepLocker.unlock();
+      this.resumeSteps();
     }
   }
 
@@ -1593,7 +1598,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   }
 
   private void setDisk(final int drive, File selectedFile, FileFilter filter) {
-    this.stepLocker.lock();
+    this.suspendSteps();
     try {
       AppOptions.getInstance().setLastDiskFolder(selectedFile.getParentFile());
       final char diskName;
@@ -1653,7 +1658,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
             JOptionPane.ERROR_MESSAGE);
       }
     } finally {
-      this.stepLocker.unlock();
+      this.resumeSteps();
     }
   }
 
@@ -1755,7 +1760,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   }
 
   private void setSnapshotFile(final File selected, FileFilter theFilter) {
-    this.stepLocker.lock();
+    this.suspendSteps();
     try {
       this.board.forceResetAllCpu();
       this.board.resetIoDevices();
@@ -1804,7 +1809,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
             "Error", JOptionPane.ERROR_MESSAGE);
       }
     } finally {
-      stepLocker.unlock();
+      this.resumeSteps();
     }
   }
 
@@ -1853,6 +1858,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   }
 
   private void doFullScreen() {
+    this.suspendSteps();
     try {
       if (this.lastFullScreenEventNano == Long.MIN_VALUE
           || System.nanoTime() - this.lastFullScreenEventNano > FULLSCREEN_DEBOUNCE_NS) {
@@ -1946,6 +1952,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
       }
     } finally {
       this.lastFullScreenEventNano = System.nanoTime();
+      this.resumeSteps();
     }
   }
 
@@ -2104,6 +2111,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     this.menuServiceStartEditor = new JMenuItem("ZX-Sprite corrector", ICO_SPRITECORRECTOR);
     this.menuServiceStartEditor.addActionListener(e -> {
       this.suspendSteps();
+      final AtomicBoolean holdUntilEditorClosed = new AtomicBoolean();
       try {
         SpriteCorrectorMainFrame spriteCorrector = this.spriteCorrectorMainFrame.get();
         if (spriteCorrector != null && spriteCorrector.isDisplayable()) {
@@ -2114,7 +2122,17 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
             spriteCorrector.dispose();
           }
           spriteCorrector = new SpriteCorrectorMainFrame(this.getGraphicsConfiguration(), false);
+          spriteCorrector.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosed(final WindowEvent e) {
+              if (holdUntilEditorClosed.compareAndSet(true, false)
+                  && MainForm.this.isDisplayable()) {
+                MainForm.this.resumeSteps();
+              }
+            }
+          });
           spriteCorrector.setVisible(true);
+          holdUntilEditorClosed.set(true);
           spriteCorrector.setLocation(this.getLocation());
           spriteCorrector.toFront();
           spriteCorrector.requestFocus();
@@ -2133,7 +2151,9 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
           }
         }
       } finally {
-        this.resumeSteps();
+        if (!holdUntilEditorClosed.get()) {
+          this.resumeSteps();
+        }
       }
     });
 
@@ -2696,6 +2716,15 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   }
 
   private void menuFileCreateEmptyDiskFileActionPerformed(final ActionEvent actionEvent) {
+    this.suspendSteps();
+    try {
+      this.createEmptyDiskFile();
+    } finally {
+      this.resumeSteps();
+    }
+  }
+
+  private void createEmptyDiskFile() {
     File file = chooseFileForSave("Create empty TRD disk file",
         AppOptions.getInstance().getLastDiskFolder(), null, false,
         FILTER_FORMAT_TRD);
@@ -2739,8 +2768,13 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
               } else {
                 AppOptions.getInstance().setUiScale(scale);
               }
-              JOptionPane.showMessageDialog(MainForm.this, "Application restart required!",
-                  "Restart required", JOptionPane.WARNING_MESSAGE);
+              this.suspendSteps();
+              try {
+                JOptionPane.showMessageDialog(MainForm.this, "Application restart required!",
+                    "Restart required", JOptionPane.WARNING_MESSAGE);
+              } finally {
+                this.resumeSteps();
+              }
             }
           });
           buttonGroup.add(menuItem);
@@ -2770,18 +2804,23 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   }
 
   private void applyLookAndFeel(final String className) {
-    MenuSelectionManager.defaultManager().clearSelectedPath();
-
+    this.suspendSteps();
     try {
-      this.applyLookAndFeelToWindows(className);
-    } catch (final Exception ex) {
-      LOGGER.warning("Can't change L&F: " + ex.getMessage());
-      this.restoreCrossPlatformLookAndFeel();
-      return;
-    }
+      MenuSelectionManager.defaultManager().clearSelectedPath();
 
-    this.ensureMenuBarPresented();
-    AppOptions.getInstance().setUiLfClass(className);
+      try {
+        this.applyLookAndFeelToWindows(className);
+      } catch (final Exception ex) {
+        LOGGER.warning("Can't change L&F: " + ex.getMessage());
+        this.restoreCrossPlatformLookAndFeel();
+        return;
+      }
+
+      this.ensureMenuBarPresented();
+      AppOptions.getInstance().setUiLfClass(className);
+    } finally {
+      this.resumeSteps();
+    }
   }
 
   private void restoreCrossPlatformLookAndFeel() {
@@ -2905,6 +2944,15 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   }
 
   private void menuTapThresholdActionPerformed(final ActionEvent actionEvent) {
+    this.suspendSteps();
+    try {
+      this.chooseTapeThreshold();
+    } finally {
+      this.resumeSteps();
+    }
+  }
+
+  private void chooseTapeThreshold() {
     final TapeSource source = this.keyboardAndTapeModule.getTap();
     if (source != null) {
       final JSlider slider = new JSlider();
@@ -2956,7 +3004,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   }
 
   private void menuOptionsZX128ModeActionPerformed(ActionEvent evt) {
-    this.stepLocker.lock();
+    this.suspendSteps();
     try {
       this.board.resetAndRestoreRom(BASE_ROM);
       this.board
@@ -2964,7 +3012,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
               true);
       this.syncCpuDebugMenu();
     } finally {
-      this.stepLocker.unlock();
+      this.resumeSteps();
     }
   }
 
@@ -2981,10 +3029,17 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
       this.setTurboMode(true);
     } else {
       this.setTurboMode(false);
-      this.preTurboSourceSoundPort.ifPresentOrElse(
-          savedPort -> this.setSoundActivate(true, savedPort), () -> this.setSoundActivate(true));
-      LOGGER.info("Restored sound port: " +
-          this.preTurboSourceSoundPort.map(SourceSoundPort::getName).orElse("NONE"));
+      if (this.activeTracerWindowCounter.get() > 0) {
+        if (this.soundPortParkedForTrace.isEmpty()) {
+          this.soundPortParkedForTrace = this.preTurboSourceSoundPort;
+        }
+      } else {
+        this.preTurboSourceSoundPort.ifPresentOrElse(
+            savedPort -> this.setSoundActivate(true, savedPort),
+            () -> this.setSoundActivate(true));
+        LOGGER.info("Restored sound port: " +
+            this.preTurboSourceSoundPort.map(SourceSoundPort::getName).orElse("NONE"));
+      }
       this.preTurboSourceSoundPort = Optional.empty();
     }
   }
@@ -3010,6 +3065,15 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   }
 
   private void menuTapGotoBlockActionPerformed(ActionEvent evt) {
+    this.suspendSteps();
+    try {
+      this.chooseTapeBlock();
+    } finally {
+      this.resumeSteps();
+    }
+  }
+
+  private void chooseTapeBlock() {
     final TapeSource currentReader = this.keyboardAndTapeModule.getTap();
     if (currentReader != null) {
       currentReader.stopPlay();
@@ -3024,7 +3088,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   }
 
   private void setTapFile(final File tapFile) {
-    this.stepLocker.lock();
+    this.suspendSteps();
     try {
       AppOptions.getInstance().setLastTapFolder(tapFile.getParentFile());
 
@@ -3043,7 +3107,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
           JOptionPane.ERROR_MESSAGE);
     } finally {
       updateTapeMenu();
-      this.stepLocker.unlock();
+      this.resumeSteps();
     }
   }
 
@@ -3120,31 +3184,27 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   }
 
   private void menuTapPlayActionPerformed(ActionEvent evt) {
-    this.setTapePlay(this.menuTapPlay.isSelected());
+    this.withCpuPaused(() -> this.setTapePlay(this.menuTapPlay.isSelected()));
   }
 
   private void menuTapPrevBlockActionPerformed(ActionEvent evt) {
-    final TapeSource tap = this.keyboardAndTapeModule.getTap();
-    if (tap != null) {
-      tap.rewindToPrevBlock();
-    }
-    updateTapeMenu();
+    this.withCpuPaused(() -> this.moveTape(TapeSource::rewindToPrevBlock));
   }
 
   private void menuTapNextBlockActionPerformed(ActionEvent evt) {
-    final TapeSource tap = this.keyboardAndTapeModule.getTap();
-    if (tap != null) {
-      tap.rewindToNextBlock();
-    }
-    updateTapeMenu();
+    this.withCpuPaused(() -> this.moveTape(TapeSource::rewindToNextBlock));
   }
 
   private void menuTapeRewindToStartActionPerformed(ActionEvent evt) {
+    this.withCpuPaused(() -> this.moveTape(TapeSource::rewindToStart));
+  }
+
+  private void moveTape(final Consumer<TapeSource> move) {
     final TapeSource tap = this.keyboardAndTapeModule.getTap();
     if (tap != null) {
-      tap.rewindToStart();
+      move.accept(tap);
     }
-    updateTapeMenu();
+    this.updateTapeMenu();
   }
 
   private void menuServiceSaveScreenActionPerformed(ActionEvent evt) {
@@ -3211,10 +3271,31 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     }
     if (this.menuTraceCpus[index].isSelected()) {
       this.activateTracerForCPUModule(index);
-      this.setSoundActivate(false);
+      this.parkSoundForTrace();
     } else {
       this.deactivateTracerForCPUModule(index);
     }
+  }
+
+  private void parkSoundForTrace() {
+    if (this.isTurboMode()
+        || this.soundPortParkedForTrace.isPresent()
+        || this.board.getBeeper().isNullBeeper()) {
+      return;
+    }
+    this.soundPortParkedForTrace = this.board.getBeeper().setSourceSoundPort(null);
+    this.setSoundActivate(false);
+  }
+
+  private void restoreSoundAfterTrace() {
+    if (this.soundPortParkedForTrace.isEmpty()
+        || this.activeTracerWindowCounter.get() > 0
+        || this.isTurboMode()) {
+      return;
+    }
+    final SourceSoundPort parked = this.soundPortParkedForTrace.get();
+    this.soundPortParkedForTrace = Optional.empty();
+    this.setSoundActivate(true, parked);
   }
 
   private void turnZxKeyboardOff() {
@@ -3300,27 +3381,31 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   private void menuTriggerDiffMemActionPerformed(ActionEvent evt) {
     this.suspendSteps();
     try {
-      if (this.menuTriggerDiffMem.isSelected()) {
-        final AddressPanel panel = new AddressPanel(this.board.getMemTriggerAddress());
-        if (showConfirmDialog(MainForm.this, panel, "Triggering address",
-            JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) == JOptionPane.OK_OPTION) {
-          try {
-            final int address = panel.extractAddressFromText();
-            if (address < 0 || address > 0xFFFF) {
-              showMessageDialog(MainForm.this, "Error address must be in #0000...#FFFF",
-                  "Error address", JOptionPane.ERROR_MESSAGE);
-            } else {
-              this.board.setMemTriggerAddress(address);
-              this.board.setTrigger(Motherboard.TRIGGER_DIFF_MEM_ADDR);
-            }
-          } catch (NumberFormatException ex) {
-            showMessageDialog(MainForm.this,
-                "Error address format, use # for hexadecimal address (example #AA00)",
-                "Error address", JOptionPane.ERROR_MESSAGE);
-          }
-        }
-      } else {
+      if (!this.menuTriggerDiffMem.isSelected()) {
         this.board.resetTrigger(Motherboard.TRIGGER_DIFF_MEM_ADDR);
+        return;
+      }
+      final AddressPanel panel = new AddressPanel(this.board.getMemTriggerAddress());
+      if (showConfirmDialog(MainForm.this, panel, "Triggering address",
+          JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) != JOptionPane.OK_OPTION) {
+        this.menuTriggerDiffMem.setSelected(false);
+        return;
+      }
+      try {
+        final int address = panel.extractAddressFromText();
+        if (address < 0 || address > 0xFFFF) {
+          this.menuTriggerDiffMem.setSelected(false);
+          showMessageDialog(MainForm.this, "Error address must be in #0000...#FFFF",
+              "Error address", JOptionPane.ERROR_MESSAGE);
+          return;
+        }
+        this.board.setMemTriggerAddress(address);
+        this.board.setTrigger(Motherboard.TRIGGER_DIFF_MEM_ADDR);
+      } catch (NumberFormatException ex) {
+        this.menuTriggerDiffMem.setSelected(false);
+        showMessageDialog(MainForm.this,
+            "Error address format, use # for hexadecimal address (example #AA00)",
+            "Error address", JOptionPane.ERROR_MESSAGE);
       }
     } finally {
       this.resumeSteps();
@@ -3342,31 +3427,39 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
 
   public void withCpuPaused(final Runnable action) {
     Objects.requireNonNull(action, "action");
-    final boolean alreadyHeld = this.stepLocker.isHeldByCurrentThread();
-    if (!alreadyHeld) {
-      this.cpuPausedForUi.set(true);
-      this.suspendSteps();
-    }
+    this.suspendSteps();
     try {
       action.run();
     } finally {
-      if (!alreadyHeld) {
-        this.resumeSteps();
-        this.cpuPausedForUi.set(false);
-      }
+      this.resumeSteps();
     }
   }
 
   private void suspendSteps() {
     this.turnZxKeyboardOff();
+    final boolean outermost = !this.stepLocker.isHeldByCurrentThread();
+    if (outermost) {
+      this.cpuPausedForUi.set(true);
+    }
     this.stepLocker.lock();
-    this.board.getBeeper().suspendWavWriter();
+    if (outermost) {
+      this.board.getBeeper().suspendWavWriter();
+    }
   }
 
   private void resumeSteps() {
-    this.turnZxKeyboardOn();
-    this.board.getBeeper().resumeWavWriter();
-    this.stepLocker.unlock();
+    if (!this.stepLocker.isHeldByCurrentThread()) {
+      return;
+    }
+    try {
+      if (this.stepLocker.getHoldCount() == 1) {
+        this.turnZxKeyboardOn();
+        this.board.getBeeper().resumeWavWriter();
+        this.cpuPausedForUi.set(false);
+      }
+    } finally {
+      this.stepLocker.unlock();
+    }
   }
 
   private void menuServiceMakeSnapshotActionPerformed(ActionEvent evt) {
@@ -3435,6 +3528,15 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   }
 
   private void menuFileFlushDiskChangesActionPerformed(ActionEvent evt) {
+    this.suspendSteps();
+    try {
+      this.flushChangedDisks();
+    } finally {
+      this.resumeSteps();
+    }
+  }
+
+  private void flushChangedDisks() {
     for (int i = 0; i < 4; i++) {
       final TrDosDisk disk = this.board.getBetaDiskInterface().getDiskInDrive(i);
       if (disk != null && disk.isChanged()) {
@@ -3480,47 +3582,61 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   }
 
   private void formWindowClosing(WindowEvent evt) {
-    if (this.currentFullScreen.get() != null) {
-      this.doFullScreen();
-    }
-
-    boolean hasChangedDisk = false;
-    if (this.board.isBetaDiskPresented()) {
-      for (int i = 0; i < 4; i++) {
-        final TrDosDisk disk = this.board.getBetaDiskInterface().getDiskInDrive(i);
-        hasChangedDisk |= (disk != null && disk.isChanged());
+    this.suspendSteps();
+    boolean closed = false;
+    try {
+      if (this.currentFullScreen.get() != null) {
+        this.doFullScreen();
       }
-    }
 
-    boolean close = false;
-
-    if (hasChangedDisk) {
-      if (showConfirmDialog(this, "Emulator has unsaved disks, do you realy want to close it?",
-          "Detected unsaved data", JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
-        close = true;
+      boolean hasChangedDisk = false;
+      if (this.board.isBetaDiskPresented()) {
+        for (int i = 0; i < 4; i++) {
+          final TrDosDisk disk = this.board.getBetaDiskInterface().getDiskInDrive(i);
+          hasChangedDisk |= (disk != null && disk.isChanged());
+        }
       }
-    } else {
-      close = true;
-    }
 
-    AppOptions.getInstance().setSoundTurnedOn(!this.board.getBeeper().isNullBeeper());
+      if (hasChangedDisk && showConfirmDialog(this,
+          "Emulator has unsaved disks, do you realy want to close it?",
+          "Detected unsaved data", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
+        return;
+      }
 
-    this.board.dispose();
+      closed = true;
+      AppOptions.getInstance().setSoundTurnedOn(!this.board.getBeeper().isNullBeeper());
 
-    if (close) {
       final SpriteCorrectorMainFrame spriteCorrector = this.spriteCorrectorMainFrame.get();
-      if (spriteCorrector != null && spriteCorrector.isDisplayable()) {
+      final boolean keepSpriteCorrector =
+          spriteCorrector != null && spriteCorrector.isDisplayable();
+      if (keepSpriteCorrector) {
         LOGGER.info("Detected active ZXPoly Sprite corrector");
         spriteCorrector.toFront();
         spriteCorrector.requestFocus();
-        this.infoBarUpdateTimer.stop();
-        this.board.dispose();
-        this.mainCpuThread.interrupt();
+      }
+
+      this.infoBarUpdateTimer.stop();
+      this.board.dispose();
+      this.mainCpuThread.interrupt();
+      if (keepSpriteCorrector) {
         this.dispose();
       } else {
         System.exit(0);
       }
+    } finally {
+      if (!closed && this.isDisplayable()) {
+        this.resumeSteps();
+      } else {
+        this.dropStepLocks();
+      }
     }
+  }
+
+  private void dropStepLocks() {
+    while (this.stepLocker.isHeldByCurrentThread()) {
+      this.stepLocker.unlock();
+    }
+    this.cpuPausedForUi.set(false);
   }
 
   private void menuLoadDriveMenuSelected(MenuEvent evt) {
@@ -3653,6 +3769,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     }
     this.syncActiveTracerCount();
     this.syncCpuDebugMenu();
+    this.restoreSoundAfterTrace();
   }
 
   private void syncActiveTracerCount() {

@@ -326,9 +326,13 @@ public class TraceCpuForm extends JFrame implements MemoryAccessProvider {
       this.refresh();
     });
 
+    final JButton close = new JButton("Close");
+    close.addActionListener(event -> this.dispose());
+
     final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
     buttons.add(memory);
     buttons.add(enableInterrupts);
+    buttons.add(close);
     return buttons;
   }
 

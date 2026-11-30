@@ -87,6 +87,7 @@ import java.util.prefs.Preferences;
 import javax.swing.BoundedRangeModel;
 import javax.swing.Box.Filler;
 import javax.swing.ButtonGroup;
+import javax.swing.ButtonModel;
 import javax.swing.DefaultBoundedRangeModel;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JFileChooser;
@@ -143,6 +144,8 @@ public final class SpriteCorrectorMainFrame extends JFrame {
   private File lastExportedFile;
   private File szeFile;
   private boolean selectAreaMode = false;
+  private boolean selectAreaModeBeforeMenu;
+  private ButtonModel toolArmedBeforeMenu;
   private ButtonGroup attributesButtonGroup;
   private JToggleButton buttonLock;
   private ZXColorSelector colorSelector;
@@ -301,16 +304,17 @@ public final class SpriteCorrectorMainFrame extends JFrame {
         ((JMenu) j).addMenuListener(new MenuListener() {
           @Override
           public void menuSelected(MenuEvent e) {
-            selectAreaMode = false;
-            toolsButtonGroup.clearSelection();
+            SpriteCorrectorMainFrame.this.rememberToolBeforeMenu();
           }
 
           @Override
           public void menuDeselected(MenuEvent e) {
+            SpriteCorrectorMainFrame.this.restoreToolAfterMenu();
           }
 
           @Override
           public void menuCanceled(MenuEvent e) {
+            SpriteCorrectorMainFrame.this.restoreToolAfterMenu();
           }
         });
       }
@@ -361,23 +365,49 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     return this.container;
   }
 
-  private void deactivateCheckbox(final JCheckBoxMenuItem item) {
-    if (item.isSelected()) {
-      item.doClick();
+  private void rememberToolBeforeMenu() {
+    if (this.toolArmedBeforeMenu == null && !this.selectAreaModeBeforeMenu) {
+      this.toolArmedBeforeMenu = this.toolsButtonGroup.getSelection();
+      this.selectAreaModeBeforeMenu = this.selectAreaMode;
+    }
+    this.selectAreaMode = false;
+    this.toolsButtonGroup.clearSelection();
+  }
+
+  private void restoreToolAfterMenu() {
+    final ButtonModel armedTool = this.toolArmedBeforeMenu;
+    final boolean selectArea = this.selectAreaModeBeforeMenu;
+    this.toolArmedBeforeMenu = null;
+    this.selectAreaModeBeforeMenu = false;
+    if (armedTool != null) {
+      armedTool.setSelected(true);
+    } else if (selectArea) {
+      this.selectAreaMode = true;
+      this.mainEditor.setCursor(Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR));
     }
   }
 
   private void resetOptions() {
-    deactivateCheckbox(this.menuOptionsMode512);
-    deactivateCheckbox(this.menuOptionsZXScreen);
+    this.menuOptionsMode512.setSelected(false);
+    this.mainEditor.setMode512(false);
+    this.menuOptionsZXScreen.setSelected(false);
+    this.mainEditor.setZXScreenMode(false);
     this.spinnerCurrentAddress.setValue(0);
-    deactivateCheckbox(this.menuOptionsGrid);
-    deactivateCheckbox(this.menuOptionsColumns);
-    deactivateCheckbox(this.menuOptionsInvertBase);
-    this.menuOptionDontShowAttributes.doClick();
-    this.menuOptionsColumnsAll.doClick();
+    this.menuOptionsGrid.setSelected(false);
+    this.mainEditor.setShowGrid(false);
+    this.menuOptionsColumns.setSelected(false);
+    this.mainEditor.setShowColumnBorders(false);
+    this.menuOptionsInvertBase.setSelected(false);
+    this.mainEditor.setInvertShowBaseData(false);
+    this.menuOptionDontShowAttributes.setSelected(true);
+    this.mainEditor.setShowAttributes(EditorComponent.AttributeMode.DONT_SHOW);
+    this.menuOptionsColumnsAll.setSelected(true);
+    this.mainEditor.setColumnMode(EditorComponent.ColumnMode.ALL);
+    this.sliderColumns.setModel(SLIDER_ALL_MODEL);
+    this.sliderColumns.setLabelTable(SLIDER_ALL_LABELS);
     this.sliderColumns.setValue(32);
-    refreshMenuAndToolState();
+    this.refreshMenuAndToolState();
+    this.updateAddressScrollBar();
   }
 
   private void refreshMenuAndToolState() {
@@ -1060,7 +1090,7 @@ public final class SpriteCorrectorMainFrame extends JFrame {
   }
 
   private void menuFileExitActionPerformed(java.awt.event.ActionEvent evt) {
-    dispose();
+    this.applicationClosing(null);
   }
 
   private void applicationClosing(java.awt.event.WindowEvent evt) {
@@ -1074,15 +1104,7 @@ public final class SpriteCorrectorMainFrame extends JFrame {
   }
 
   private void buttonLockActionPerformed(java.awt.event.ActionEvent evt) {
-    if (this.buttonLock.isSelected()) {
-      this.scrollBarAddress.setEnabled(false);
-      this.sliderColumns.setEnabled(false);
-    } else {
-      if (this.mainEditor.getProcessingData() != null) {
-        this.scrollBarAddress.setEnabled(true);
-      }
-      this.sliderColumns.setEnabled(true);
-    }
+    this.updateAddressScrollBar();
   }
 
   private void menuHelpAboutActionPerformed(java.awt.event.ActionEvent evt) {
@@ -1138,6 +1160,9 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     this.mainEditor.setChanged(false);
 
     setCurrentSZEFile(plugin instanceof SZEPlugin ? sourceFile : null);
+    this.selectAreaMode = false;
+    this.toolsButtonGroup.clearSelection();
+    this.mainEditor.resetSelectArea();
 
     if ((plugin instanceof SCRPlugin) && !this.menuOptionsZXScreen.isSelected()) {
       this.menuOptionsZXScreen.setSelected(true);
@@ -1155,8 +1180,6 @@ public final class SpriteCorrectorMainFrame extends JFrame {
 
   private void menuFileOpenActionPerformed(java.awt.event.ActionEvent evt) {
     try {
-      this.toolsButtonGroup.clearSelection();
-
       final JFileChooser chooser = new JFileChooser(this.lastOpenedFile);
       chooser.setAcceptAllFileFilterUsed(false);
 
@@ -1209,14 +1232,14 @@ public final class SpriteCorrectorMainFrame extends JFrame {
         }
       }
     } finally {
-      menuEditMenuSelected(null);
+      this.refreshEditMenuState();
     }
   }
 
   public void updateAndResetEditMenu() {
-    updateAddressScrollBar();
-    updateRedoUndo();
-    menuEditMenuSelected(null);
+    this.updateAddressScrollBar();
+    this.updateRedoUndo();
+    this.refreshEditMenuState();
   }
 
   private void scrollBarAddressAdjustmentValueChanged(java.awt.event.AdjustmentEvent evt) {
@@ -1451,12 +1474,17 @@ public final class SpriteCorrectorMainFrame extends JFrame {
       dialog.setVisible(true);
       final AbstractFilePlugin.ReadResult result = dialog.getResult();
       if (result != null) {
+        this.selectAreaMode = false;
+        this.toolsButtonGroup.clearSelection();
+        this.mainEditor.resetSelectArea();
         this.mainEditor.setProcessingData(result.getData());
         setCurrentSZEFile(null);
       }
       repaint();
     } finally {
-      menuEditMenuSelected(null);
+      this.updateAddressScrollBar();
+      this.updateRedoUndo();
+      this.refreshEditMenuState();
     }
   }
 
@@ -1485,7 +1513,7 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     if (this.selectAreaMode) {
       this.selectAreaMode = false;
       this.mainEditor.endSelectArea(mouseCoord2EditorCoord(evt));
-      this.menuEditMenuSelected(null);
+      this.refreshEditMenuState();
     }
   }
 
@@ -1532,7 +1560,10 @@ public final class SpriteCorrectorMainFrame extends JFrame {
   }
 
   private void menuEditMenuSelected(javax.swing.event.MenuEvent evt) {
-    this.toolsButtonGroup.clearSelection();
+    this.refreshEditMenuState();
+  }
+
+  private void refreshEditMenuState() {
     this.menuEditSelectArea.setEnabled(this.mainEditor.hasData());
     this.menuEditPasteImage.setEnabled(GfxUtils.doesClipboardHasImage());
     this.menuEditCopySelectedBaseAsImage.setEnabled(this.mainEditor.hasSelectedArea());
@@ -1564,21 +1595,19 @@ public final class SpriteCorrectorMainFrame extends JFrame {
   }
 
   private void menuEditMenuDeselected(javax.swing.event.MenuEvent evt) {
-    this.menuEditSelectArea.setEnabled(this.mainEditor.hasData());
-    this.menuEditPasteImage.setEnabled(this.mainEditor.hasData());
-    this.menuEditCopySelectedBaseAsImage.setEnabled(this.mainEditor.hasData());
-    this.menuEditCopySelectedZxPolyAsImage.setEnabled(this.mainEditor.hasData());
+    this.refreshEditMenuState();
   }
 
   private void updateAddressScrollBar() {
-    this.sliderColumns.setEnabled(true);
+    final boolean navigationEnabled = !this.buttonLock.isSelected();
+    this.sliderColumns.setEnabled(navigationEnabled);
     this.scrollBarAddress.setMinimum(0);
     if (this.mainEditor.getProcessingData() == null) {
       this.scrollBarAddress.setEnabled(false);
     } else {
       this.scrollBarAddress
               .setMaximum(Math.max(0, this.mainEditor.getProcessingData().length() - 32));
-      this.scrollBarAddress.setEnabled(true);
+      this.scrollBarAddress.setEnabled(navigationEnabled);
       this.scrollBarAddress.setValue(this.mainEditor.getAddress());
       this.scrollBarAddress.setUnitIncrement(this.mainEditor.getColumns());
       this.scrollBarAddress.setBlockIncrement(this.mainEditor.getColumns() * 96);
