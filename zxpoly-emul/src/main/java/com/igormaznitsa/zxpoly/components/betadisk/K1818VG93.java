@@ -175,23 +175,19 @@ public final class K1818VG93 {
   }
 
   public int read(final int address) {
-    switch (address & 0b11) {
-      case ADDR_COMMAND_STATE: {
-        return registers[REG_STATUS] & 0xFF;
-      }
-      case ADDR_TRACK:
-        return registers[REG_TRACK] & 0xFF;
-      case ADDR_SECTOR:
-        return registers[REG_SECTOR] & 0xFF;
-      case ADDR_DATA:
+    return switch (address & 0b11) {
+      case ADDR_COMMAND_STATE -> registers[REG_STATUS] & 0xFF;
+      case ADDR_TRACK -> registers[REG_TRACK] & 0xFF;
+      case ADDR_SECTOR -> registers[REG_SECTOR] & 0xFF;
+      case ADDR_DATA -> {
         if (this.flagWaitDataRd) {
           this.flagWaitDataRd = false;
           resetInternalFlag(STATUS_INDEXMARK_DRQ);
         }
-        return registers[REG_DATA_RD] & 0xFF;
-      default:
-        throw new Error("Unexpected value");
-    }
+        yield registers[REG_DATA_RD] & 0xFF;
+      }
+      default -> throw new Error("Unexpected value");
+    };
   }
 
   public void write(final int addr, final int value) {
@@ -284,49 +280,20 @@ public final class K1818VG93 {
     );
 
     final int high = command >>> 4;
-    switch (high) {
-      case 0b0000: {
-        return "RESTORE (" + address + ')';
-      }
-      case 0b0001: {
-        return "SEEK (" + address + ")";
-      }
-      case 0b0010:
-      case 0b0011: {
-        return "STEP (" + address + ')';
-      }
-      case 0b0100:
-      case 0b0101: {
-        return "STEP_IN (" + address + ')';
-      }
-      case 0b0110:
-      case 0b0111: {
-        return "STEP_OUT (" + address + ')';
-      }
-      case 0b1000:
-      case 0b1001: {
-        return "RD.SECTOR" + ((high & 1) == 0 ? "(S)" : "(M)") + ' ' + address;
-      }
-      case 0b1010:
-      case 0b1011: {
-        return "WR.SECTOR" + ((high & 1) == 0 ? "(S)" : "(M)") + ' ' + address;
-      }
-      case 0b1100: {
-        return "RD.ADDR";
-      }
-      case 0b1110: {
-        return "RD.TRACK (track=" + addressTrack + ")";
-      }
-      case 0b1111: {
-        return "WR.TRACK (track=" + addressTrack + ")";
-      }
-      case 0b1101: {
-        return "FRC.INTERRUPT";
-      }
-      default: {
-        return "UNKNOWN " + Integer.toBinaryString(high);
-      }
-    }
+    return switch (high) {
+      case 0b0000 -> "RESTORE (" + address + ')';
+      case 0b0001 -> "SEEK (" + address + ")";
+      case 0b0010, 0b0011 -> "STEP (" + address + ')';
+      case 0b0100, 0b0101 -> "STEP_IN (" + address + ')';
+      case 0b0110, 0b0111 -> "STEP_OUT (" + address + ')';
+      case 0b1000, 0b1001 -> "RD.SECTOR" + ((high & 1) == 0 ? "(S)" : "(M)") + ' ' + address;
+      case 0b1010, 0b1011 -> "WR.SECTOR" + ((high & 1) == 0 ? "(S)" : "(M)") + ' ' + address;
+      case 0b1100 -> "RD.ADDR";
+      case 0b1110 -> "RD.TRACK (track=" + addressTrack + ")";
+      case 0b1111 -> "WR.TRACK (track=" + addressTrack + ")";
+      case 0b1101 -> "FRC.INTERRUPT";
+      default -> "UNKNOWN " + Integer.toBinaryString(high);
+    };
   }
 
   public void step(final long tstatesCounter) {

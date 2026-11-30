@@ -125,7 +125,7 @@ final class SndBufferContainer {
     final long total = sum + (long) fillLevel * gap;
     return (int) clamp(
         round((double) total / (double) width),
-        (long) Short.MIN_VALUE,
+        Short.MIN_VALUE,
         (long) Short.MAX_VALUE);
   }
 

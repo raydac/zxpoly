@@ -19,16 +19,15 @@ package com.igormaznitsa.zxpspritecorrector.cmdline;
 
 import com.igormaznitsa.zxpspritecorrector.components.VideoMode;
 import com.igormaznitsa.zxpspritecorrector.utils.ZXPalette;
-import org.apache.commons.io.FileUtils;
-import org.apache.commons.io.FilenameUtils;
-
-import javax.imageio.ImageIO;
-import java.awt.*;
+import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.io.File;
 import java.io.IOException;
 import java.util.logging.Logger;
+import javax.imageio.ImageIO;
+import org.apache.commons.io.FileUtils;
+import org.apache.commons.io.FilenameUtils;
 
 public class SliceImageCmd {
 
@@ -293,9 +292,7 @@ public class SliceImageCmd {
 
     for (int y = 0; y < 192; y++) {
       int offsety = VideoMode.y2zxy(y) * 32;
-      for (int x = 0; x < 32; x++) {
-        result[offsety + x] = raster[dataY + x];
-      }
+      System.arraycopy(raster, dataY, result, offsety, 32);
       dataY += 32;
     }
 

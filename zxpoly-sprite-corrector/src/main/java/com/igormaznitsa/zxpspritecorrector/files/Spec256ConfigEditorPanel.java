@@ -92,7 +92,7 @@ public class Spec256ConfigEditorPanel extends javax.swing.JPanel {
             return min;
         }
         try {
-            return Math.max(min, Math.min(Integer.parseInt(value.trim()), max));
+            return Math.clamp(Integer.parseInt(value.trim()), min, max);
         } catch (NumberFormatException ex) {
             return min;
         }
@@ -432,11 +432,7 @@ public class Spec256ConfigEditorPanel extends javax.swing.JPanel {
 
         buttonResetToDefault.setText("Reset to default");
         buttonResetToDefault.setToolTipText("Reset all values to default ones");
-        buttonResetToDefault.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent evt) {
-                buttonResetToDefaultActionPerformed(evt);
-            }
-        });
+        buttonResetToDefault.addActionListener(this::buttonResetToDefaultActionPerformed);
         jPanel3.add(buttonResetToDefault);
 
         gridBagConstraints = new java.awt.GridBagConstraints();

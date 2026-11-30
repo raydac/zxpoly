@@ -213,7 +213,7 @@ public final class EditorComponent extends JComponent implements SpinnerModel {
 
   public void setColumns(final int value) {
     this.changed = true;
-    this.columns = Math.max(1, Math.min(32, value));
+    this.columns = Math.clamp(value, 1, 32);
     _updatePictureInBuffer();
     repaint();
   }
@@ -242,7 +242,7 @@ public final class EditorComponent extends JComponent implements SpinnerModel {
       this.listRedo.clear();
       this.listUndo.add(this.processingData.makeUndo(this.selectedArea));
       while (this.listUndo.size() > 15) {
-        this.listUndo.remove(0);
+        this.listUndo.removeFirst();
       }
     }
   }
@@ -252,7 +252,7 @@ public final class EditorComponent extends JComponent implements SpinnerModel {
       this.selectedArea = null;
       this.draggedImage = null;
 
-      final ZXPolyData.UndoBlock blockPrevious = this.listUndo.remove(this.listUndo.size() - 1);
+      final ZXPolyData.UndoBlock blockPrevious = this.listUndo.removeLast();
       if (this.listRedo.isEmpty()) {
         this.listRedo.add(this.processingData.makeUndo(this.selectedArea));
       }
@@ -270,7 +270,7 @@ public final class EditorComponent extends JComponent implements SpinnerModel {
       this.selectedArea = null;
       this.draggedImage = null;
 
-      final ZXPolyData.UndoBlock block = this.listRedo.remove(this.listRedo.size() - 1);
+      final ZXPolyData.UndoBlock block = this.listRedo.removeLast();
       this.listUndo.add(block);
       this.processingData.restoreFromUndo(block);
       this.selectedArea = block.getSelectedArea();
@@ -316,7 +316,7 @@ public final class EditorComponent extends JComponent implements SpinnerModel {
   }
 
   public void setGridStep(final int step) {
-    this.gridStep = Math.max(1, Math.min(128, step));
+    this.gridStep = Math.clamp(step, 1, 128);
     repaint();
   }
 
@@ -329,7 +329,7 @@ public final class EditorComponent extends JComponent implements SpinnerModel {
       this.startAddress = 0;
     } else {
       this.changed = true;
-      this.startAddress = Math.max(0, Math.min(this.processingData.length() - 1, address));
+      this.startAddress = Math.clamp(this.processingData.length() - 1, 0, address);
     }
 
     this.changeListeners.forEach((l) -> l.stateChanged(new ChangeEvent(this)));
@@ -483,13 +483,13 @@ public final class EditorComponent extends JComponent implements SpinnerModel {
   private Point ensureInsideScreenAndEven(final Point point) {
     if (this.mode512) {
       return new Point(
-          Math.min(511, Math.max(0, point.x)),
-          Math.min(383, Math.max(0, point.y))
+          Math.clamp(point.x, 0, 511),
+          Math.clamp(point.y, 0, 383)
       );
     } else {
       return new Point(
-          Math.min(255, Math.max(0, point.x)),
-          Math.min(191, Math.max(0, point.y))
+          Math.clamp(point.x, 0, 255),
+          Math.clamp(point.y, 0, 191)
       );
     }
   }
@@ -546,7 +546,7 @@ public final class EditorComponent extends JComponent implements SpinnerModel {
   }
 
   public void setZoom(final int zoom) {
-    this.zoom = Math.max(1, Math.min(10, zoom));
+    this.zoom = Math.clamp(zoom, 1, 10);
     _updatePreferredSize();
     revalidate();
     repaint();

@@ -75,40 +75,38 @@ public class FormatSZX extends Snapshot {
 
     container.getBlocks().stream()
         .filter(x -> x.getId() == SzxBlock.ID_ZXSTZ80REGS)
-        .forEach(x -> {
-          x.consume((block, in) -> {
-            cpu.setRegisterPair(Z80.REGPAIR_AF, in.readWord());
-            cpu.setRegisterPair(Z80.REGPAIR_BC, in.readWord());
-            cpu.setRegisterPair(Z80.REGPAIR_DE, in.readWord());
-            cpu.setRegisterPair(Z80.REGPAIR_HL, in.readWord());
+        .forEach(x -> x.consume((block, in) -> {
+          cpu.setRegisterPair(Z80.REGPAIR_AF, in.readWord());
+          cpu.setRegisterPair(Z80.REGPAIR_BC, in.readWord());
+          cpu.setRegisterPair(Z80.REGPAIR_DE, in.readWord());
+          cpu.setRegisterPair(Z80.REGPAIR_HL, in.readWord());
 
-            cpu.setRegisterPair(Z80.REGPAIR_AF, in.readWord(), true);
-            cpu.setRegisterPair(Z80.REGPAIR_BC, in.readWord(), true);
-            cpu.setRegisterPair(Z80.REGPAIR_DE, in.readWord(), true);
-            cpu.setRegisterPair(Z80.REGPAIR_HL, in.readWord(), true);
+          cpu.setRegisterPair(Z80.REGPAIR_AF, in.readWord(), true);
+          cpu.setRegisterPair(Z80.REGPAIR_BC, in.readWord(), true);
+          cpu.setRegisterPair(Z80.REGPAIR_DE, in.readWord(), true);
+          cpu.setRegisterPair(Z80.REGPAIR_HL, in.readWord(), true);
 
-            cpu.setRegister(Z80.REG_IX, in.readWord());
-            cpu.setRegister(Z80.REG_IY, in.readWord());
-            cpu.setRegister(Z80.REG_SP, in.readWord());
-            cpu.setRegister(Z80.REG_PC, in.readWord());
+          cpu.setRegister(Z80.REG_IX, in.readWord());
+          cpu.setRegister(Z80.REG_IY, in.readWord());
+          cpu.setRegister(Z80.REG_SP, in.readWord());
+          cpu.setRegister(Z80.REG_PC, in.readWord());
 
-            cpu.setRegister(Z80.REG_I, in.readByte());
-            cpu.setRegister(Z80.REG_R, in.readByte());
-            final boolean iff1 = in.readByte() != 0;
-            final boolean iff2 = in.readByte() != 0;
-            cpu.setIFF(iff1, iff2);
-            cpu.setIM(in.readByte());
+          cpu.setRegister(Z80.REG_I, in.readByte());
+          cpu.setRegister(Z80.REG_R, in.readByte());
+          final boolean iff1 = in.readByte() != 0;
+          final boolean iff2 = in.readByte() != 0;
+          cpu.setIFF(iff1, iff2);
+          cpu.setIM(in.readByte());
 
-            final int dwCyclesStart = in.readDWord();
-            final int chHoldIntReqCycles = in.readByte();
-            final int chFlags = in.readByte();
-            final int wMemPtr = in.readWord();
+          final int dwCyclesStart = in.readDWord();
+          final int chHoldIntReqCycles = in.readByte();
+          final int chFlags = in.readByte();
+          final int wMemPtr = in.readWord();
 
-            cpu.setTstates(dwCyclesStart);
+          cpu.setTstates(dwCyclesStart);
 
-            in.assertNoMoreData();
-          });
-        });
+          in.assertNoMoreData();
+        }));
 
     container.getBlocks().stream()
         .filter(x -> x.getId() == SzxBlock.ID_ZXSTAYBLOCK)

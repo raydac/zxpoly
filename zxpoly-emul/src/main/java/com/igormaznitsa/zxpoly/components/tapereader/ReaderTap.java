@@ -636,24 +636,13 @@ final class ReaderTap implements ListModel<ReaderTap.TapBlock>, TapeSource<Reade
           } else {
             this.name = SpectrumUtils.fromZxString(new String(this.data, 1, 10, StandardCharsets.ISO_8859_1));
           }
-          final String type;
-          switch (this.data[0]) {
-            case 0:
-              type = "BAS";
-              break;
-            case 1:
-              type = "###";
-              break;
-            case 2:
-              type = "TXT";
-              break;
-            case 3:
-              type = "COD";
-              break;
-            default:
-              type = "???";
-              break;
-          }
+          final String type = switch (this.data[0]) {
+            case 0 -> "BAS";
+            case 1 -> "###";
+            case 2 -> "TXT";
+            case 3 -> "COD";
+            default -> "???";
+          };
           this.name = String.format("%s: %s (flag=%d)", type, this.name, (this.flag & 0xFF));
         } else {
           this.name = String.format("===: .......... (flag=%d)", (this.flag & 0xFF));

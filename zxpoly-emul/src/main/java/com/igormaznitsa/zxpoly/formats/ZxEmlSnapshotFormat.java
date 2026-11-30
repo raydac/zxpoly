@@ -99,18 +99,13 @@ public class ZxEmlSnapshotFormat extends ZXPParser {
   }
 
   public byte[] getModulePorts(final int cpuIndex) {
-    switch (cpuIndex) {
-      case INDEX_CPU0:
-        return this.getCPU0PORTS();
-      case INDEX_CPU1:
-        return this.getCPU1PORTS();
-      case INDEX_CPU2:
-        return this.getCPU2PORTS();
-      case INDEX_CPU3:
-        return this.getCPU3PORTS();
-      default:
-        throw new IllegalArgumentException("Illegal CPU index");
-    }
+    return switch (cpuIndex) {
+      case INDEX_CPU0 -> this.getCPU0PORTS();
+      case INDEX_CPU1 -> this.getCPU1PORTS();
+      case INDEX_CPU2 -> this.getCPU2PORTS();
+      case INDEX_CPU3 -> this.getCPU3PORTS();
+      default -> throw new IllegalArgumentException("Illegal CPU index");
+    };
   }
 
   public byte[] save() throws IOException {

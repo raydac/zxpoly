@@ -19,12 +19,8 @@
 
 package com.igormaznitsa.zxpoly.utils;
 
-import javax.swing.*;
-import javax.swing.text.SimpleAttributeSet;
-import javax.swing.text.View;
-import javax.swing.text.html.HTML;
-import javax.swing.text.html.HTMLDocument;
-import java.awt.*;
+import java.awt.Cursor;
+import java.awt.Point;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
@@ -32,6 +28,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
 import java.util.concurrent.CopyOnWriteArrayList;
+import javax.swing.Icon;
+import javax.swing.JLabel;
+import javax.swing.text.SimpleAttributeSet;
+import javax.swing.text.View;
+import javax.swing.text.html.HTML;
+import javax.swing.text.html.HTMLDocument;
 
 /**
  * Small adaptation of javax.swing.JLabel to catch clicks on HTML links in the
@@ -204,17 +206,7 @@ public class JHtmlLabel extends JLabel {
   /**
    * Internal auxiliary class to keep cached parameters of found link elements.
    */
-  private static final class HtmlLinkAddress {
-
-    private final String address;
-    private final int start;
-    private final int end;
-
-    HtmlLinkAddress(final String address, final int startOffset, final int endOffset) {
-      this.address = address;
-      this.start = startOffset;
-      this.end = endOffset;
-    }
+  private record HtmlLinkAddress(String address, int start, int end) {
 
     String getHREF() {
       return this.address;

@@ -492,9 +492,9 @@ public final class SpriteCorrectorMainFrame extends JFrame {
         Spec256ConfigEditorPanel::makeDefault);
 
     lastSpec256Properties.clear();
-    sessionSpec256Properties.stringPropertyNames().forEach(name -> {
-      lastSpec256Properties.setProperty(name, sessionSpec256Properties.getProperty(name));
-    });
+    sessionSpec256Properties.stringPropertyNames().forEach(
+        name -> lastSpec256Properties.setProperty(name,
+            sessionSpec256Properties.getProperty(name)));
 
     this.menuOptionsColumnsAll.setSelected(true);
     this.menuOptionsZXScreen.setSelected(sessionData.isZXAddressing());
@@ -1078,7 +1078,7 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     try {
       List<String> recentProjects = new ArrayList<>(getRecentProjects());
       recentProjects.remove(file.getAbsolutePath());
-      recentProjects.add(0, file.getAbsolutePath());
+      recentProjects.addFirst(file.getAbsolutePath());
       final String newValue = recentProjects.stream().limit(10).collect(joining("\n"));
 
       final Preferences preferences = Preferences.userNodeForPackage(SpriteCorrectorMainFrame.class);
@@ -1127,17 +1127,10 @@ public final class SpriteCorrectorMainFrame extends JFrame {
 
   private void sliderColumnsStateChanged(javax.swing.event.ChangeEvent evt) {
     final int columnIndex = this.sliderColumns.getValue();
-    final int columns;
-    switch (this.mainEditor.getColumnMode()) {
-      case EVEN:
-      case ODD:
-        columns = columnIndex * 2;
-        break;
-      case ALL:
-      default:
-        columns = columnIndex;
-        break;
-    }
+    final int columns = switch (this.mainEditor.getColumnMode()) {
+      case EVEN, ODD -> columnIndex * 2;
+      default -> columnIndex;
+    };
     this.mainEditor.setColumns(columns);
     updateAddressScrollBar();
   }

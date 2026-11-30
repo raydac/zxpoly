@@ -17,16 +17,15 @@
 
 package com.igormaznitsa.zxpoly.components;
 
-import org.apache.commons.io.FileUtils;
-import org.apache.commons.io.IOUtils;
+import static com.igormaznitsa.jbbp.utils.JBBPUtils.makeMask;
+import static java.lang.System.arraycopy;
+import static java.util.stream.Stream.of;
 
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-
-import static com.igormaznitsa.jbbp.utils.JBBPUtils.makeMask;
-import static java.lang.System.arraycopy;
-import static java.util.stream.Stream.of;
+import org.apache.commons.io.FileUtils;
+import org.apache.commons.io.IOUtils;
 
 public final class RomData {
 
@@ -97,7 +96,7 @@ public final class RomData {
   public byte[] makeCopyPage(final int page) {
     final byte[] result = new byte[0x4000];
     final int offset = page * 0x4000;
-    System.arraycopy(this.data, offset + 0, result, 0, 0x4000);
+    System.arraycopy(this.data, offset, result, 0, 0x4000);
     return result;
   }
 }

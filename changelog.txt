@@ -1,11 +1,12 @@
 __2.4.2 (SNAPSHOT)__
 
+- Service → Edit poke creates and edits .pok trainers, saves them to a chosen file, and applies the ticked cheats to memory
 - menus, dialogs, Play/Pause, and the sprite corrector keep the CPU and speaker paused for the whole action; cancelling exit no longer stops the machine
 - closing the last CPU trace window turns the speaker back on
 - sprite corrector lock, tool, and edit-menu states stay in sync after file and menu actions
 - Service → Trace lists only the CPUs that run in the current mode, and Test triggers stay available in ZX-Poly mode
 - a CPU trace window shows aligned registers, both flag sets and a monospaced disassembly, and a Close button on the panel; closing one CPU no longer closes the others
-- the trace memory window is an editable hex dump, and the CPUs stay paused while it is open
+- the trace memory window is an editable hex dump with one clearly marked cell, and the CPUs stay paused while it is open
 - beeper tones stay clean with the sound filter off; speaker edges are mixed into the samples they cover instead of replacing the whole sample
 - closing a CPU trace window restores full emulation speed after the memory dialog was used
 - Spec256 colour mixing follows the .CFG: ink or paper, brightness percentage, and mixed background pixels

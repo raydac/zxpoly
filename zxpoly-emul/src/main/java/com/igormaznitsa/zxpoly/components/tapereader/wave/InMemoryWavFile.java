@@ -174,38 +174,23 @@ public final class InMemoryWavFile {
             Math.round(this.tstatesPerBlock * tstatePosition) * this.blockAlign;
 
     if (this.numChannels == 1) {
-      switch (this.bitsPerSample) {
-        case 8:
-          return this.readUnsignedByteAt(blockPosition);
-        case 16:
-          return this.readSignedShort(blockPosition);
-        case 24:
-          return this.readPcm24(blockPosition);
-        case 32:
-          return this.readPcm32(blockPosition);
-        default:
-          throw new Error("Unexpected bitness");
-      }
+      return switch (this.bitsPerSample) {
+        case 8 -> this.readUnsignedByteAt(blockPosition);
+        case 16 -> this.readSignedShort(blockPosition);
+        case 24 -> this.readPcm24(blockPosition);
+        case 32 -> this.readPcm32(blockPosition);
+        default -> throw new Error("Unexpected bitness");
+      };
     } else {
       float result = 0;
       for (int i = 0; i < this.numChannels; i++) {
-        final float next;
-        switch (this.bitsPerSample) {
-          case 8:
-            next = this.readUnsignedByteAt(blockPosition);
-            break;
-          case 16:
-            next = this.readSignedShort(blockPosition);
-            break;
-          case 24:
-            next = this.readPcm24(blockPosition);
-            break;
-          case 32:
-            next = this.readPcm32(blockPosition);
-            break;
-          default:
-            throw new Error("Unexpected bitness");
-        }
+        final float next = switch (this.bitsPerSample) {
+          case 8 -> this.readUnsignedByteAt(blockPosition);
+          case 16 -> this.readSignedShort(blockPosition);
+          case 24 -> this.readPcm24(blockPosition);
+          case 32 -> this.readPcm32(blockPosition);
+          default -> throw new Error("Unexpected bitness");
+        };
         result += next;
         blockPosition += this.blockAlign;
       }

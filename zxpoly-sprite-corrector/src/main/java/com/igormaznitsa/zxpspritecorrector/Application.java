@@ -18,12 +18,12 @@
 package com.igormaznitsa.zxpspritecorrector;
 
 import com.igormaznitsa.zxpspritecorrector.cmdline.SliceImageCmd;
-
-import javax.swing.*;
-import javax.swing.UIManager.LookAndFeelInfo;
-import java.awt.*;
+import java.awt.GraphicsEnvironment;
 import java.util.Arrays;
 import java.util.Locale;
+import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
+import javax.swing.UIManager.LookAndFeelInfo;
 
 public class Application {
 
@@ -50,10 +50,10 @@ public class Application {
       e.printStackTrace();
     }
 
-    SwingUtilities.invokeLater(() -> {
-      new SpriteCorrectorMainFrame(GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDefaultConfiguration(),
-              true).setVisible(true);
-    });
+    SwingUtilities.invokeLater(() -> new SpriteCorrectorMainFrame(
+        GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice()
+            .getDefaultConfiguration(),
+        true).setVisible(true));
 
   }
 }

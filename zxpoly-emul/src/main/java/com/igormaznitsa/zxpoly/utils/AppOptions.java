@@ -442,7 +442,7 @@ public final class AppOptions {
   public void setFrameRate(final int value) {
     this.locker.lock();
     try {
-      preferences.putInt(Option.STREAM_FRAMERATE.name(), Math.max(1, Math.min(50, value)));
+      preferences.putInt(Option.STREAM_FRAMERATE.name(), Math.clamp(value, 1, 50));
     } finally {
       this.locker.unlock();
     }

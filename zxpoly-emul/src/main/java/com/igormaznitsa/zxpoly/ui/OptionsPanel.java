@@ -148,7 +148,7 @@ public class OptionsPanel extends JTabbedPane {
 
     final String loopBackAddress = InetAddress.getLoopbackAddress().getHostAddress();
     if (!addressList.contains(loopBackAddress)) {
-      addressList.add(0, loopBackAddress);
+      addressList.addFirst(loopBackAddress);
     }
     this.comboNetAdddr.removeAllItems();
     addressList.forEach(x -> this.comboNetAdddr.addItem(x));
@@ -286,9 +286,8 @@ public class OptionsPanel extends JTabbedPane {
     keySelectorProtekJoystickFire = new KeyCodeChooser();
     keySelectorProtekJoystickUp = new KeyCodeChooser();
 
-    checkboxActivateLowPassFilter.addChangeListener(e -> {
-      this.sliderLowPassFilterValue.setEnabled(checkboxActivateLowPassFilter.isSelected());
-    });
+    checkboxActivateLowPassFilter.addChangeListener(
+        e -> this.sliderLowPassFilterValue.setEnabled(checkboxActivateLowPassFilter.isSelected()));
 
     final JPanel panelGeneral = new JPanel();
     final JPanel panelStreaming = new JPanel();

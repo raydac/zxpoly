@@ -139,15 +139,7 @@ public class Z80ExportDialog extends javax.swing.JDialog {
     setVisible(false);
   }
 
-  private static final class VideoMode {
-
-    private final String name;
-    private final int code;
-
-    private VideoMode(final String name, final int code) {
-      this.name = name;
-      this.code = code;
-    }
+  private record VideoMode(String name, int code) {
 
     @Override
     public String toString() {

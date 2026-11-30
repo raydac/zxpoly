@@ -274,18 +274,13 @@ public class ZXEMLSnapshotFormat {
   }
 
   public byte[] getModulePorts(final int cpuIndex) {
-    switch (cpuIndex) {
-      case INDEX_CPU0:
-        return this.cpu0ports;
-      case INDEX_CPU1:
-        return this.cpu1ports;
-      case INDEX_CPU2:
-        return this.cpu2ports;
-      case INDEX_CPU3:
-        return this.cpu3ports;
-      default:
-        throw new IllegalArgumentException("Illegal CPU index");
-    }
+    return switch (cpuIndex) {
+      case INDEX_CPU0 -> this.cpu0ports;
+      case INDEX_CPU1 -> this.cpu1ports;
+      case INDEX_CPU2 -> this.cpu2ports;
+      case INDEX_CPU3 -> this.cpu3ports;
+      default -> throw new IllegalArgumentException("Illegal CPU index");
+    };
   }
 
   public byte[] save() throws IOException {

@@ -1,7 +1,6 @@
 package com.igormaznitsa.zxpoly.ui;
 
 import static java.util.Comparator.comparing;
-import static java.util.stream.Collectors.toList;
 
 import com.igormaznitsa.zxpoly.components.KeyboardKempstonAndTapeIn;
 import com.igormaznitsa.zxpoly.components.gadapter.GameControllerAdapter;
@@ -33,7 +32,7 @@ public final class GameControllerPanel extends JPanel {
 
     final List<InputDevice> controllers = module.getDetectedControllers().stream()
         .sorted(comparing(InputDevice::getDisplayName))
-        .collect(toList());
+        .toList();
 
     final List<GameControllerAdapter> activeGameControllerAdapters = module.getActiveGadapters();
 
@@ -63,8 +62,7 @@ public final class GameControllerPanel extends JPanel {
     final Set<GameControllerAdapterType> alreadySelected = new HashSet<>();
 
     for (final Component c : this.getComponents()) {
-      if (c instanceof GadapterRecord) {
-        final GadapterRecord record = (GadapterRecord) c;
+      if (c instanceof GadapterRecord record) {
         final GameControllerAdapterType gameControllerAdapterType =
             (GameControllerAdapterType) record.type.getSelectedItem();
         if (record.selected.isSelected()

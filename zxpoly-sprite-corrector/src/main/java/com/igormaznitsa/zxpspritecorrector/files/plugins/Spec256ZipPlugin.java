@@ -17,22 +17,40 @@
 
 package com.igormaznitsa.zxpspritecorrector.files.plugins;
 
+import static com.igormaznitsa.zxpspritecorrector.files.plugins.Z80InZXPOutPlugin.PAGE_SIZE;
+import static com.igormaznitsa.zxpspritecorrector.files.plugins.Z80InZXPOutPlugin.VERSION_1;
+import static com.igormaznitsa.zxpspritecorrector.files.plugins.Z80InZXPOutPlugin.VERSION_2;
+import static com.igormaznitsa.zxpspritecorrector.files.plugins.Z80InZXPOutPlugin.VERSION_3A;
+import static com.igormaznitsa.zxpspritecorrector.files.plugins.Z80InZXPOutPlugin.VERSION_3B;
+import static com.igormaznitsa.zxpspritecorrector.files.plugins.Z80InZXPOutPlugin.Z80_MAINPART;
+import static com.igormaznitsa.zxpspritecorrector.files.plugins.Z80InZXPOutPlugin.convertZ80BankIndexesToPages;
+import static com.igormaznitsa.zxpspritecorrector.files.plugins.Z80InZXPOutPlugin.getVersion;
+import static com.igormaznitsa.zxpspritecorrector.files.plugins.Z80InZXPOutPlugin.is48k;
+import static com.igormaznitsa.zxpspritecorrector.files.plugins.Z80InZXPOutPlugin.makePair;
+import static java.lang.Math.sqrt;
+
 import com.igormaznitsa.jbbp.io.JBBPByteOrder;
 import com.igormaznitsa.jbbp.io.JBBPOut;
 import com.igormaznitsa.zxpspritecorrector.components.ZXPolyData;
 import com.igormaznitsa.zxpspritecorrector.files.Info;
 import com.igormaznitsa.zxpspritecorrector.files.SessionData;
-import org.apache.commons.io.FilenameUtils;
-
-import javax.swing.filechooser.FileFilter;
-import java.io.*;
+import java.io.EOFException;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Properties;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
-
-import static com.igormaznitsa.zxpspritecorrector.files.plugins.Z80InZXPOutPlugin.*;
-import static java.lang.Math.sqrt;
+import javax.swing.filechooser.FileFilter;
+import org.apache.commons.io.FilenameUtils;
 
 public class Spec256ZipPlugin extends AbstractFilePlugin {
 
@@ -100,7 +118,7 @@ public class Spec256ZipPlugin extends AbstractFilePlugin {
       final double dg = g - ig;
       final double db = b - ib;
 
-      final double distance = sqrt((dr * dr) + (double) (dg * dg) + (double) (db * db));
+      final double distance = sqrt((dr * dr) + (dg * dg) + (db * db));
       if (distance < curDistance) {
         lastIndex = i;
         curDistance = distance;
@@ -424,12 +442,10 @@ public class Spec256ZipPlugin extends AbstractFilePlugin {
       zos.putNextEntry(cfgEntry);
 
       final StringWriter writer = new StringWriter();
-      configProperties.stringPropertyNames().forEach(propName -> {
-        writer.append(propName)
-                .append(String.valueOf('='))
-                .append(configProperties.getProperty(propName))
-                .append(String.valueOf('\n'));
-      });
+      configProperties.stringPropertyNames().forEach(propName -> writer.append(propName)
+          .append(String.valueOf('='))
+          .append(configProperties.getProperty(propName))
+          .append(String.valueOf('\n')));
 
       zos.write(writer.toString().getBytes(StandardCharsets.UTF_8));
       zos.closeEntry();
@@ -480,14 +496,7 @@ public class Spec256ZipPlugin extends AbstractFilePlugin {
         .toByteArray();
   }
 
-  private static final class GfxPage {
+  private record GfxPage(int index, byte[] data) {
 
-    private final int index;
-    private final byte[] data;
-
-    public GfxPage(final int index, final byte[] data) {
-      this.index = index;
-      this.data = data;
-    }
   }
 }

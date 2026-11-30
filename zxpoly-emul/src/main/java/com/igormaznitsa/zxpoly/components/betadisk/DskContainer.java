@@ -65,22 +65,15 @@ public final class DskContainer {
   }
 
   private static int getSectorSizeIndexAsByteLength(final int sectorSizeIndex) {
-    switch (sectorSizeIndex) {
-      case 0:
-        return 128;
-      case 1:
-        return 256;
-      case 2:
-        return 512;
-      case 3:
-        return 1024;
-      case 4:
-        return 2048;
-      case 5:
-        return 4096;
-      default:
-        return -1;
-    }
+    return switch (sectorSizeIndex) {
+      case 0 -> 128;
+      case 1 -> 256;
+      case 2 -> 512;
+      case 3 -> 1024;
+      case 4 -> 2048;
+      case 5 -> 4096;
+      default -> -1;
+    };
   }
 
   public int getMaxSectorSize() {

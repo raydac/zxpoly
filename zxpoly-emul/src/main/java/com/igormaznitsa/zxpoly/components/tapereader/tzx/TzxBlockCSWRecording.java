@@ -2,7 +2,6 @@ package com.igormaznitsa.zxpoly.components.tapereader.tzx;
 
 import com.igormaznitsa.jbbp.io.JBBPBitInputStream;
 import com.igormaznitsa.jbbp.io.JBBPBitOutputStream;
-
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Arrays;
@@ -33,14 +32,12 @@ public class TzxBlockCSWRecording extends AbstractTzxSoundDataBlock {
 
   @Override
   public byte[] extractData() throws IOException {
-    switch (this.compressionType) {
-      case COMPRESSION_RLE:
-        return this.decompressRle();
-      case COMPRESSION_ZRLE:
-        return this.decompressZRle();
-      default:
-        throw new IllegalStateException("Unsupported compression: " + this.compressionType);
-    }
+    return switch (this.compressionType) {
+      case COMPRESSION_RLE -> this.decompressRle();
+      case COMPRESSION_ZRLE -> this.decompressZRle();
+      default ->
+          throw new IllegalStateException("Unsupported compression: " + this.compressionType);
+    };
   }
 
   private byte[] decompressRle() {

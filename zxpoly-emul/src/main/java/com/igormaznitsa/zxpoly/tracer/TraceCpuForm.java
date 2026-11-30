@@ -138,7 +138,7 @@ public class TraceCpuForm extends JFrame implements MemoryAccessProvider {
     final String hex =
         Integer.toHexString(value & ((1 << (digits * 4)) - 1)).toUpperCase(Locale.ENGLISH);
     if (hex.length() < digits) {
-      line.append("0".repeat(digits - hex.length()));
+      line.repeat("0", digits - hex.length());
     }
     line.append(hex);
   }

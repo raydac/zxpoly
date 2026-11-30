@@ -240,7 +240,7 @@ public class FemtoHttpServer {
 
     public Optional<String> getFirst(String header) {
       final List<String> headerList = this.get(normalizeName(header));
-      return headerList.isEmpty() ? Optional.empty() : Optional.ofNullable(headerList.get(0));
+      return headerList.isEmpty() ? Optional.empty() : Optional.ofNullable(headerList.getFirst());
     }
 
     public void add(final String headerLine) {

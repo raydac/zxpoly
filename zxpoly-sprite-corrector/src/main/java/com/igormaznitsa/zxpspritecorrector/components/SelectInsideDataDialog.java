@@ -17,24 +17,30 @@
 
 package com.igormaznitsa.zxpspritecorrector.components;
 
+import static java.util.Objects.requireNonNull;
+import static javax.swing.GroupLayout.Alignment.BASELINE;
+import static javax.swing.GroupLayout.Alignment.LEADING;
+import static javax.swing.GroupLayout.Alignment.TRAILING;
+import static javax.swing.GroupLayout.DEFAULT_SIZE;
+import static javax.swing.GroupLayout.PREFERRED_SIZE;
+
 import com.igormaznitsa.zxpspritecorrector.files.Info;
 import com.igormaznitsa.zxpspritecorrector.files.plugins.AbstractFilePlugin;
-
-import javax.swing.*;
+import java.awt.event.ActionEvent;
+import java.io.File;
+import java.io.IOException;
+import java.util.List;
+import javax.swing.DefaultListModel;
+import javax.swing.GroupLayout;
+import javax.swing.ImageIcon;
+import javax.swing.JButton;
+import javax.swing.JScrollPane;
+import javax.swing.JTable;
 import javax.swing.LayoutStyle.ComponentPlacement;
 import javax.swing.event.ListSelectionEvent;
 import javax.swing.event.TableModelListener;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableModel;
-import java.awt.event.ActionEvent;
-import java.io.File;
-import java.io.IOException;
-import java.util.List;
-
-import static java.util.Objects.requireNonNull;
-import static javax.swing.GroupLayout.Alignment.*;
-import static javax.swing.GroupLayout.DEFAULT_SIZE;
-import static javax.swing.GroupLayout.PREFERRED_SIZE;
 
 public class SelectInsideDataDialog extends javax.swing.JDialog implements TableModel {
 
@@ -178,16 +184,12 @@ public class SelectInsideDataDialog extends javax.swing.JDialog implements Table
 
   @Override
   public String getColumnName(int columnIndex) {
-    switch (columnIndex) {
-      case 0:
-        return "Name";
-      case 1:
-        return "Type";
-      case 2:
-        return "Size";
-      default:
-        return null;
-    }
+    return switch (columnIndex) {
+      case 0 -> "Name";
+      case 1 -> "Type";
+      case 2 -> "Size";
+      default -> null;
+    };
   }
 
   @Override
@@ -203,16 +205,12 @@ public class SelectInsideDataDialog extends javax.swing.JDialog implements Table
   @Override
   public Object getValueAt(int rowIndex, int columnIndex) {
     final Info row = this.infoList.get(rowIndex);
-    switch (columnIndex) {
-      case 0:
-        return row.getName();
-      case 1:
-        return Character.toString(row.getType());
-      case 2:
-        return Integer.toString(row.getLength());
-      default:
-        return null;
-    }
+    return switch (columnIndex) {
+      case 0 -> row.getName();
+      case 1 -> Character.toString(row.getType());
+      case 2 -> Integer.toString(row.getLength());
+      default -> null;
+    };
   }
 
   @Override

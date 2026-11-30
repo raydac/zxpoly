@@ -22,11 +22,13 @@ import static java.lang.Math.clamp;
 
 import com.igormaznitsa.zxpoly.components.ZxPolyModule;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.FontMetrics;
+import java.awt.Insets;
 import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.awt.event.KeyEvent;
@@ -47,6 +49,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.KeyStroke;
+import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
@@ -54,6 +57,8 @@ import javax.swing.event.CellEditorListener;
 import javax.swing.event.ChangeEvent;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.plaf.basic.BasicLabelUI;
+import javax.swing.plaf.basic.BasicTextFieldUI;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.TableCellEditor;
@@ -116,6 +121,34 @@ public class MemoryDialog extends JDialog {
     return value >= 0x20 && value <= 0x7E ? (char) value : '.';
   }
 
+  private static Color cellPaper(final JTable table) {
+    final Color background = table.getBackground();
+    return background == null ? Color.WHITE : background;
+  }
+
+  private static Color cellInk(final JTable table) {
+    final Color foreground = table.getForeground();
+    return foreground == null ? Color.BLACK : foreground;
+  }
+
+  private static Color highlight(final JTable table) {
+    return contrasting(cellPaper(table)) == Color.WHITE ? new Color(0x3D7EFF) : new Color(0x185ABC);
+  }
+
+  private static Color contrasting(final Color background) {
+    final int luminance = (background.getRed() * 299
+        + background.getGreen() * 587
+        + background.getBlue() * 114) / 1000;
+    return luminance >= 160 ? Color.BLACK : Color.WHITE;
+  }
+
+  private static Color muted(final Color ink, final Color paper) {
+    return new Color(
+        (ink.getRed() + paper.getRed()) / 2,
+        (ink.getGreen() + paper.getGreen()) / 2,
+        (ink.getBlue() + paper.getBlue()) / 2);
+  }
+
   private String windowTitle(final JFrame parent) {
     return parent instanceof TraceCpuForm trace
         ? "Memory — CPU" + trace.getModuleIndex()
@@ -164,10 +197,13 @@ public class MemoryDialog extends JDialog {
     final Font mono = new Font(Font.MONOSPACED, Font.PLAIN, uiFont == null ? 13 : uiFont.getSize());
     this.table.setFont(mono);
     this.table.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
+    this.table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
     this.table.setCellSelectionEnabled(true);
-    this.table.setRowSelectionAllowed(false);
-    this.table.setColumnSelectionAllowed(false);
     this.table.setShowGrid(false);
+    this.table.setIntercellSpacing(new Dimension(0, 0));
+    final Color mark = highlight(this.table);
+    this.table.setSelectionBackground(mark);
+    this.table.setSelectionForeground(contrasting(mark));
     this.table.setFillsViewportHeight(true);
     this.table.setDefaultRenderer(Object.class, new DumpRenderer(mono));
     this.table.setDefaultEditor(Object.class, this.byteEditor);
@@ -265,7 +301,8 @@ public class MemoryDialog extends JDialog {
     }
     final Rectangle cell = this.table.getCellRect(row, viewColumn, false);
     final int index =
-        clamp((event.getX() - cell.x) * ROW_BYTES / Math.max(1, cell.width), 0, ROW_BYTES - 1);
+        clamp((long) (event.getX() - cell.x) * ROW_BYTES / Math.max(1, cell.width), 0,
+            ROW_BYTES - 1);
     final int hexColumn = index + 1;
     this.table.changeSelection(row, hexColumn, false, false);
     this.editCell(row, hexColumn);
@@ -316,6 +353,12 @@ public class MemoryDialog extends JDialog {
     }
 
     @Override
+    public void updateUI() {
+      super.updateUI();
+      this.setUI(new BasicLabelUI());
+    }
+
+    @Override
     public Component getTableCellRendererComponent(
         final JTable drawn,
         final Object value,
@@ -324,13 +367,21 @@ public class MemoryDialog extends JDialog {
         final int row,
         final int column) {
       final Component component = super.getTableCellRendererComponent(
-          drawn, value, selected, focus, row, column);
+          drawn, value, false, false, row, column);
       component.setFont(this.mono);
       if (component instanceof JLabel label) {
         final boolean edge = column == ADDRESS_COLUMN || column == DATA_COLUMN;
+        final Color paper = cellPaper(drawn);
+        label.setOpaque(true);
+        label.setBackground(paper);
+        label.setForeground(
+            column == ADDRESS_COLUMN ? muted(cellInk(drawn), paper) : cellInk(drawn));
         label.setHorizontalAlignment(edge ? SwingConstants.LEADING : SwingConstants.CENTER);
-        if (!selected && column == ADDRESS_COLUMN) {
-          label.setForeground(UIManager.getColor("Label.disabledForeground"));
+        label.setBorder(BorderFactory.createEmptyBorder(0, 1, 0, 1));
+        if (selected || focus) {
+          final Color mark = highlight(drawn);
+          label.setBackground(mark);
+          label.setForeground(contrasting(mark));
         }
       }
       return component;
@@ -338,12 +389,15 @@ public class MemoryDialog extends JDialog {
   }
 
   private static final class HexByteEditor extends AbstractCellEditor implements TableCellEditor {
-    private final JTextField field = new JTextField();
+    private final JTextField field = new HexField();
     private boolean armed;
     private boolean typedCommit;
 
     private HexByteEditor() {
       prepareHexField(this.field, 2);
+      this.field.setOpaque(true);
+      this.field.setBorder(BorderFactory.createEmptyBorder());
+      this.field.setMargin(new Insets(0, 0, 0, 0));
       this.field.addActionListener(event -> {
         this.typedCommit = true;
         this.stopCellEditing();
@@ -378,6 +432,16 @@ public class MemoryDialog extends JDialog {
         final int column) {
       this.armed = false;
       this.typedCommit = false;
+      final Color mark = highlight(drawn);
+      final Color ink = contrasting(mark);
+      this.field.setFont(drawn.getFont());
+      this.field.setBackground(mark);
+      this.field.setForeground(ink);
+      this.field.setCaretColor(ink);
+      this.field.setSelectionColor(mark);
+      this.field.setSelectedTextColor(ink);
+      this.field.setBorder(BorderFactory.createEmptyBorder());
+      this.field.setMargin(new Insets(0, 0, 0, 0));
       this.field.setText(value == null ? "" : value.toString());
       this.field.selectAll();
       SwingUtilities.invokeLater(() -> this.armed = true);
@@ -412,6 +476,13 @@ public class MemoryDialog extends JDialog {
       }
       this.typedCommit = true;
       SwingUtilities.invokeLater(this::stopCellEditing);
+    }
+  }
+
+  private static final class HexField extends JTextField {
+    @Override
+    public void updateUI() {
+      this.setUI(new BasicTextFieldUI());
     }
   }
 

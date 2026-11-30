@@ -213,11 +213,11 @@ public class HttpProcessor {
         final Optional<String> webSocketKey = exchange.getRequestHeaders().getFirst("Sec-WebSocket-Key");
         final Optional<String> webSocketProtocol = exchange.getRequestHeaders().getFirst("Sec-WebSocket-Protocol");
 
-        if (!connection.isPresent()
+        if (connection.isEmpty()
                 || !connection.get().toLowerCase(Locale.ENGLISH).contains("upgrade")
-                || !upgrade.isPresent()
+            || upgrade.isEmpty()
                 || !upgrade.get().equalsIgnoreCase("WebSocket")
-                || !webSocketKey.isPresent()) {
+            || webSocketKey.isEmpty()) {
           exchange.sendResponseHeaders(HttpStatus.SC_BAD_REQUEST, -1L);
         } else {
 
@@ -614,13 +614,9 @@ public class HttpProcessor {
     }
   }
 
-  private static final class ThreadDataBuffer {
-    private final BlockingQueue<byte[]> buffer;
-    private final String id;
-
+  private record ThreadDataBuffer(BlockingQueue<byte[]> buffer, String id) {
     ThreadDataBuffer(final String id, final int bufferSize) {
-      this.buffer = new ArrayBlockingQueue<>(bufferSize);
-      this.id = id;
+      this(new ArrayBlockingQueue<>(bufferSize), id);
     }
 
     @Override
@@ -630,7 +626,8 @@ public class HttpProcessor {
 
     @Override
     public boolean equals(final Object obj) {
-      return obj instanceof ThreadDataBuffer && Objects.equals(this.id, ((ThreadDataBuffer) obj).id);
+      return obj instanceof ThreadDataBuffer &&
+          Objects.equals(this.id, ((ThreadDataBuffer) obj).id);
     }
 
     byte[] poll() {

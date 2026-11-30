@@ -31,19 +31,15 @@ public class SpectrumUtils {
     final int code = chr & 0xFF;
     if (chr > 0x80) {
       return UPPER[code - 0x80];
-    } else
-      switch (code) {
-        case 0x0D:
-          return "\n";
-        case 0x5E:
-          return "↑";
-        case 0x60:
-          return "£";
-        case 0x7F:
-          return "©";
-        default:
-          return String.valueOf(chr);
-      }
+    } else {
+      return switch (code) {
+        case 0x0D -> "\n";
+        case 0x5E -> "↑";
+        case 0x60 -> "£";
+        case 0x7F -> "©";
+        default -> String.valueOf(chr);
+      };
+    }
   }
 
 }

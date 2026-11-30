@@ -17,6 +17,8 @@
 
 package com.igormaznitsa.zxpspritecorrector.components;
 
+import static java.util.Objects.requireNonNullElse;
+
 import com.igormaznitsa.zxpspritecorrector.files.Info;
 import com.igormaznitsa.zxpspritecorrector.files.plugins.AbstractFilePlugin;
 import java.awt.Component;
@@ -119,11 +121,8 @@ public class InsideFileView extends javax.swing.JPanel implements PropertyChange
           }
         } else {
           final String fileReference = plugin.getImportingFileInfo(file);
-          if (fileReference == null) {
-            this.listModel.addElement("   Wrong format   ");
-          } else {
-            this.listModel.addElement(fileReference);
-          }
+          this.listModel.addElement(
+              requireNonNullElse(fileReference, "   Wrong format   "));
         }
       }
     }

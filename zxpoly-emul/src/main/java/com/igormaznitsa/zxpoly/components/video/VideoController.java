@@ -2011,7 +2011,7 @@ public final class VideoController extends JComponent
     final float maxZoomW = (int) ((width / baseComponentSize.width) / SCALE_STEP) * SCALE_STEP;
     final float maxZoomH = (int) ((height / baseComponentSize.height) / SCALE_STEP) * SCALE_STEP;
 
-    updateZoom(Math.max(SCALE_MIN, Math.min(SCALE_MAX, Math.min(maxZoomH, maxZoomW))));
+    updateZoom(Math.clamp(maxZoomH, SCALE_MIN, Math.min(SCALE_MAX, maxZoomW)));
   }
 
   public long getVkbState() {

@@ -3,7 +3,6 @@ package com.igormaznitsa.zxpoly.components.tapereader.tzx;
 import com.igormaznitsa.jbbp.io.JBBPBitInputStream;
 import com.igormaznitsa.jbbp.io.JBBPBitOutputStream;
 import com.igormaznitsa.jbbp.io.JBBPByteOrder;
-
 import java.io.IOException;
 
 public abstract class AbstractTzxBlock {
@@ -46,8 +45,8 @@ public abstract class AbstractTzxBlock {
   }
 
   protected static void writeWordArray(final JBBPBitOutputStream outputStream, final int[] array) throws IOException {
-    for (int i = 0; i < array.length; i++) {
-      writeWord(outputStream, array[i]);
+    for (int j : array) {
+      writeWord(outputStream, j);
     }
   }
 

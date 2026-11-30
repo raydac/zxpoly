@@ -102,17 +102,12 @@ public class Spec256Arch {
             if (matcher.find()) {
               final byte[] read = readData(zipFile, entry);
               if (read.length > 0) {
-                final int romPageIndex;
-                switch (Integer.parseInt(matcher.group(1))) {
-                  case 0:
-                    romPageIndex = 1;
-                    break;
-                  case 1:
-                    romPageIndex = 0;
-                    break;
-                  default:
-                    throw new Error("Detected unexpected ROM page index: " + matcher.group(1));
-                }
+                final int romPageIndex = switch (Integer.parseInt(matcher.group(1))) {
+                  case 0 -> 1;
+                  case 1 -> 0;
+                  default ->
+                      throw new Error("Detected unexpected ROM page index: " + matcher.group(1));
+                };
                 romPages.add(
                         new Spec256GfxOrigPage(
                                 romPageIndex,
@@ -335,16 +330,7 @@ public class Spec256Arch {
     return String.format("Spec256arch (%s,%s)", this.snaName, this.sha256);
   }
 
-  private static class FoundSna {
-    final String name;
-    final byte[] fileBody;
-    final SNAParser parsed;
-
-    FoundSna(String name, final byte[] fileBody, final SNAParser parsed) {
-      this.name = name;
-      this.parsed = parsed;
-      this.fileBody = fileBody;
-    }
+  private record FoundSna(String name, byte[] fileBody, SNAParser parsed) {
   }
 
   public static class Spec256GfxPage {

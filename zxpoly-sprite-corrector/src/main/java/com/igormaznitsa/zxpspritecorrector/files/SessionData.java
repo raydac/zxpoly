@@ -81,9 +81,8 @@ public class SessionData {
       final byte[] propertyData = inStream.readByteArray(extraDataLength);
       final Properties properties = new Properties();
       properties.load(new StringReader(new String(propertyData, StandardCharsets.UTF_8)));
-      properties.stringPropertyNames().forEach(name -> {
-        this.extraProperties.put(name, properties.getProperty(name));
-      });
+      properties.stringPropertyNames()
+          .forEach(name -> this.extraProperties.put(name, properties.getProperty(name)));
     }
   }
 

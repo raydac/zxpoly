@@ -17,10 +17,10 @@
 
 package com.igormaznitsa.zxpoly.animeencoders;
 
-import javax.swing.*;
-import javax.swing.filechooser.FileFilter;
 import java.io.File;
 import java.util.Locale;
+import javax.swing.JFileChooser;
+import javax.swing.filechooser.FileFilter;
 
 public class AnimatedGifTunePanel extends javax.swing.JPanel {
 
@@ -155,16 +155,7 @@ public class AnimatedGifTunePanel extends javax.swing.JPanel {
     }
   }
 
-  public static final class AnimGifOptions {
+  public record AnimGifOptions(String filePath, int frameRate, boolean repeat) {
 
-    public final String filePath;
-    public final int frameRate;
-    public final boolean repeat;
-
-    public AnimGifOptions(final String filePath, final int frameRate, final boolean repeat) {
-      this.filePath = filePath;
-      this.frameRate = frameRate;
-      this.repeat = repeat;
-    }
   }
 }

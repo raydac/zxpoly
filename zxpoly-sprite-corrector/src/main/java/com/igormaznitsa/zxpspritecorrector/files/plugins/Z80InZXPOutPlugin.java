@@ -123,35 +123,21 @@ public final class Z80InZXPOutPlugin extends AbstractFilePlugin {
   private static final String DESCRIPTION_OUT = "ZX-Poly snapshot";
 
   public static boolean is48k(final int version, final Z80Snapshot snapshot) {
-    switch (version) {
-      case VERSION_1:
-        return true;
-      case VERSION_2: {
-        return snapshot.mode == 0 || snapshot.mode == 1;
-      }
-      case VERSION_3A:
-      case VERSION_3B: {
-        return snapshot.mode == 0 || snapshot.mode == 1 || snapshot.mode == 3;
-      }
-      default:
-        return false;
-    }
+    return switch (version) {
+      case VERSION_1 -> true;
+      case VERSION_2 -> snapshot.mode == 0 || snapshot.mode == 1;
+      case VERSION_3A, VERSION_3B -> snapshot.mode == 0 || snapshot.mode == 1 || snapshot.mode == 3;
+      default -> false;
+    };
   }
 
   public static boolean is48k(final int version, final byte[] header) {
-    switch (version) {
-      case VERSION_1:
-        return true;
-      case VERSION_2: {
-        return header[34] == 0 || header[34] == 1;
-      }
-      case VERSION_3A:
-      case VERSION_3B: {
-        return header[34] == 0 || header[34] == 1 || header[34] == 3;
-      }
-      default:
-        return false;
-    }
+    return switch (version) {
+      case VERSION_1 -> true;
+      case VERSION_2 -> header[34] == 0 || header[34] == 1;
+      case VERSION_3A, VERSION_3B -> header[34] == 0 || header[34] == 1 || header[34] == 3;
+      default -> false;
+    };
   }
 
   public static int getVersion(final byte[] data) {
@@ -192,21 +178,13 @@ public final class Z80InZXPOutPlugin extends AbstractFilePlugin {
       if (mode48) {
         result = new byte[bankIndexes.length];
         for (int i = 0; i < bankIndexes.length; i++) {
-          final int pageIndex;
-          switch (bankIndexes[i] & 0xFF) {
-            case 8:
-              pageIndex = 0;
-              break;
-            case 4:
-              pageIndex = 5;
-              break;
-            case 5:
-              pageIndex = 2;
-              break;
-            default:
-              throw new IllegalArgumentException(
-                  "Unexpected bank index for Z80 48K mode: " + bankIndexes[i]);
-          }
+          final int pageIndex = switch (bankIndexes[i] & 0xFF) {
+            case 8 -> 0;
+            case 4 -> 5;
+            case 5 -> 2;
+            default -> throw new IllegalArgumentException(
+                "Unexpected bank index for Z80 48K mode: " + bankIndexes[i]);
+          };
           result[i] = (byte) pageIndex;
         }
       } else {
@@ -355,23 +333,13 @@ public final class Z80InZXPOutPlugin extends AbstractFilePlugin {
 
     final int version = getVersion(array);
 
-    final JBBPParser parser;
-    switch (version) {
-      case VERSION_1:
-        parser = Z80_VERSION1;
-        break;
-      case VERSION_2:
-        parser = Z80_VERSION2;
-        break;
-      case VERSION_3A:
-        parser = Z80_VERSION3A;
-        break;
-      case VERSION_3B:
-        parser = Z80_VERSION3B;
-        break;
-      default:
-        throw new IOException("Detected unsupported version of Z80 snapshot");
-    }
+    final JBBPParser parser = switch (version) {
+      case VERSION_1 -> Z80_VERSION1;
+      case VERSION_2 -> Z80_VERSION2;
+      case VERSION_3A -> Z80_VERSION3A;
+      case VERSION_3B -> Z80_VERSION3B;
+      default -> throw new IOException("Detected unsupported version of Z80 snapshot");
+    };
 
     final Z80Snapshot current = parser.parse(array)
         .mapTo(new Z80Snapshot(), new DataProcessor(version),
@@ -603,24 +571,11 @@ public final class Z80InZXPOutPlugin extends AbstractFilePlugin {
     saveDataToFile(file, block.save());
   }
 
-  static class Bank {
+  record Bank(int page, byte[] data) {
 
-    final int page;
-    final byte[] data;
-
-    Bank(final int page, final byte[] data) {
-      this.page = page;
-      this.data = data;
-    }
   }
 
-  private static class DataProcessor implements JBBPMapperCustomFieldProcessor {
-
-    private final int version;
-
-    private DataProcessor(final int version) {
-      this.version = version;
-    }
+  private record DataProcessor(int version) implements JBBPMapperCustomFieldProcessor {
 
     static byte[] decodeRLE(final byte[] source, int offset, int length) {
       // RLE packed

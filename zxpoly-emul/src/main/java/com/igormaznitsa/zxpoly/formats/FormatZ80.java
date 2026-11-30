@@ -43,19 +43,13 @@ public class FormatZ80 extends Snapshot {
   private static final int VERSION_3B = 3;
 
   private static boolean is48k(final int version, final AbstractZ80Snapshot snapshot) {
-    switch (version) {
-      case VERSION_1:
-        return true;
-      case VERSION_2: {
-        return snapshot.getMODE() == 0 || snapshot.getMODE() == 1;
-      }
-      case VERSION_3A:
-      case VERSION_3B: {
-        return snapshot.getMODE() == 0 || snapshot.getMODE() == 1 || snapshot.getMODE() == 3;
-      }
-      default:
-        return false;
-    }
+    return switch (version) {
+      case VERSION_1 -> true;
+      case VERSION_2 -> snapshot.getMODE() == 0 || snapshot.getMODE() == 1;
+      case VERSION_3A, VERSION_3B ->
+          snapshot.getMODE() == 0 || snapshot.getMODE() == 1 || snapshot.getMODE() == 3;
+      default -> false;
+    };
   }
 
   @Override
@@ -439,15 +433,7 @@ public class FormatZ80 extends Snapshot {
     }
   }
 
-  private static class Bank {
-
-    final int page;
-    final byte[] data;
-
-    Bank(final int page, final byte[] data) {
-      this.page = page;
-      this.data = data;
-    }
+  private record Bank(int page, byte[] data) {
 
     static byte[] decodeRLE(final byte[] source, int offset, int length) {
       // RLE packed
@@ -457,9 +443,9 @@ public class FormatZ80 extends Snapshot {
       while (length > 0) {
         if (length >= 4) {
           if (source[offset] == (byte) 0x00
-                  && source[offset + 1] == (byte) 0xED
-                  && source[offset + 2] == (byte) 0xED
-                  && source[offset + 3] == (byte) 0x00) {
+              && source[offset + 1] == (byte) 0xED
+              && source[offset + 2] == (byte) 0xED
+              && source[offset + 3] == (byte) 0x00) {
             length = 0;
           } else if (source[offset] == (byte) 0xED && source[offset + 1] == (byte) 0xED) {
             offset += 2;

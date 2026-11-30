@@ -85,63 +85,29 @@ public final class Ay8910Chip {
   }
 
   public int readData(final int address) {
-    switch (address & 0xF) {
-      case REG_TONE_PERIOD_A_FINE: {
-        return this.tonePeriodA & 0xFF;
-      }
-      case REG_TONE_PERIOD_A_ROUGH: {
-        return (this.tonePeriodA >> 8) & 0xF;
-      }
-      case REG_TONE_PERIOD_B_FINE: {
-        return this.tonePeriodB & 0xFF;
-      }
-      case REG_TONE_PERIOD_B_ROUGH: {
-        return (this.tonePeriodB >> 8) & 0xF;
-      }
-      case REG_TONE_PERIOD_C_FINE: {
-        return this.tonePeriodC & 0xFF;
-      }
-      case REG_TONE_PERIOD_C_ROUGH: {
-        return (this.tonePeriodC >> 8) & 0xF;
-      }
-      case REG_NOISE_PERIOD: {
-        return this.noisePeriod;
-      }
-      case REG_MIXER_CTRL: {
-        return this.mixerControl;
-      }
-      case REG_AMPL_A: {
-        return this.amplitudeA;
-      }
-      case REG_AMPL_B: {
-        return this.amplitudeB;
-      }
-      case REG_AMPL_C: {
-        return this.amplitudeC;
-      }
-      case REG_ENV_PERIOD_FINE: {
-        return this.envelopePeriod & 0xFF;
-      }
-      case REG_ENV_PERIOD_ROUGH: {
-        return (this.envelopePeriod >> 8) & 0xFF;
-      }
-      case REG_ENV_SHAPE: {
-        return (this.envelopeMode & 0xF)
-            | (this.enfAlter ? ENV_FLAG_ALTR : 0)
-            | (this.enfAttack ? ENV_FLAG_ATTACK : 0)
-            | (this.enfHold ? ENV_FLAG_HOLD : 0)
-            | (this.enfCont ? ENV_FLAG_CONT : 0);
-      }
-      case REG_IO_A: {
-        return this.ioPortA;
-      }
-      case REG_IO_B: {
-        return this.ioPortB;
-      }
-      default: {
-        return -1;
-      }
-    }
+    return switch (address & 0xF) {
+      case REG_TONE_PERIOD_A_FINE -> this.tonePeriodA & 0xFF;
+      case REG_TONE_PERIOD_A_ROUGH -> (this.tonePeriodA >> 8) & 0xF;
+      case REG_TONE_PERIOD_B_FINE -> this.tonePeriodB & 0xFF;
+      case REG_TONE_PERIOD_B_ROUGH -> (this.tonePeriodB >> 8) & 0xF;
+      case REG_TONE_PERIOD_C_FINE -> this.tonePeriodC & 0xFF;
+      case REG_TONE_PERIOD_C_ROUGH -> (this.tonePeriodC >> 8) & 0xF;
+      case REG_NOISE_PERIOD -> this.noisePeriod;
+      case REG_MIXER_CTRL -> this.mixerControl;
+      case REG_AMPL_A -> this.amplitudeA;
+      case REG_AMPL_B -> this.amplitudeB;
+      case REG_AMPL_C -> this.amplitudeC;
+      case REG_ENV_PERIOD_FINE -> this.envelopePeriod & 0xFF;
+      case REG_ENV_PERIOD_ROUGH -> (this.envelopePeriod >> 8) & 0xFF;
+      case REG_ENV_SHAPE -> (this.envelopeMode & 0xF)
+          | (this.enfAlter ? ENV_FLAG_ALTR : 0)
+          | (this.enfAttack ? ENV_FLAG_ATTACK : 0)
+          | (this.enfHold ? ENV_FLAG_HOLD : 0)
+          | (this.enfCont ? ENV_FLAG_CONT : 0);
+      case REG_IO_A -> this.ioPortA;
+      case REG_IO_B -> this.ioPortB;
+      default -> -1;
+    };
   }
 
   public void writeData(final int value) {

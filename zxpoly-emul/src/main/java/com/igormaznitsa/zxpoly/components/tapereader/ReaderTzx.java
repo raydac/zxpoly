@@ -108,7 +108,7 @@ public class ReaderTzx implements TapeSource<TzxWavRenderer.RenderResult.NamedOf
 
   @Override
   public void setThreshold(float threshold) {
-    this.bias = Math.max(0.0f, Math.min(threshold, 1.0f));
+    this.bias = Math.clamp(threshold, 0.0f, 1.0f);
   }
 
   @Override

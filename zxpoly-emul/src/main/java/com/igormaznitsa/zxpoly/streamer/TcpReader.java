@@ -34,7 +34,7 @@ public class TcpReader extends AbstractTcpSingleThreadServer {
 
     final InputStream inputStream = socket.getInputStream();
     while (!this.isStopped() && !Thread.currentThread().isInterrupted()) {
-      final int available = Math.max(256, Math.min(this.maxChunkSize, inputStream.available()));
+      final int available = Math.clamp(this.maxChunkSize, 256, inputStream.available());
       final int read = inputStream.read(chunk, 0, available);
       if (read < 0) {
         throw new IOException("input stream is closed");

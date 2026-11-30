@@ -315,7 +315,7 @@ public final class KeyboardKempstonAndTapeIn implements IoDevice {
   }
 
   /**
-   * Reopens evdev nodes before binding so {@link GameControllerPanel#getSelected()} resolves fresh
+   * Reopens evdev nodes before binding so  resolves fresh
    * {@link InputDevice} instances (same path after USB replug).
    */
   public synchronized void recycleLinuxInputEngineBeforeBindingGameControllers() {
@@ -400,18 +400,14 @@ public final class KeyboardKempstonAndTapeIn implements IoDevice {
 
   public GameControllerAdapter makeGameControllerAdapter(final InputDevice inputDevice,
                                                          final GameControllerAdapterType type) {
-    switch (type) {
-      case KEMPSTON:
-        return new GameControllerAdapterKempston(this, inputDevice);
-      case INTERFACEII_PLAYER1:
-        return new GameControllerAdapterInterface2(this, inputDevice,
-            GameControllerAdapterType.INTERFACEII_PLAYER1);
-      case INTERFACEII_PLAYER2:
-        return new GameControllerAdapterInterface2(this, inputDevice,
-            GameControllerAdapterType.INTERFACEII_PLAYER2);
-      default:
-        throw new Error("Unexpected destination: " + type);
-    }
+    return switch (type) {
+      case KEMPSTON -> new GameControllerAdapterKempston(this, inputDevice);
+      case INTERFACEII_PLAYER1 -> new GameControllerAdapterInterface2(this, inputDevice,
+          GameControllerAdapterType.INTERFACEII_PLAYER1);
+      case INTERFACEII_PLAYER2 -> new GameControllerAdapterInterface2(this, inputDevice,
+          GameControllerAdapterType.INTERFACEII_PLAYER2);
+      default -> throw new Error("Unexpected destination: " + type);
+    };
   }
 
   public List<GameControllerAdapter> getActiveGadapters() {

@@ -68,6 +68,7 @@ import com.igormaznitsa.zxpoly.ui.FastButton;
 import com.igormaznitsa.zxpoly.ui.GameControllerPanel;
 import com.igormaznitsa.zxpoly.ui.JIndicatorLabel;
 import com.igormaznitsa.zxpoly.ui.OptionsPanel;
+import com.igormaznitsa.zxpoly.ui.PokeEditorDialog;
 import com.igormaznitsa.zxpoly.ui.SelectTapPosDialog;
 import com.igormaznitsa.zxpoly.utils.AppOptions;
 import com.igormaznitsa.zxpoly.utils.JHtmlLabel;
@@ -367,6 +368,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   private JMenuItem menuServiceSaveScreen;
   private JMenuItem menuServiceMakeSnapshot;
   private JMenuItem menuServiceStartEditor;
+  private JMenuItem menuServiceEditPoke;
   private JMenu menuTap;
   private JMenu menuTapExportAs;
   private JMenuItem menuTapExportAsWav;
@@ -734,8 +736,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   }
 
   private static void setMenuEnable(final JMenuItem item, final boolean enable) {
-    if (item instanceof JMenu) {
-      final JMenu menuItem = (JMenu) item;
+    if (item instanceof JMenu menuItem) {
       menuItem.setEnabled(enable);
       for (int i = 0; i < menuItem.getItemCount(); i++) {
         setMenuEnable(menuItem.getItem(i), enable);
@@ -1601,23 +1602,13 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     this.suspendSteps();
     try {
       AppOptions.getInstance().setLastDiskFolder(selectedFile.getParentFile());
-      final char diskName;
-      switch (drive) {
-        case BetaDiscInterface.DRIVE_A:
-          diskName = 'A';
-          break;
-        case BetaDiscInterface.DRIVE_B:
-          diskName = 'B';
-          break;
-        case BetaDiscInterface.DRIVE_C:
-          diskName = 'C';
-          break;
-        case BetaDiscInterface.DRIVE_D:
-          diskName = 'D';
-          break;
-        default:
-          throw new Error("Unexpected drive index");
-      }
+      final char diskName = switch (drive) {
+        case BetaDiscInterface.DRIVE_A -> 'A';
+        case BetaDiscInterface.DRIVE_B -> 'B';
+        case BetaDiscInterface.DRIVE_C -> 'C';
+        case BetaDiscInterface.DRIVE_D -> 'D';
+        default -> throw new Error("Unexpected drive index");
+      };
 
       try {
         if (filter == FILTER_FORMAT_ALL_DISK) {
@@ -1665,23 +1656,13 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   private void loadDiskIntoDrive(final int drive) {
     this.suspendSteps();
     try {
-      final char diskName;
-      switch (drive) {
-        case BetaDiscInterface.DRIVE_A:
-          diskName = 'A';
-          break;
-        case BetaDiscInterface.DRIVE_B:
-          diskName = 'B';
-          break;
-        case BetaDiscInterface.DRIVE_C:
-          diskName = 'C';
-          break;
-        case BetaDiscInterface.DRIVE_D:
-          diskName = 'D';
-          break;
-        default:
-          throw new Error("Unexpected drive index");
-      }
+      final char diskName = switch (drive) {
+        case BetaDiscInterface.DRIVE_A -> 'A';
+        case BetaDiscInterface.DRIVE_B -> 'B';
+        case BetaDiscInterface.DRIVE_C -> 'C';
+        case BetaDiscInterface.DRIVE_D -> 'D';
+        default -> throw new Error("Unexpected drive index");
+      };
       final AtomicReference<FileFilter> filter = new AtomicReference<>();
 
       File selectedFile =
@@ -2014,6 +1995,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     menuActionAnimatedGIF = new JMenuItem();
     menuActionRecordWav = new JMenuItem();
     menuServiceMakeSnapshot = new JMenuItem();
+    menuServiceEditPoke = new JMenuItem();
     menuTapExportAs = new JMenu();
     menuTapExportAsWav = new JMenuItem();
     menuCatcher = new JMenu();
@@ -2436,6 +2418,13 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     menuFileMagic.setText("Magic button");
     menuFileMagic.addActionListener(this::menuFileMagicActionPerformed);
     menuService.add(menuFileMagic);
+
+    menuServiceEditPoke.setIcon(new ImageIcon(
+        Objects.requireNonNull(
+            getClass().getResource("/com/igormaznitsa/zxpoly/icons/poke.png"))));
+    menuServiceEditPoke.setText("Edit poke");
+    menuServiceEditPoke.addActionListener(this::menuServiceEditPokeActionPerformed);
+    menuService.add(menuServiceEditPoke);
 
     menuServiceSaveScreen.setAccelerator(getKeyStroke(KeyEvent.VK_F8, 0));
     menuServiceSaveScreen.setIcon(new ImageIcon(
@@ -2974,6 +2963,18 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     }
   }
 
+  private void menuServiceEditPokeActionPerformed(final ActionEvent evt) {
+    this.suspendSteps();
+    try {
+      final PokeEditorDialog dialog =
+          new PokeEditorDialog(this, this.board, this.lastPokeFileFolder);
+      dialog.setVisible(true);
+      dialog.folder().ifPresent(folder -> this.lastPokeFileFolder = folder);
+    } finally {
+      this.resumeSteps();
+    }
+  }
+
   private void menuFileLoadPokeActionPerformed(ActionEvent evt) {
     this.suspendSteps();
     try {
@@ -3322,10 +3323,10 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
         this.lastAnimGifOptions = panel.getValue();
         try {
           encoder = new AGifEncoder(
-              new File(this.lastAnimGifOptions.filePath),
+              new File(this.lastAnimGifOptions.filePath()),
               this.board.getVideoController().findCurrentPalette(),
-              this.lastAnimGifOptions.frameRate,
-              this.lastAnimGifOptions.repeat);
+              this.lastAnimGifOptions.frameRate(),
+              this.lastAnimGifOptions.repeat());
         } catch (IOException ex) {
           this.menuViewVideoFilter.setEnabled(true);
           LOGGER.log(Level.SEVERE, "Can't create GIF encoder: " + ex.getMessage(), ex);

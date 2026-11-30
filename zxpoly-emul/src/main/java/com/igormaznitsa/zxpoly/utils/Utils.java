@@ -58,8 +58,7 @@ public final class Utils {
       @Override
       public void hierarchyChanged(final HierarchyEvent e) {
         final Window window = SwingUtilities.getWindowAncestor(component);
-        if (window instanceof Dialog) {
-          final Dialog dialog = (Dialog) window;
+        if (window instanceof Dialog dialog) {
           if (!dialog.isResizable()) {
             dialog.setResizable(true);
             component.removeHierarchyListener(this);
