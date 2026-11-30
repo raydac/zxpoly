@@ -4,9 +4,10 @@ ZX-Poly is four ZX Spectrum 128 modules on one clock. Each module has its own Z8
 registers `R0`–`R3`. The modules share a 512 KB RAM heap, one ROM, one video controller, and one set of peripherals.
 CPU0 is the master: only it writes the common control port `#3D00`.
 
-This is the platform, written so it can be built from a ZX Spectrum 128. Sections 4 to 10 are the access rules. Section
-8 is the bridge that turns CPU0's I/O cycle into another module's RAM, and the registers that steer it. Section 14 is
-the video combiner. An earlier wiki page differs where section 16 says so.
+This is the platform, written so it can be built from a ZX Spectrum 128. Section 3 is the memory manager: the physical
+heap, the address adder, the ROM, the video port, and contention. Sections 4 to 10 are the access rules. Section 8 is
+the bridge that turns CPU0's I/O cycle into another module's RAM, and the registers that steer it. Section 14 is the
+video combiner. An earlier wiki page differs where section 16 says so.
 
 A Spectrum 128 is one Z80, one `#7FFD`, 128 KB in eight banks of 16 KB, a ULA that paints bank 5 or bank 7, two BASIC
 ROMs, `#FE` for the keyboard, border, and beeper, and an AY. ZX-Poly keeps that machine and adds three more copies of
@@ -102,6 +103,148 @@ The three ROM pages, seen by the CPU at `0000–3FFF`, are 128 BASIC, 48 BASIC, 
 controller reads the screen by the same heap formula, using bank 5 or bank 7 of each module. It does not go through that
 CPU's `IN` or `OUT`.
 
+### Physical heap
+
+The heap is one byte array, 512 KB, addresses `0x00000`–`0x7FFFF`. A cell is 8 bits. Each CPU has its own address bus
+and data bus; the heap is where they meet. A 16-bit CPU access is two byte cycles, low address first.
+
+`R0` bits 2–0 select a 64 KB slot, 0 to 7. The eight banks of a module occupy that slot and the next one. Banks 0–3 are
+in slot `s`. Banks 4–7 are in slot `s+1`. Bank 5, which the CPU sees at `4000–7FFF`, is in slot `s+1`. So is bank 7.
+
+```text
+bank = 0            when A[15:14] = 00
+       5            when A[15:14] = 01
+       2            when A[15:14] = 10
+       7FFD[2:0]    when A[15:14] = 11
+sum  = (R0[2:0] << 16) + (bank << 14) + A[13:0]
+hit  = (sum[19] = 0)
+phys = sum[18:0]
+```
+
+`bank << 14` carries into the next slot when the bank is 4, 5, 6, or 7. The carry is bit 2 of the bank number, so the
+slot used is `s + bank[2]`.
+
+Slot 7 has no following slot. Banks 4–7 of base 7 produce `sum[19] = 1`, addresses `0x80000`–`0x8FFFF`. Those cells are
+not in the heap. The sum is not truncated to 19 bits: that would alias them onto bases 0 and 1. A cycle with `sum[19]`
+set selects no RAM. Reset bases 0, 2, 4, and 6 never generate it. Base 7 still contains banks 0–3, so `8000–BFFF`
+(bank 2) is present. Its screen is absent, because the screen is bank 5 or bank 7.
+
+After reset the windows are slots (0, 1), (2, 3), (4, 5), and (6, 7). No slot is shared.
+
+Bases that differ by 1 share the upper slot of the lower base. Base `s` and base `s+1` share slot `s+1`:
+
+| Bank of base `s` | Bank of base `s+1` | Seen from base `s`                                            | Seen from base `s+1`                     |
+|------------------|--------------------|---------------------------------------------------------------|------------------------------------------|
+| 4                | 0                  | `C000–FFFF` while its `#7FFD` bank is 4                       | `0000–3FFF` when RAM is there, or bank 0 |
+| 5                | 1                  | `4000–7FFF`, the screen while its `#7FFD` bit 3 is 0          | `C000–FFFF` while its `#7FFD` bank is 1  |
+| 6                | 2                  | `C000–FFFF` while its `#7FFD` bank is 6                       | `8000–BFFF`, or bank 2                   |
+| 7                | 3                  | `C000–FFFF` while its `#7FFD` bank is 7; screen if bit 3 is 1 | `C000–FFFF` while its `#7FFD` bank is 3  |
+
+The screen of base `s+1` is that base's banks 5 and 7, in slot `s+2`, outside base `s`.
+
+### Chip selects
+
+The ROM is one 48 KB device, three pages of 16 KB, and it is not in the heap. Page 0 is 128 BASIC, page 1 is 48 BASIC,
+page 2 is TR-DOS. All four CPUs read this device. Each CPU selects its own page.
+
+On an M1 the TR-DOS flag is updated before the page mux, in the same cycle. An entry fetch at `3Dxx`, with 48 BASIC
+selected and `#7FFD` bit 6 clear, already reads the TR-DOS page. An exit fetch has its high byte at `0x40` or above,
+so that byte comes from the heap; the cleared flag selects BASIC on the next read below `0x4000`. `INJ` is true only
+while the three local-reset bytes are on the data bus. `FEED` in section 4 is wider: it is true from the reset
+request until those bytes have been returned, and it blocks the stop compare. Between the request and the M1 at
+address 0, reads still come from ROM or RAM.
+
+```text
+DOS'  = M1 ? (DOS ∧ (A[15:8] < 0x40) ∨ ¬DOS ∧ 7FFD.4 ∧ (A[15:8] = 0x3D)) : DOS
+romPg = DOS' ? 2 : 7FFD.4
+romCS = RD ∧ LO ∧ ¬7FFD.6 ∧ ¬INJ
+ramRD = RD ∧ ¬INJ ∧ (¬LO ∨ 7FFD.6) ∧ hit
+ramWR = WR ∧ ¬R0.3 ∧ (¬LO ∨ (7FFD.6 ∧ ¬3D00.7)) ∧ hit
+```
+
+`romCS` reads `romPg × 16 KB + A[13:0]`. `ramRD` and `ramWR` use `phys`. A write with `ramWR` clear leaves the cell
+unchanged, and the CPU still spends the cycle. ROM has no write strobe. `INJ` returns `R1`, then `R2`, then `R3`, and
+both chip selects stay off. A write during those reads still follows `ramWR`.
+
+Four CPUs may read four different ROM pages in one T-state. Those reads do not add a wait.
+
+### Video port
+
+The combiner reads the heap and does not write it. The address is not the CPU window:
+
+```text
+vbank = 7FFD.3 ? 7 : 5
+vsum  = (R0[2:0] << 16) + (vbank << 14) + ulaOff
+```
+
+Bank 5 and bank 7 both sit in slot `s+1`, so base 7 has no video cell. `ulaOff` is the Spectrum offset inside the
+bank. For source line `y` (0–191) and byte column `c` (0–31):
+
+```text
+pix  = ((y & 0xC0) << 5) | ((y & 7) << 8) | ((y & 0x38) << 2) | c
+attr = 0x1800 + ((y >> 3) << 5) | c
+```
+
+`pix` runs `0x0000`–`0x17FF` and `attr` runs `0x1800`–`0x1AFF`. Bit 7 of a bitmap byte is the left pixel. `#7FFD` bit 3
+is live, so the next fetch uses the bank selected now. A store is visible to the next fetch of that cell. Modes 0–3
+fetch one module. Modes 4–7 fetch the four bitmap bytes, plus the attributes named in section 14, each from that
+module's own screen bank.
+
+### One T-state
+
+A write is the value seen by a later read from any CPU and by the video port. The four CPU cycles and the video reads
+of one T-state all complete. The only extra wait on a CPU memory cycle is the contention below. An overlapping window
+does not add one.
+
+Two writes of the same cell in the same T-state have no defined winner and do not raise a wait. Complete the four
+cycles in a fixed order inside the T-state. A write that has completed is the value every later read sees.
+
+System reset does not store into the heap. Bytes at power-up are undefined. ZX-Poly has no RAM beyond this heap. The
+bit-plane store of Spec256 mode is not part of the machine.
+
+### Contention
+
+This `/WAIT` lasts a few T-states on the CPU that is in a memory cycle. It is separate from the freeze `/WAIT` of
+section 9. It is a pattern of the frame time, gated by the address. It is not a busy flag from the RAM, and a video
+read of bank 5 or bank 7 does not lengthen it. Another CPU does not lengthen it either.
+
+It applies to a CPU memory read and a CPU memory write, including a write that `ramWR` suppresses and a read whose
+byte comes from `INJ`. The address is the one the CPU drives, and `#7FFD` is that CPU's latch:
+
+```text
+cont = (A[15:14] = 01) ∨ (A[15:14] = 11 ∧ 7FFD.0)
+```
+
+`0000–3FFF` and `8000–BFFF` are outside `cont`, including bank 0 in place of ROM and bank 2. On a paged CPU cycle the
+same test is "the 16 KB page is odd" (banks 1, 3, 5, 7). The two tests agree across an overlap, because the shared
+slot keeps the parity: bank 5 of base `s` is bank 1 of base `s+1`.
+
+The delay is taken from the one frame counter shared by all four CPUs, at the T-state of the access. Spectrum 128
+timing uses `6, 5, 4, 3, 2, 1, 0, 0` on the paper and 0 on every other T-state. Pentagon timing is 0 throughout.
+
+A bridge cycle and a flat read do not use `cont`. The CPU that executes the `IN` or `OUT` takes that port's I/O delay,
+from its own `#7FFD` and the port address. The target's screen being an odd page does not add a memory delay on top.
+
+The port delay is sampled from the same frame pattern. When the port address is in `cont`, add the pattern at the
+access T-state. A ULA port, `A0` low, then adds the pattern one T-state later. Any other contended port adds three
+further samples, each taken one T-state after the delay just inserted. A port outside `cont` that is not a ULA port
+adds nothing. Pentagon timing makes every sample 0.
+
+### Bridge address and flat address
+
+The bridge in section 8 uses the target's adder: the target's `R0`, the target's `#7FFD`, and the 16-bit port in place
+of the CPU address, including `hit`. Port addresses `0000–3FFF` are bank 0 RAM even when the target's `#7FFD` bit 6 is
+clear. The target's `ramWR` is not the strobe. `R0` bit 3 and `#3D00` bit 7 do not block a bridge write.
+
+A flat read is not paged:
+
+```text
+fsum = (target R0[2:0] << 16) + port[15:0]
+```
+
+The port is 16 bits, so the byte stays in slot `s`, banks 0–3. Port `4000` is bank 1, not bank 5. The screen is not
+on this path. There is no flat write.
+
 ## 4. Memory read
 
 Every read uses the module that executes it. On an instruction fetch (M1) three things happen before the byte is chosen:
@@ -155,6 +298,8 @@ writeEn = ¬R0.3 ∧ (¬LO ∨ (7FFD.6 ∧ ¬3D00.7))
 ```
 
 `R0.3` is this CPU's write protect. A write below `0x4000` that passes `writeEn` stores bank 0. ROM has no write enable.
+A write that fails `writeEn` leaves the cell unchanged and still takes the contention delay of section 3 when `cont`
+is true. The address is the CPU address, so a discarded write below `0x4000` takes no delay.
 
 ## 6. Port write
 
@@ -251,7 +396,9 @@ bridgeR    = bridge ∧ RD
 bridgeW    = bridge ∧ WR ∧ (port ≠ 3D00) ∧ ((port ≠ 7FFD) ∨ R1.5)
 ```
 
-`bridgeR` sets the target's local INT. `bridgeW` sets its local NMI. Neither term includes `R0.3` or `7FFD.6`.
+`bridgeR` sets the target's local INT. `bridgeW` sets its local NMI. Neither term includes `R0.3` or `7FFD.6`. The
+address is the target adder in section 3, and `sum[19]` set selects no cell. The cycle takes the port delay of the CPU
+that executes it, not `cont` of the target page.
 
 A read places that RAM byte on CPU0's data bus and sets the target's local INT request. A write stores CPU0's data bus
 into that cell and sets the target's local NMI request. The request is one flag, not a count: further reads or writes

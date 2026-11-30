@@ -60,7 +60,7 @@
 
 ### Heap base in R0 bits 0\-2
 - NOTE
-<pre>base = (R0 &amp; 7) × 64 KB. Reset bases 0, 2, 4, 6 do not overlap. Adjacent bases overlap by 64 KB.</pre>
+<pre>Slot s = R0[2:0], 64 KB. Banks 0-3 are in slot s. Banks 4-7, including the screen, are in slot s+1. sum = (s&lt;&lt;16) + (bank&lt;&lt;14) + A[13:0]. hit when sum bit 19 is clear. Base 7 has no slot 8: banks 4-7 are absent and do not wrap. Reset slots (0,1), (2,3), (4,5), (6,7) do not overlap. Bases that differ by 1 share slot s+1: lower banks 4-7 are upper banks 0-3.</pre>
 
 ### 128K window
 
@@ -76,11 +76,19 @@
 
 ### Screen bank per module
 - NOTE
-<pre>#7FFD bit 3: 0 = bank 5, 1 = bank 7.</pre>
+<pre>#7FFD bit 3: 0 = bank 5, 1 = bank 7, both in slot s+1. The video port reads that bank plus the Spectrum pix/attr offset. The byte is the live heap cell. Base 7 has no screen.</pre>
 
 ### Writes
 - NOTE
-<pre>R0 bit 3 blocks every write. A write under 4000h needs bit 6 of #7FFD and an unlocked #3D00. A locked #7FFD does not block it.</pre>
+<pre>R0 bit 3 blocks every write. A write under 4000h needs bit 6 of #7FFD and an unlocked #3D00. A locked #7FFD does not block it. A blocked write leaves the cell unchanged and still takes contention when the CPU address is contended.</pre>
+
+### Contention
+- NOTE
+<pre>Per-CPU memory /WAIT, separate from the freeze /WAIT. cont = A[15:14]=01 or (A[15:14]=11 and #7FFD bit 0). Same test as an odd 16 KB page. 0000-3FFF and 8000-BFFF never contend. Spectrum 128 paper pattern is 6,5,4,3,2,1,0,0; Pentagon is 0. Another CPU, video, a bridge cycle, and a flat read do not lengthen it.</pre>
+
+### Same T\-state
+- NOTE
+<pre>Four CPU cycles and the video reads of one T-state all complete. An overlap adds no wait. Two writes of one cell in one T-state have no defined winner. Reset does not fill the heap.</pre>
 
 ## Memory read
 - NOTE
@@ -326,7 +334,7 @@
 
 ### Address
 - NOTE
-<pre>base = (target R0 &amp; 7) * 64KB. A15-A14 = 00 bank 0 RAM, 01 bank 5, 10 bank 2, 11 bank (target #7FFD &amp; 7).</pre>
+<pre>Target adder: base = (target R0 &amp; 7) * 64KB. A15-A14 = 00 bank 0 RAM, 01 bank 5, 10 bank 2, 11 bank (target #7FFD &amp; 7). sum bit 19 set selects no cell. The cycle takes the reader's port delay, not memory contention. R0.3 and #3D00 bit 7 do not block the write.</pre>
 
 ### OUT \#3D00 stays the latch
 - NOTE
@@ -350,7 +358,7 @@
 
 ### Other CPU IN
 - NOTE
-<pre>Not the paged bridge. Flat byte at heap base + port, OR-combined with peripherals, plus one local INT. A TR-DOS reader does not.</pre>
+<pre>Not the paged bridge. Flat byte at heap base + port, inside slot s only (banks 0-3). Port 4000 is bank 1, not the screen. OR-combined with peripherals, plus one local INT. A TR-DOS reader does not. No flat write.</pre>
 
 ## Peripherals
 - NOTE
@@ -384,7 +392,7 @@
 
 ### Memory enable
 - NOTE
-<pre>bank0 = LO ∧ 7FFD.6. trdos = LO ∧ ¬7FFD.6 ∧ DOS. ram = ¬LO. writeEn = ¬R0.3 ∧ (¬LO ∨ (7FFD.6 ∧ ¬3D00.7)).</pre>
+<pre>romCS = RD ∧ LO ∧ ¬7FFD.6 ∧ ¬INJ. ramRD = RD ∧ ¬INJ ∧ (¬LO ∨ 7FFD.6) ∧ hit. ramWR = WR ∧ ¬R0.3 ∧ (¬LO ∨ (7FFD.6 ∧ ¬3D00.7)) ∧ hit. INJ is the three local-reset bytes on the data bus. DOS' is applied in that same M1.</pre>
 
 ### Port and bridge
 - NOTE
