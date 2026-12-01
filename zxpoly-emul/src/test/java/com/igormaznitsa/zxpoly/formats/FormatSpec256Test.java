@@ -24,23 +24,15 @@ import static org.junit.Assert.assertTrue;
 import com.igormaznitsa.z80.Z80;
 import com.igormaznitsa.z80.Z80Gfx;
 import com.igormaznitsa.zxpoly.components.BoardMode;
-import com.igormaznitsa.zxpoly.components.KeyboardKempstonAndTapeIn;
 import com.igormaznitsa.zxpoly.components.Motherboard;
 import com.igormaznitsa.zxpoly.components.RomData;
 import com.igormaznitsa.zxpoly.components.ZxPolyModule;
 import com.igormaznitsa.zxpoly.components.sound.VolumeProfile;
 import com.igormaznitsa.zxpoly.components.video.BorderWidth;
 import com.igormaznitsa.zxpoly.components.video.VideoController;
-import com.igormaznitsa.zxpoly.components.video.VideoController.LineRenderMode;
 import com.igormaznitsa.zxpoly.components.video.VirtualKeyboardLook;
 import com.igormaznitsa.zxpoly.components.video.timings.TimingProfile;
-import java.awt.Label;
-import java.awt.image.BufferedImage;
-import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import javax.imageio.ImageIO;
 import org.apache.commons.io.IOUtils;
 import org.junit.Test;
 
@@ -246,73 +238,6 @@ public class FormatSpec256Test {
         assertEquals(0xF8, Z80Gfx.extractPlaneByte(dilatedPlanes, plane));
         assertEquals((1 << plane) >>> 1, Z80Gfx.extractPlaneByte(patchedXorColoredPlanes, plane));
       }
-    } finally {
-      board.dispose();
-    }
-  }
-
-  @Test
-  public void diagnoseKnightLore() throws Exception {
-    final Path knlorePath = Path.of("/home/igorm/Misc/SpecGames/SPC256/Knlore.zip");
-    final Path rom128Path =
-        Path.of("/home/igorm/SPEC256DOC/karabas-go-core-spec256/src/roms/128_0.rom");
-    final Path rom48Path =
-        Path.of("/home/igorm/SPEC256DOC/karabas-go-core-spec256/src/roms/82.rom");
-    if (!Files.exists(knlorePath) || !Files.exists(rom128Path) || !Files.exists(rom48Path)) {
-      return;
-    }
-    final byte[] rom128 = Files.readAllBytes(rom128Path);
-    final byte[] rom48 = Files.readAllBytes(rom48Path);
-    final byte[] fullRom = new byte[3 * 0x4000];
-    System.arraycopy(rom128, 0, fullRom, 0, 0x4000);
-    System.arraycopy(rom48, 0, fullRom, 0x4000, 0x4000);
-
-    final Motherboard board = new Motherboard(
-        BorderWidth.NONE,
-        VolumeProfile.EXPONENTIAL,
-        TimingProfile.PENTAGON128,
-        new RomData("real-rom", fullRom),
-        null,
-        BoardMode.SPEC256,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        VirtualKeyboardLook.DEFAULT.load(),
-        false,
-        true
-    );
-    board.findIoDevices().forEach(d -> d.init(true));
-    board.resetIoDevices();
-    try {
-      final FormatSpec256 format = new FormatSpec256();
-      format.loadFromArray(
-          knlorePath.toFile(), board, board.getVideoController(), Files.readAllBytes(knlorePath));
-
-      final KeyboardKempstonAndTapeIn kbd = board.findIoDevice(KeyboardKempstonAndTapeIn.class);
-      final Label dummySrc = new Label();
-
-      stepFrames(board, 10);
-      kbd.doInterface2Fire(1, true);
-      stepFrames(board, 10);
-      kbd.doInterface2Fire(1, false);
-      stepFrames(board, 30);
-      kbd.doInterface2Fire(1, true);
-      stepFrames(board, 20);
-      kbd.doInterface2Fire(1, false);
-      stepFrames(board, 220);
-      kbd.doInterface2Left(1);
-      stepFrames(board, 25);
-      kbd.doInterface2CenterX(1);
-      stepFrames(board, 10);
-
-      board.getVideoController().syncUpdateBuffer(0, 192, LineRenderMode.ALL);
-      final int[] rgb = board.getVideoController().makeCopyOfVideoBuffer(false);
-      final BufferedImage img = new BufferedImage(512, 384, BufferedImage.TYPE_INT_RGB);
-      img.setRGB(0, 0, 512, 384, rgb, 0, 512);
-      ImageIO.write(img, "png", new File("target/knlore_z80_gfx.png"));
     } finally {
       board.dispose();
     }
