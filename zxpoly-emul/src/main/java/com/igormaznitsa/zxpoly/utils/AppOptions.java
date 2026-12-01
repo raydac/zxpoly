@@ -1008,6 +1008,24 @@ public final class AppOptions {
     }
   }
 
+  public String getKeyboardShortcuts() {
+    this.locker.lock();
+    try {
+      return preferences.get(Option.KEYBOARD_SHORTCUTS.name(), "");
+    } finally {
+      this.locker.unlock();
+    }
+  }
+
+  public void setKeyboardShortcuts(final String encoded) {
+    this.locker.lock();
+    try {
+      preferences.put(Option.KEYBOARD_SHORTCUTS.name(), encoded == null ? "" : encoded);
+    } finally {
+      this.locker.unlock();
+    }
+  }
+
   public void flush() {
     this.locker.lock();
     try {
@@ -1091,7 +1109,8 @@ public final class AppOptions {
     TRY_LESS_RESOURCES,
     LAST_SNAPSHOT_FOLDER,
     LAST_DISK_FOLDER,
-    LAST_TAP_FOLDER
+    LAST_TAP_FOLDER,
+    KEYBOARD_SHORTCUTS
   }
 
 }

@@ -25,7 +25,6 @@ import static com.igormaznitsa.zxpoly.utils.Utils.assertUiThread;
 import static javax.swing.JOptionPane.CANCEL_OPTION;
 import static javax.swing.JOptionPane.showConfirmDialog;
 import static javax.swing.JOptionPane.showMessageDialog;
-import static javax.swing.KeyStroke.getKeyStroke;
 import static org.apache.commons.lang3.StringUtils.repeat;
 
 import com.igormaznitsa.z80.Z80;
@@ -70,6 +69,7 @@ import com.igormaznitsa.zxpoly.ui.JIndicatorLabel;
 import com.igormaznitsa.zxpoly.ui.OptionsPanel;
 import com.igormaznitsa.zxpoly.ui.PokeEditorDialog;
 import com.igormaznitsa.zxpoly.ui.SelectTapPosDialog;
+import com.igormaznitsa.zxpoly.ui.ShortcutStore;
 import com.igormaznitsa.zxpoly.utils.AppOptions;
 import com.igormaznitsa.zxpoly.utils.JHtmlLabel;
 import com.igormaznitsa.zxpoly.utils.RomLoader;
@@ -92,7 +92,6 @@ import java.awt.GridBagLayout;
 import java.awt.KeyEventDispatcher;
 import java.awt.KeyboardFocusManager;
 import java.awt.Rectangle;
-import java.awt.Toolkit;
 import java.awt.Window;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.dnd.DnDConstants;
@@ -102,7 +101,6 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
-import java.awt.event.InputEvent;
 import java.awt.event.ItemEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
@@ -167,7 +165,6 @@ import javax.swing.JScrollPane;
 import javax.swing.JSeparator;
 import javax.swing.JSlider;
 import javax.swing.JToggleButton;
-import javax.swing.KeyStroke;
 import javax.swing.MenuSelectionManager;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
@@ -176,7 +173,6 @@ import javax.swing.event.MenuListener;
 import javax.swing.filechooser.FileFilter;
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.FilenameUtils;
-import org.apache.commons.lang3.SystemUtils;
 
 public final class MainForm extends JFrame implements ActionListener, TapeContext {
 
@@ -265,6 +261,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   };
   public static RomData BASE_ROM;
   private final boolean tryConsumeLessSystemResources;
+  private final ShortcutStore shortcutStore;
   private final AtomicReference<JFrame> currentFullScreen = new AtomicReference<>();
   private final int intTicksBeforeFrameDraw;
   private final CpuLoadIndicator indicatorCpu0 =
@@ -394,6 +391,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   public MainForm(final MainFormParameters parameters) {
     super(parameters.getTitle(APP_TITLE + ' ' + APP_VERSION));
     AppOptions.setForceFile(parameters.getPreferencesFile(null));
+    this.shortcutStore = ShortcutStore.load(AppOptions.getInstance().getKeyboardShortcuts());
 
     this.tryConsumeLessSystemResources =
         parameters.isTryUseLessSystemResources(AppOptions.getInstance().isTryLessResources());
@@ -2212,23 +2210,17 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
 
     menuViewFullScreen.setText("Full Screen");
     menuViewFullScreen.addActionListener(e -> this.doFullScreen());
-    menuViewFullScreen
-        .setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F11, SystemUtils.IS_OS_MAC ?
-            InputEvent.CTRL_DOWN_MASK | Toolkit.getDefaultToolkit().getMenuShortcutKeyMask() : 0));
+    this.shortcutStore.install(menuViewFullScreen, ShortcutStore.Action.VIEW_FULL_SCREEN);
 
 
     menuView.add(menuViewFullScreen);
 
     menuViewZoomIn.setText("Zoom In");
     menuViewZoomIn.addActionListener(e -> this.board.getVideoController().zoomIn());
-    menuViewZoomIn
-        .setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_EQUALS,
-            Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()));
+    this.shortcutStore.install(menuViewZoomIn, ShortcutStore.Action.VIEW_ZOOM_IN);
     menuViewZoomOut.setText("Zoom Out");
     menuViewZoomOut.addActionListener(e -> this.board.getVideoController().zoomOut());
-    menuViewZoomOut
-        .setAccelerator(KeyStroke
-            .getKeyStroke(KeyEvent.VK_MINUS, Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()));
+    this.shortcutStore.install(menuViewZoomOut, ShortcutStore.Action.VIEW_ZOOM_OUT);
 
     menuViewZoom.setText("Zoom");
 
@@ -2340,8 +2332,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     menuFile.add(menuFileOptions);
     menuFile.add(jSeparator3);
 
-    menuFileExit.setAccelerator(
-        getKeyStroke(KeyEvent.VK_F4, InputEvent.ALT_MASK));
+    this.shortcutStore.install(menuFileExit, ShortcutStore.Action.FILE_EXIT);
     menuFileExit.setIcon(new ImageIcon(
         Objects.requireNonNull(
             getClass().getResource("/com/igormaznitsa/zxpoly/icons/reset.png")))); // NOI18N
@@ -2368,7 +2359,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     menuTapPrevBlock.addActionListener(this::menuTapPrevBlockActionPerformed);
     menuTap.add(menuTapPrevBlock);
 
-    menuTapPlay.setAccelerator(getKeyStroke(KeyEvent.VK_F4, 0));
+    this.shortcutStore.install(menuTapPlay, ShortcutStore.Action.TAPE_PLAY);
     menuTapPlay.setText("Play");
     menuTapPlay.setIcon(new ImageIcon(
         Objects.requireNonNull(
@@ -2403,7 +2394,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
 
     menuService.setText("Service");
 
-    menuFileReset.setAccelerator(getKeyStroke(KeyEvent.VK_F12, 0));
+    this.shortcutStore.install(menuFileReset, ShortcutStore.Action.SERVICE_RESET);
     menuFileReset.setIcon(new ImageIcon(
         Objects.requireNonNull(
             getClass().getResource("/com/igormaznitsa/zxpoly/icons/reset2.png")))); // NOI18N
@@ -2411,7 +2402,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     menuFileReset.addActionListener(this::menuFileResetActionPerformed);
     menuService.add(menuFileReset);
 
-    menuFileMagic.setAccelerator(getKeyStroke(KeyEvent.VK_F2, 0));
+    this.shortcutStore.install(menuFileMagic, ShortcutStore.Action.SERVICE_MAGIC);
     menuFileMagic.setIcon(new ImageIcon(
         Objects.requireNonNull(
             getClass().getResource("/com/igormaznitsa/zxpoly/icons/magic.png")))); // NOI18N
@@ -2426,7 +2417,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     menuServiceEditPoke.addActionListener(this::menuServiceEditPokeActionPerformed);
     menuService.add(menuServiceEditPoke);
 
-    menuServiceSaveScreen.setAccelerator(getKeyStroke(KeyEvent.VK_F8, 0));
+    this.shortcutStore.install(menuServiceSaveScreen, ShortcutStore.Action.SERVICE_SCREENSHOT);
     menuServiceSaveScreen.setIcon(new ImageIcon(
         Objects.requireNonNull(
             getClass().getResource("/com/igormaznitsa/zxpoly/icons/photo.png")))); // NOI18N
@@ -2527,7 +2518,8 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
 
     menuOptions.add(menuOptionsJoystickSelect);
 
-    menuOptionsOnlyJoystickEvents.setAccelerator(getKeyStroke(KeyEvent.VK_F6, 0));
+    this.shortcutStore.install(menuOptionsOnlyJoystickEvents,
+        ShortcutStore.Action.OPTIONS_ZX_KEYBOARD_OFF);
     menuOptionsOnlyJoystickEvents.setText("ZX-Keyboard Off");
     menuOptionsOnlyJoystickEvents.setToolTipText(
         "Disable events from keyboard and allow events only from joystick");
@@ -2553,7 +2545,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     menuOptionsZX128Mode.addActionListener(this::menuOptionsZX128ModeActionPerformed);
     menuOptions.add(menuOptionsZX128Mode);
 
-    menuOptionsTurbo.setAccelerator(getKeyStroke(KeyEvent.VK_F3, 0));
+    this.shortcutStore.install(menuOptionsTurbo, ShortcutStore.Action.OPTIONS_TURBO);
     menuOptionsTurbo.setText("Turbo");
     menuOptionsTurbo.setIcon(new ImageIcon(
         Objects.requireNonNull(
@@ -2602,7 +2594,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
 
     menuHelp.setText("Help");
 
-    menuHelpAbout.setAccelerator(getKeyStroke(KeyEvent.VK_F1, 0));
+    this.shortcutStore.install(menuHelpAbout, ShortcutStore.Action.HELP_ABOUT);
     menuHelpAbout.setIcon(
         new ImageIcon(Objects.requireNonNull(
             getClass().getResource("/com/igormaznitsa/zxpoly/icons/info.png")))); // NOI18N
@@ -3934,48 +3926,48 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     }
 
     @Override
-    public boolean dispatchKeyEvent(KeyEvent e) {
-      boolean consumed = false;
-      if (this.mainForm.menuBar.isVisible()) {
-        if (!e.isConsumed() && MainForm.this.zxKeyboardProcessingAllowed) {
-          if (e.getKeyCode() == KeyEvent.VK_F5) {
-            if (e.getID() == KeyEvent.KEY_PRESSED) {
-              this.mainForm.showVirtualKeyboard(!this.videoController.isVkbShow());
-            }
-            e.consume();
-            consumed = true;
-          }
-
-          if (MainForm.this.currentFullScreen.get() != null) {
-            // Full screen mode
-            if (e.getID() == KeyEvent.KEY_RELEASED) {
-              switch (e.getKeyCode()) {
-                case KeyEvent.VK_F11:
-                case KeyEvent.VK_ESCAPE: {
-                  e.consume();
-                  consumed = true;
-                  MainForm.this.doFullScreen();
-                }
-                break;
-                case KeyEvent.VK_F12: {
-                  e.consume();
-                  consumed = true;
-                  MainForm.this.menuFileResetActionPerformed(new ActionEvent(this, 0, "reset"));
-                }
-                break;
-              }
-            }
-          }
-
-          if (!consumed) {
-            consumed = this.keyboard.onKeyEvent(e);
-            if (consumed) {
-              e.consume();
-            }
-          }
-        }
+    public boolean dispatchKeyEvent(final KeyEvent event) {
+      if (!this.mainForm.menuBar.isVisible()
+          || event.isConsumed()
+          || !this.mainForm.zxKeyboardProcessingAllowed) {
+        return false;
+      }
+      if (this.consumeEmulatorShortcut(event)) {
+        return true;
+      }
+      final boolean consumed = this.keyboard.onKeyEvent(event);
+      if (consumed) {
+        event.consume();
       }
       return consumed;
+    }
+
+    private boolean consumeEmulatorShortcut(final KeyEvent event) {
+      if (this.mainForm.shortcutStore.matches(event, ShortcutStore.Action.VIEW_VIRTUAL_KEYBOARD)) {
+        if (event.getID() == KeyEvent.KEY_PRESSED) {
+          this.mainForm.showVirtualKeyboard(!this.videoController.isVkbShow());
+        }
+        event.consume();
+        return true;
+      }
+      if (this.mainForm.currentFullScreen.get() == null
+          || event.getID() != KeyEvent.KEY_RELEASED
+          || !this.isFullScreenCommand(event)) {
+        return false;
+      }
+      event.consume();
+      if (this.mainForm.shortcutStore.matches(event, ShortcutStore.Action.SERVICE_RESET)) {
+        this.mainForm.menuFileResetActionPerformed(new ActionEvent(this, 0, "reset"));
+      } else {
+        this.mainForm.doFullScreen();
+      }
+      return true;
+    }
+
+    private boolean isFullScreenCommand(final KeyEvent event) {
+      return event.getKeyCode() == KeyEvent.VK_ESCAPE
+          || this.mainForm.shortcutStore.matches(event, ShortcutStore.Action.VIEW_FULL_SCREEN)
+          || this.mainForm.shortcutStore.matches(event, ShortcutStore.Action.SERVICE_RESET);
     }
   }
 

@@ -119,6 +119,7 @@ public class OptionsPanel extends JTabbedPane {
   private KeyCodeChooser keySelectorProtekJoystickUp;
   private KeyCodeChooser keySelectorProtekJoystickDown;
   private KeyCodeChooser keySelectorProtekJoystickFire;
+  private ShortcutsPanel shortcutsPanel;
 
   public OptionsPanel(final DataContainer dataContainer) {
     super();
@@ -210,6 +211,7 @@ public class OptionsPanel extends JTabbedPane {
     this.keySelectorProtekJoystickRight.setKey(data.protekJoystickKeyRight);
     this.keySelectorProtekJoystickLeft.setKey(data.protekJoystickKeyLeft);
     this.keySelectorProtekJoystickDown.setKey(data.protekJoystickKeyDown);
+    this.shortcutsPanel.showEncoded(data.keyboardShortcuts);
   }
 
   private void initComponents() {
@@ -804,6 +806,8 @@ public class OptionsPanel extends JTabbedPane {
     this.addTab("Sound", panelSound);
     this.addTab("Joystick", joysticksPanel);
     this.addTab("Streaming", panelStreaming);
+    this.shortcutsPanel = new ShortcutsPanel();
+    this.addTab("Shortcuts", this.shortcutsPanel);
   }
 
   public DataContainer getData() {
@@ -852,6 +856,7 @@ public class OptionsPanel extends JTabbedPane {
     public final int protekJoystickKeyFire;
 
     public final boolean soundSchemeAcb;
+    public final String keyboardShortcuts;
 
     public DataContainer() {
       final String customRomPath = AppOptions.getInstance().getCustomRomPath();
@@ -893,6 +898,7 @@ public class OptionsPanel extends JTabbedPane {
       this.protekJoystickKeyLeft = AppOptions.getInstance().getProtekJoystickLeft();
       this.protekJoystickKeyRight = AppOptions.getInstance().getProtekJoystickRight();
       this.protekJoystickKeyFire = AppOptions.getInstance().getProtekJoystickFire();
+      this.keyboardShortcuts = AppOptions.getInstance().getKeyboardShortcuts();
     }
 
     public DataContainer(final OptionsPanel optionsPanel) {
@@ -944,6 +950,7 @@ public class OptionsPanel extends JTabbedPane {
       this.protekJoystickKeyLeft = optionsPanel.keySelectorProtekJoystickLeft.getKey().orElse(-1);
       this.protekJoystickKeyUp = optionsPanel.keySelectorProtekJoystickUp.getKey().orElse(-1);
       this.protekJoystickKeyDown = optionsPanel.keySelectorProtekJoystickDown.getKey().orElse(-1);
+      this.keyboardShortcuts = optionsPanel.shortcutsPanel.encodedValue();
     }
 
     public void store() {
@@ -988,6 +995,7 @@ public class OptionsPanel extends JTabbedPane {
       AppOptions.getInstance().setProtekJoystickUp(this.protekJoystickKeyUp);
 
       AppOptions.getInstance().setSoundChannelsACB(this.soundSchemeAcb);
+      AppOptions.getInstance().setKeyboardShortcuts(this.keyboardShortcuts);
 
       AppOptions.getInstance().flush();
     }
