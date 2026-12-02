@@ -1111,164 +1111,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     menuBar.repaint();
   }
 
-  private void mainLoop() {
-    final boolean lessResources = this.tryConsumeLessSystemResources;
-
-    this.wallClock.next();
-    int countdownToNotifyRepaint = this.intTicksBeforeFrameDraw;
-    int countdownToAnimationSave = 0;
-
-    long sessionIntCounter = 0;
-    boolean intSlotReady = false;
-    boolean slownessLoggedForFrame = false;
-
-    int nextBlinkLineTiStates =
-        this.timingProfile.tstatesStartScreen + this.timingProfile.tstatesPerVideo;
-    int blinkLineY = 0;
-
-    while (!Thread.currentThread().isInterrupted()) {
-      boolean notifyRepaintScreen = false;
-      boolean doBlink = false;
-
-      int frameTiStates = this.board.getFrameTiStates();
-      final boolean inTurboMode = this.turboMode;
-      final boolean tiStatesForIntExhausted = frameTiStates >= this.timingProfile.tstatesFrame;
-
-      boolean wallClockPulse = false;
-      if (this.wallClock.completed()) {
-        wallClockPulse = true;
-        intSlotReady = true;
-        this.wallClock.next();
-      }
-
-      if (!inTurboMode && tiStatesForIntExhausted && !intSlotReady) {
-        this.wallClock.sleep();
-        if (this.wallClock.completed()) {
-          wallClockPulse = true;
-          intSlotReady = true;
-          this.wallClock.next();
-        } else if (lessResources) {
-          Thread.onSpinWait();
-          continue;
-        }
-      }
-
-      if (stepLocker.tryLock()) {
-        try {
-          final boolean doCpuIntTick =
-              this.isCpuIntTickDue(inTurboMode, tiStatesForIntExhausted, intSlotReady);
-
-          if (doCpuIntTick) {
-            sessionIntCounter++;
-            countdownToNotifyRepaint--;
-            if (countdownToNotifyRepaint <= 0) {
-              countdownToNotifyRepaint = this.intTicksBeforeFrameDraw;
-              notifyRepaintScreen = true;
-            }
-            countdownToAnimationSave--;
-            nextBlinkLineTiStates =
-                this.timingProfile.tstatesStartScreen + this.timingProfile.tstatesPerVideo;
-            blinkLineY = 0;
-            slownessLoggedForFrame = false;
-            intSlotReady = false;
-          } else if (wallClockPulse && !tiStatesForIntExhausted && !slownessLoggedForFrame) {
-            slownessLoggedForFrame = true;
-            this.onSlownessDetected(this.timingProfile.tstatesFrame - frameTiStates);
-          }
-
-          final boolean executionEnabled = inTurboMode || !tiStatesForIntExhausted || doCpuIntTick;
-
-          final boolean triggeredNmi;
-          if (executionEnabled) {
-            triggeredNmi = this.magicButtonTrigger.compareAndSet(true, false);
-          } else {
-            triggeredNmi = false;
-          }
-
-          final int detectedTriggers = this.board.step(
-              tiStatesForIntExhausted,
-              wallClockPulse,
-              triggeredNmi,
-              doCpuIntTick,
-              executionEnabled);
-
-          frameTiStates = this.board.getFrameTiStates();
-
-          if (!tiStatesForIntExhausted && frameTiStates >= nextBlinkLineTiStates) {
-            doBlink = true;
-          }
-
-          if (wallClockPulse) {
-            this.videoStreamer.onWallclockInt();
-          }
-
-          if (detectedTriggers != Motherboard.TRIGGER_NONE) {
-            final Z80[] cpuStates = new Z80[4];
-            final int lastM1Address = this.board.getModules()[0].getLastM1Address();
-            for (int i = 0; i < 4; i++) {
-              cpuStates[i] = new Z80(this.board.getModules()[i].getCpu());
-            }
-            SwingUtilities.invokeLater(() -> onTrigger(detectedTriggers, lastM1Address, cpuStates));
-          }
-
-          if (countdownToAnimationSave <= 0) {
-            final AnimationEncoder theAnimationEncoder = this.currentAnimationEncoder.get();
-            if (theAnimationEncoder == null) {
-              countdownToAnimationSave = 0;
-            } else {
-              countdownToAnimationSave = theAnimationEncoder.getIntsBetweenFrames();
-              try {
-                theAnimationEncoder
-                    .saveFrame(board.getVideoController().makeCopyOfVideoBuffer(true));
-              } catch (IOException ex) {
-                LOGGER.warning("Can't write animation frame: " + ex.getMessage());
-              }
-            }
-          }
-        } finally {
-          stepLocker.unlock();
-        }
-
-        if (doBlink) {
-          if (blinkLineY < 192) {
-            if (!lessResources) {
-              this.blinkScreen(sessionIntCounter, blinkLineY, blinkLineY + 1);
-            }
-            blinkLineY++;
-            nextBlinkLineTiStates = blinkLineY * this.timingProfile.tstatesPerLine +
-                this.timingProfile.tstatesStartScreen + this.timingProfile.tstatesPerVideo;
-          } else {
-            nextBlinkLineTiStates = this.timingProfile.tstatesFrame;
-          }
-        }
-
-        if (notifyRepaintScreen) {
-          if (lessResources) {
-            this.blinkWholeScreen();
-          }
-          this.repaintScreen();
-        }
-      } else {
-        if (wallClockPulse) {
-          this.videoStreamer.onWallclockInt();
-          this.board.dryIntTickOnWallClockTime(tiStatesForIntExhausted, true, 0);
-        }
-        if (this.isCpuIntTickDue(inTurboMode, tiStatesForIntExhausted, intSlotReady)) {
-          intSlotReady = false;
-          this.board.startNewFrame();
-        } else if (!tiStatesForIntExhausted) {
-          this.board.doNop();
-        }
-      }
-      if (this.activeTracerWindowCounter.get() > 0 && !this.cpuPausedForUi.get()) {
-        updateTracerWindowsForStep();
-      }
-
-      if (!lessResources) {
-        Thread.onSpinWait();
-      }
-    }
-  }
+  private static final int PAPER_BYTES = VideoController.ZXSCREEN_ROWS * 32;
 
   private boolean isCpuIntTickDue(
       final boolean turboMode,
@@ -1416,17 +1259,182 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     LOGGER.info("Turbo-mode: " + value);
   }
 
-  private void blinkScreen(final long sessionIntCounter, final int lineFrom, final int lineTo) {
-    if (this.interlaceScan) {
-      this.board.getVideoController().syncUpdateBuffer(lineFrom, lineTo,
-          (sessionIntCounter & 1) == 0 ? VideoController.LineRenderMode.EVEN :
-              VideoController.LineRenderMode.ODD);
-    } else {
-      this.board.getVideoController()
-          .syncUpdateBuffer(lineFrom, lineTo, VideoController.LineRenderMode.ALL);
+  private void mainLoop() {
+    final boolean lessResources = this.tryConsumeLessSystemResources;
+
+    this.wallClock.next();
+    int countdownToNotifyRepaint = this.intTicksBeforeFrameDraw;
+    int countdownToAnimationSave = 0;
+
+    long sessionIntCounter = 0;
+    boolean intSlotReady = false;
+    boolean slownessLoggedForFrame = false;
+
+    int nextPaperByte = 0;
+
+    while (!Thread.currentThread().isInterrupted()) {
+      boolean notifyRepaintScreen = false;
+      boolean doBlink = false;
+
+      int frameTiStates = this.board.getFrameTiStates();
+      final boolean inTurboMode = this.turboMode;
+      final boolean tiStatesForIntExhausted = frameTiStates >= this.timingProfile.tstatesFrame;
+
+      boolean wallClockPulse = false;
+      if (this.wallClock.completed()) {
+        wallClockPulse = true;
+        intSlotReady = true;
+        this.wallClock.next();
+      }
+
+      if (!inTurboMode && tiStatesForIntExhausted && !intSlotReady) {
+        this.wallClock.sleep();
+        if (this.wallClock.completed()) {
+          wallClockPulse = true;
+          intSlotReady = true;
+          this.wallClock.next();
+        } else if (lessResources) {
+          Thread.onSpinWait();
+          continue;
+        }
+      }
+
+      if (stepLocker.tryLock()) {
+        try {
+          final boolean doCpuIntTick =
+              this.isCpuIntTickDue(inTurboMode, tiStatesForIntExhausted, intSlotReady);
+
+          if (doCpuIntTick) {
+            sessionIntCounter++;
+            countdownToNotifyRepaint--;
+            if (countdownToNotifyRepaint <= 0) {
+              countdownToNotifyRepaint = this.intTicksBeforeFrameDraw;
+              notifyRepaintScreen = true;
+            }
+            countdownToAnimationSave--;
+            nextPaperByte = 0;
+            slownessLoggedForFrame = false;
+            intSlotReady = false;
+          } else if (wallClockPulse && !tiStatesForIntExhausted && !slownessLoggedForFrame) {
+            slownessLoggedForFrame = true;
+            this.onSlownessDetected(this.timingProfile.tstatesFrame - frameTiStates);
+          }
+
+          final boolean executionEnabled = inTurboMode || !tiStatesForIntExhausted || doCpuIntTick;
+
+          final boolean triggeredNmi;
+          if (executionEnabled) {
+            triggeredNmi = this.magicButtonTrigger.compareAndSet(true, false);
+          } else {
+            triggeredNmi = false;
+          }
+
+          final int detectedTriggers = this.board.step(
+              tiStatesForIntExhausted,
+              wallClockPulse,
+              triggeredNmi,
+              doCpuIntTick,
+              executionEnabled);
+
+          frameTiStates = this.board.getFrameTiStates();
+
+          if (!tiStatesForIntExhausted
+              && nextPaperByte < PAPER_BYTES
+              && frameTiStates >= this.timingProfile.paperByteCpuT(nextPaperByte)) {
+            doBlink = true;
+          }
+
+          if (wallClockPulse) {
+            this.videoStreamer.onWallclockInt();
+          }
+
+          if (detectedTriggers != Motherboard.TRIGGER_NONE) {
+            final Z80[] cpuStates = new Z80[4];
+            final int lastM1Address = this.board.getModules()[0].getLastM1Address();
+            for (int i = 0; i < 4; i++) {
+              cpuStates[i] = new Z80(this.board.getModules()[i].getCpu());
+            }
+            SwingUtilities.invokeLater(() -> onTrigger(detectedTriggers, lastM1Address, cpuStates));
+          }
+
+          if (countdownToAnimationSave <= 0) {
+            final AnimationEncoder theAnimationEncoder = this.currentAnimationEncoder.get();
+            if (theAnimationEncoder == null) {
+              countdownToAnimationSave = 0;
+            } else {
+              countdownToAnimationSave = theAnimationEncoder.getIntsBetweenFrames();
+              try {
+                theAnimationEncoder
+                    .saveFrame(board.getVideoController().makeCopyOfVideoBuffer(true));
+              } catch (IOException ex) {
+                LOGGER.warning("Can't write animation frame: " + ex.getMessage());
+              }
+            }
+          }
+        } finally {
+          stepLocker.unlock();
+        }
+
+        if (doBlink && !lessResources) {
+          final int fromByte = nextPaperByte;
+          while (nextPaperByte < PAPER_BYTES
+              && frameTiStates >= this.timingProfile.paperByteCpuT(nextPaperByte)) {
+            nextPaperByte++;
+          }
+          this.paintPaperBytes(sessionIntCounter, fromByte, nextPaperByte);
+        } else if (doBlink) {
+          while (nextPaperByte < PAPER_BYTES
+              && frameTiStates >= this.timingProfile.paperByteCpuT(nextPaperByte)) {
+            nextPaperByte++;
+          }
+        }
+
+        if (notifyRepaintScreen) {
+          if (lessResources) {
+            this.blinkWholeScreen();
+          }
+          this.repaintScreen();
+        }
+      } else {
+        if (wallClockPulse) {
+          this.videoStreamer.onWallclockInt();
+          this.board.dryIntTickOnWallClockTime(tiStatesForIntExhausted, true, 0);
+        }
+        if (this.isCpuIntTickDue(inTurboMode, tiStatesForIntExhausted, intSlotReady)) {
+          intSlotReady = false;
+          this.board.startNewFrame();
+        } else if (!tiStatesForIntExhausted) {
+          this.board.doNop();
+        }
+      }
+      if (this.activeTracerWindowCounter.get() > 0 && !this.cpuPausedForUi.get()) {
+        updateTracerWindowsForStep();
+      }
+
+      if (!lessResources) {
+        Thread.onSpinWait();
+      }
     }
-    this.board.getVideoController()
-        .copyWorkScreenToOutputScreen(0, lineFrom, VideoController.ZXSCREEN_COLS, lineTo);
+  }
+
+  private void paintPaperBytes(final long sessionIntCounter, final int fromByte, final int toByte) {
+    final VideoController.LineRenderMode mode = this.interlaceScan
+        ? ((sessionIntCounter & 1) == 0
+        ? VideoController.LineRenderMode.EVEN
+        : VideoController.LineRenderMode.ODD)
+        : VideoController.LineRenderMode.ALL;
+    final VideoController video = this.board.getVideoController();
+    int byteIndex = fromByte;
+    while (byteIndex < toByte) {
+      final int line = byteIndex >>> 5;
+      final int lineLimit = (line + 1) << 5;
+      final int chunkEnd = Math.min(toByte, lineLimit);
+      final int column = byteIndex & 31;
+      final int columns = chunkEnd - byteIndex;
+      video.syncUpdateBuffer(line, line + 1, column, column + columns, mode);
+      video.copyWorkScreenToOutputScreen(column << 3, line, columns << 3, 1);
+      byteIndex = chunkEnd;
+    }
   }
 
   private void blinkWholeScreen() {

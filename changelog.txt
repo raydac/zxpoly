@@ -1,3 +1,7 @@
+__2.4.3 (unreleased)__
+
+- 48K, 128K and Pentagon screen timing follows the selected profile, including in ZX-Poly mode: border colour, paper beam and contended memory cycles stay on the reference frame
+
 __2.4.2 (02-dec-2026)__
 
 - Preferences → Shortcuts lists the emulator keys in a table and lets them be changed; defaults follow the host (Command+Q, Control+Command+F and Command+? on macOS, Alt+F4, F11 and F1 on Windows and Linux), and new keys are used after restart

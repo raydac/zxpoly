@@ -99,27 +99,38 @@ public class TimingProfileTest extends TestCase {
   }
 
   @Test
-  public void testSpectrum48BorderRasterLagsPaperByFourLines() {
-    final TimingProfile profile = TimingProfile.SPECTRUM48;
-    assertEquals(4, profile.linesBorderPaintDelay);
-    assertEquals(0, profile.tstatesBorderRasterShift);
-    assertEquals(0, TimingProfile.SPECTRUM128.linesBorderPaintDelay);
-    assertEquals(-2, TimingProfile.SPECTRUM128.tstatesBorderRasterShift);
-    assertEquals(0, TimingProfile.PENTAGON128.linesBorderPaintDelay);
-    assertEquals(0, TimingProfile.PENTAGON128.tstatesBorderRasterShift);
-    assertEquals(
-        Math.floorMod(
-            profile.toRasterTstate(profile.tstatesStartScreen) + 4 * profile.tstatesPerLine,
-            profile.tstatesFrame),
-        profile.toBorderRasterTstate(profile.tstatesStartScreen));
+  public void testBorderRasterMatchesPaperColumn() {
+    for (final TimingProfile profile : TimingProfile.values()) {
+      assertEquals(
+          profile.toRasterTstate(profile.tstatesStartScreen),
+          profile.toBorderRasterTstate(profile.tstatesStartScreen));
+    }
+    assertEquals(4, TimingProfile.SPECTRUM48.borderHoldTstates);
+    assertEquals(4, TimingProfile.SPECTRUM128.borderHoldTstates);
+    assertEquals(1, TimingProfile.PENTAGON128.borderHoldTstates);
   }
 
   @Test
-  public void testSpectrum128BorderRasterLeadsPaperByTwoTstates() {
-    final TimingProfile profile = TimingProfile.SPECTRUM128;
-    assertEquals(
-        Math.floorMod(profile.toRasterTstate(profile.tstatesStartScreen) - 2, profile.tstatesFrame),
-        profile.toBorderRasterTstate(profile.tstatesStartScreen));
+  public void testSinclairBorderChangesOnThePaperByte() {
+    assertEquals(14336, TimingProfile.SPECTRUM48.borderVisibleCpuT(14335));
+    assertEquals(14336, TimingProfile.SPECTRUM48.borderVisibleCpuT(14338));
+    assertEquals(14340, TimingProfile.SPECTRUM48.borderVisibleCpuT(14339));
+    assertEquals(14362, TimingProfile.SPECTRUM128.borderVisibleCpuT(14361));
+    assertEquals(14362, TimingProfile.SPECTRUM128.borderVisibleCpuT(14364));
+    assertEquals(14366, TimingProfile.SPECTRUM128.borderVisibleCpuT(14365));
+    assertEquals(17989, TimingProfile.PENTAGON128.borderVisibleCpuT(17988));
+  }
+
+  @Test
+  public void testPaperByteFollowsTheSelectedLine() {
+    assertEquals(14336, TimingProfile.SPECTRUM48.paperByteCpuT(0));
+    assertEquals(14340, TimingProfile.SPECTRUM48.paperByteCpuT(1));
+    assertEquals(14336 + 224, TimingProfile.SPECTRUM48.paperByteCpuT(32));
+    assertEquals(14362, TimingProfile.SPECTRUM128.paperByteCpuT(0));
+    assertEquals(14362 + 228, TimingProfile.SPECTRUM128.paperByteCpuT(32));
+    assertEquals(17988, TimingProfile.PENTAGON128.paperByteCpuT(0));
+    assertEquals(17988 + 4, TimingProfile.PENTAGON128.paperByteCpuT(1));
+    assertEquals(17988 + 224, TimingProfile.PENTAGON128.paperByteCpuT(32));
   }
 
   @Test

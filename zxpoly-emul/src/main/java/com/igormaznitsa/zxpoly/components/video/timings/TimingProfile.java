@@ -16,7 +16,7 @@ public enum TimingProfile {
           24,
       new int[] {6, 5, 4, 3, 2, 1, 0, 0},
       4,
-      0,
+      4,
       false
   ),
   SPECTRUM128(
@@ -33,8 +33,8 @@ public enum TimingProfile {
       28,
       24,
       new int[] {6, 5, 4, 3, 2, 1, 0, 0},
-      0,
-      -2,
+      4,
+      4,
       true
   ),
   PENTAGON128(
@@ -51,8 +51,8 @@ public enum TimingProfile {
           16,
           28,
       new int[] {0, 0, 0, 0, 0, 0, 0, 0},
-      0,
-      0,
+      1,
+      1,
       false
   );
 
@@ -77,8 +77,8 @@ public enum TimingProfile {
   public final int tstatesFirstPaperTact;
   public final int tstatesFirstPaperLine;
   public final int displayRows;
-  public final int linesBorderPaintDelay;
-  public final int tstatesBorderRasterShift;
+  public final int borderHoldTstates;
+  public final int borderOutDelay;
   public final boolean evenM1;
   private final int[] contention;
   private final int[] contentionByCpuT;
@@ -98,16 +98,16 @@ public enum TimingProfile {
           final int tstatesPerHBlank,
           final int tstatesPerBorderRight,
           final int[] contention,
-          final int linesBorderPaintDelay,
-          final int tstatesBorderRasterShift,
+          final int borderHoldTstates,
+          final int borderOutDelay,
           final boolean evenM1
   ) {
     this.tstatesNmi = tstatesNmi;
     this.tstatesInt = tstatesInt;
     this.clockFreq = clockFreq;
     this.contention = contention;
-    this.linesBorderPaintDelay = linesBorderPaintDelay;
-    this.tstatesBorderRasterShift = tstatesBorderRasterShift;
+    this.borderHoldTstates = borderHoldTstates;
+    this.borderOutDelay = borderOutDelay;
     this.evenM1 = evenM1;
 
     this.linesPerVSync = linesVsync;
@@ -137,12 +137,7 @@ public enum TimingProfile {
     this.borderRasterByCpuT = new int[this.tstatesFrame];
     for (int cpuT = 0; cpuT < this.tstatesFrame; cpuT++) {
       this.contentionByCpuT[cpuT] = this.makeContention(cpuT);
-      this.borderRasterByCpuT[cpuT] = Math.floorMod(
-          cpuT
-              + this.tstatesUlaPhase
-              + this.linesBorderPaintDelay * this.tstatesPerLine
-              + this.tstatesBorderRasterShift,
-          this.tstatesFrame);
+      this.borderRasterByCpuT[cpuT] = Math.floorMod(cpuT + this.tstatesUlaPhase, this.tstatesFrame);
     }
   }
 
@@ -165,12 +160,24 @@ public enum TimingProfile {
   public int toBorderRasterTstate(final int cpuTstate) {
     return cpuTstate >= 0 && cpuTstate < this.tstatesFrame
         ? this.borderRasterByCpuT[cpuTstate]
-        : Math.floorMod(
-        cpuTstate
-            + this.tstatesUlaPhase
-            + this.linesBorderPaintDelay * this.tstatesPerLine
-            + this.tstatesBorderRasterShift,
-        this.tstatesFrame);
+        : this.toRasterTstate(cpuTstate);
+  }
+
+  public int paperByteCpuT(final int byteIndex) {
+    return this.tstatesStartScreen
+        + (byteIndex >>> 5) * this.tstatesPerLine
+        + ((byteIndex & 31) << 2);
+  }
+
+  public int borderVisibleCpuT(final int writeCpuT) {
+    final int changed = writeCpuT + this.borderOutDelay;
+    if (this.borderHoldTstates <= 1) {
+      return changed;
+    }
+    final int raster = this.toRasterTstate(changed);
+    final int adjusted = Math.floorMod(raster - (this.borderHoldTstates - 1), this.tstatesFrame);
+    final int aligned = adjusted - Math.floorMod(adjusted, this.borderHoldTstates);
+    return changed - Math.floorMod(raster - aligned, this.tstatesFrame);
   }
 
   public UlaTact[] makeUlaFrame() {

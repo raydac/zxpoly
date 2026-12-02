@@ -279,6 +279,10 @@ public final class VideoController extends JComponent
     this.setDoubleBuffered(false);
   }
 
+  private static int zxPaperOffset(final int lineAddress, final int column) {
+    return (extractYFromAddress(lineAddress) << 10) + (column << 4);
+  }
+
   private static void fillDataBufferForZxSpectrum128Mode(
       final LineRenderMode renderLines,
       final ZxPolyModule[] modules,
@@ -286,6 +290,8 @@ public final class VideoController extends JComponent
       final boolean flashActive,
       final int lineFrom,
       final int lineTo,
+      final int columnFrom,
+      final int columnTo,
       final UlaPlusContainer ulaPlus
   ) {
     final ZxPolyModule mainModule = modules[0];
@@ -307,15 +313,9 @@ public final class VideoController extends JComponent
 
     for (int yy = lineFrom; yy < lineTo; yy++) {
       final int addressFrom = ZX_SCREEN_ROW_OFFSETS[yy];
-      final int addressTo = addressFrom + 32;
-      for (int i = addressFrom; i < addressTo; i++) {
-        if ((i & 0x1F) == 0) {
-          // the first byte in the line
-          final int y = extractYFromAddress(i);
-          offset = y << 10;
-          attributeOffset = calcAttributeAddressZxMode(i);
-        }
-
+      offset = zxPaperOffset(addressFrom, columnFrom);
+      attributeOffset = calcAttributeAddressZxMode(addressFrom) + columnFrom;
+      for (int i = addressFrom + columnFrom; i < addressFrom + columnTo; i++) {
         int currentPixels = heap[videoRamHeapOffset + i] & 0xFF;
 
         final int attrOffset = attributeOffset++;
@@ -416,7 +416,10 @@ public final class VideoController extends JComponent
       final ZxPolyModule[] modules,
       final int[] pixelRgbBuffer,
       final boolean flashActive,
-      int lineFrom, int lineTo) {
+      final int lineFrom,
+      final int lineTo,
+      final int columnFrom,
+      final int columnTo) {
     final int[] preRenderedBack = gfxPrerenderedBack;
     final int[] backIndex = gfxBackIndex;
     final boolean bkOverFF = gfxBackOverFF;
@@ -435,19 +438,12 @@ public final class VideoController extends JComponent
     final ZxPolyModule sourceModule = modules[0];
     int offset = 0;
     int aoffset = 0;
-    int coordY;
 
     for (int yy = lineFrom; yy < lineTo; yy++) {
       final int addressFrom = ZX_SCREEN_ROW_OFFSETS[yy];
-      final int addressTo = addressFrom + 32;
-      for (int i = addressFrom; i < addressTo; i++) {
-        if ((i & 0x1F) == 0) {
-          // the first byte in the line
-          coordY = extractYFromAddress(i);
-          aoffset = calcAttributeAddressZxMode(i);
-          offset = coordY << 10;
-        }
-
+      offset = zxPaperOffset(addressFrom, columnFrom);
+      aoffset = calcAttributeAddressZxMode(addressFrom) + columnFrom;
+      for (int i = addressFrom + columnFrom; i < addressFrom + columnTo; i++) {
         final int attrOffset = aoffset++;
         long pixelData = sourceModule.readGfxVideo(i);
 
@@ -559,7 +555,9 @@ public final class VideoController extends JComponent
       final int[] pixelRgbBuffer,
       final boolean flashActive,
       final int lineFrom,
-      final int lineTo
+      final int lineTo,
+      final int columnFrom,
+      final int columnTo
   ) {
     switch (zxPolyVideoMode) {
       case VIDEOMODE_ZX48_CPU0:
@@ -573,15 +571,9 @@ public final class VideoController extends JComponent
 
         for (int yy = lineFrom; yy < lineTo; yy++) {
           final int addressFrom = ZX_SCREEN_ROW_OFFSETS[yy];
-          final int addressTo = addressFrom + 32;
-          for (int i = addressFrom; i < addressTo; i++) {
-            if ((i & 0x1F) == 0) {
-              // the first byte in the line
-              final int y = extractYFromAddress(i);
-              offset = y << 10;
-              attributeOffset = calcAttributeAddressZxMode(i);
-            }
-
+          offset = zxPaperOffset(addressFrom, columnFrom);
+          attributeOffset = calcAttributeAddressZxMode(addressFrom) + columnFrom;
+          for (int i = addressFrom + columnFrom; i < addressFrom + columnTo; i++) {
             final int attrOffset = attributeOffset++;
 
             int effectiveAttribute = sourceModule.readVideo(attrOffset);
@@ -642,15 +634,10 @@ public final class VideoController extends JComponent
 
         for (int yy = lineFrom; yy < lineTo; yy++) {
           final int addressFrom = ZX_SCREEN_ROW_OFFSETS[yy];
-          final int addressTo = addressFrom + 32;
+          offset = zxPaperOffset(addressFrom, columnFrom);
+          attributeoffset = calcAttributeAddressZxMode(addressFrom) + columnFrom;
 
-          for (int i = addressFrom; i < addressTo; i++) {
-            if ((i & 0x1F) == 0) {
-              // the first byte in the line
-              final int y = extractYFromAddress(i);
-              offset = y << 10;
-              attributeoffset = calcAttributeAddressZxMode(i);
-            }
+          for (int i = addressFrom + columnFrom; i < addressFrom + columnTo; i++) {
 
             int videoValue0 = module0.readVideo(i);
             int videoValue1 = module1.readVideo(i);
@@ -911,16 +898,10 @@ public final class VideoController extends JComponent
 
         for (int yy = lineFrom; yy < lineTo; yy++) {
           final int addressFrom = ZX_SCREEN_ROW_OFFSETS[yy];
-          final int addressTo = addressFrom + 32;
+          offset = zxPaperOffset(addressFrom, columnFrom);
+          attributeOffset = calcAttributeAddressZxMode(addressFrom) + columnFrom;
 
-          for (int i = addressFrom; i < addressTo; i++) {
-            if ((i & 0x1F) == 0) {
-              // the first byte in the line
-              final int y = extractYFromAddress(i);
-              offset = y << 10;
-              attributeOffset = calcAttributeAddressZxMode(i);
-            }
-
+          for (int i = addressFrom + columnFrom; i < addressFrom + columnTo; i++) {
             int videoValue0 = module0.readVideo(i);
             final int attribute0 = module0.readVideo(attributeOffset);
 
@@ -1436,6 +1417,8 @@ public final class VideoController extends JComponent
       final LineRenderMode renderLines,
       final int lineFrom,
       final int lineTo,
+      final int columnFrom,
+      final int columnTo,
       final int videoMode
   ) {
     switch (videoMode) {
@@ -1447,6 +1430,8 @@ public final class VideoController extends JComponent
             this.board.isFlashActive(),
             lineFrom,
             lineTo,
+            columnFrom,
+            columnTo,
             this.ulaPlus
         );
       }
@@ -1458,7 +1443,9 @@ public final class VideoController extends JComponent
             this.workZxScreenImageRgbData,
             this.board.isFlashActive(),
             lineFrom,
-            lineTo
+            lineTo,
+            columnFrom,
+            columnTo
         );
       }
       break;
@@ -1470,7 +1457,9 @@ public final class VideoController extends JComponent
             this.workZxScreenImageRgbData,
             this.board.isFlashActive(),
             lineFrom,
-            lineTo
+            lineTo,
+            columnFrom,
+            columnTo
         );
       }
       break;
@@ -1642,7 +1631,7 @@ public final class VideoController extends JComponent
       if (this.currentVideoMode != newVideoMode) {
         this.currentVideoMode = newVideoMode;
         log.log(Level.INFO, "mode set: " + decodeVideoModeCode(newVideoMode));
-        refreshBufferData(LineRenderMode.ALL, 0, ZXSCREEN_ROWS, this.currentVideoMode);
+        this.refreshBufferData(LineRenderMode.ALL, 0, ZXSCREEN_ROWS, 0, 32, this.currentVideoMode);
       }
     } finally {
       this.lockWorkImage.unlock();
@@ -1656,9 +1645,20 @@ public final class VideoController extends JComponent
 
   public void syncUpdateBuffer(final int lineFrom, final int lineTo,
                                final LineRenderMode renderLines) {
+    this.syncUpdateBuffer(lineFrom, lineTo, 0, 32, renderLines);
+  }
+
+  public void syncUpdateBuffer(
+      final int lineFrom,
+      final int lineTo,
+      final int columnFrom,
+      final int columnTo,
+      final LineRenderMode renderLines
+  ) {
     this.lockWorkImage.lock();
     try {
-      this.refreshBufferData(renderLines, lineFrom, lineTo, this.currentVideoMode);
+      this.refreshBufferData(
+          renderLines, lineFrom, lineTo, columnFrom, columnTo, this.currentVideoMode);
     } finally {
       this.lockWorkImage.unlock();
     }
@@ -1927,20 +1927,23 @@ public final class VideoController extends JComponent
     final int ioColor = this.ioBorderColor;
     final TimingProfile profile = this.timingProfile;
     final int[] data = this.borderImageRgbData;
+    final int visibleChange = changeAt < 0 ? -1 : profile.borderVisibleCpuT(changeAt);
 
     for (int cpuT = from; cpuT < end; cpuT++) {
-      final int color = changeAt >= 0 && cpuT >= changeAt ? ioColor : preColor;
+      final int color = visibleChange >= 0 && cpuT >= visibleChange ? ioColor : preColor;
       data[profile.toBorderRasterTstate(cpuT)] = color;
     }
   }
 
   private void queueBorderTstates(final int from, final int end, final int changeAt) {
-    if (changeAt > from && changeAt < end) {
-      this.queueBorderSpan(from, changeAt, this.preStepBorderColor);
-      this.queueBorderSpan(changeAt, end, this.ioBorderColor);
+    final int visibleChange = changeAt < 0 ? -1 : this.timingProfile.borderVisibleCpuT(changeAt);
+    if (visibleChange > from && visibleChange < end) {
+      this.queueBorderSpan(from, visibleChange, this.preStepBorderColor);
+      this.queueBorderSpan(visibleChange, end, this.ioBorderColor);
     } else {
       final int color =
-          changeAt >= 0 && from >= changeAt ? this.ioBorderColor : this.preStepBorderColor;
+          visibleChange >= 0 && from >= visibleChange ? this.ioBorderColor :
+              this.preStepBorderColor;
       this.queueBorderSpan(from, end, color);
     }
 

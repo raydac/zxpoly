@@ -22,6 +22,9 @@ public interface Z80CPUBus {
 
   void writeMemory(Z80 cpu, int ctx, int address, byte data);
 
+  default void contendNoMreq(final Z80 cpu, final int ctx, final int address) {
+  }
+
   default long readGfxMemory(
       final Z80 cpu,
       final int ctx,

@@ -555,6 +555,14 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
   }
 
   @Override
+  public void contendNoMreq(final Z80 cpu, final int ctx, final int address) {
+    cpu.addTstates(this.board.getContendedDelay(
+        this.port7FFD.get(),
+        address,
+        this.accessCpuTstate(cpu)));
+  }
+
+  @Override
   public long readGfxMemory(
       final Z80 cpu,
       final int ctx,
@@ -974,7 +982,7 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
       if (port == PORTrw_ZXPOLY) {
         if (this.moduleIndex == 0 && this.board.getMappedCpuIndex() > 0) {
           // reading mapped CPU cell
-          result = (byte) this.board.readBusIo(this, port);
+          result = (byte) this.board.readBusIo(this, port, this.accessCpuTstate(cpu));
         } else {
           // form #3D00 result value
           readFromBus = false;
@@ -990,7 +998,8 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
         }
       }
     }
-    return readFromBus ? (byte) this.board.readBusIo(this, port) : result;
+    return readFromBus ? (byte) this.board.readBusIo(this, port, this.accessCpuTstate(cpu)) :
+        result;
   }
 
   public int read7FFD() {

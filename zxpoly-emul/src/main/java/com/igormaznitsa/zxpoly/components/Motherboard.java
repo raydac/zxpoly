@@ -682,7 +682,7 @@ public final class Motherboard implements ZxPolyConstants {
     return result;
   }
 
-  public int readBusIo(final ZxPolyModule module, final int port) {
+  public int readBusIo(final ZxPolyModule module, final int port, final int accessTstate) {
     final int mappedCPU = getMappedCpuIndex();
     int result = -1;
 
@@ -715,22 +715,21 @@ public final class Motherboard implements ZxPolyConstants {
 
       if (result < 0) {
         if (this.attributePortFf && (port & 1) != 0) {
-          if (this.frameTiStatesCounter < this.timingProfile.tstatesFrame) {
-            final TimingProfile.UlaTact ramState = this.memoryTimings[this.frameTiStatesCounter];
-            switch (ramState.type) {
-              case TYPE_BORDER_FETCH_B1:
-              case TYPE_SHIFT1_AND_FETCH_B2:
-              case TYPE_SHIFT2_AND_FETCH_B1: {
-                result = this.modules[0].readAddress(ramState.addressPixel);
-              }
-              break;
-              case TYPE_BORDER_FETCH_A1:
-              case TYPE_SHIFT1_AND_FETCH_A2:
-              case TYPE_SHIFT2_AND_FETCH_A1: {
-                result = this.modules[0].readAddress(ramState.addressAttribute);
-              }
-              break;
+          final int ulaT = Math.floorMod(accessTstate, this.timingProfile.tstatesFrame);
+          final TimingProfile.UlaTact ramState = this.memoryTimings[ulaT];
+          switch (ramState.type) {
+            case TYPE_BORDER_FETCH_B1:
+            case TYPE_SHIFT1_AND_FETCH_B2:
+            case TYPE_SHIFT2_AND_FETCH_B1: {
+              result = this.modules[0].readAddress(ramState.addressPixel);
             }
+            break;
+            case TYPE_BORDER_FETCH_A1:
+            case TYPE_SHIFT1_AND_FETCH_A2:
+            case TYPE_SHIFT2_AND_FETCH_A1: {
+              result = this.modules[0].readAddress(ramState.addressAttribute);
+            }
+            break;
           }
         }
       }

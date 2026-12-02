@@ -111,7 +111,8 @@ public class FormatZ80 extends Snapshot {
     flags.setNOMEANING((byte) 0);
 
     parser.setPORT7FFD((char) module.read7FFD());
-    parser.setPORTFF((char) module.getMotherboard().readBusIo(module, 0xFF));
+    parser.setPORTFF((char) module.getMotherboard().readBusIo(
+        module, 0xFF, module.getMotherboard().getFrameTiStates()));
 
     parser.setHEADERLEN((char) 54);
     parser.setMODE(mode48 ? (char) 0 : (char) 4);
