@@ -20,12 +20,51 @@ package com.igormaznitsa.z80;
 import java.util.Locale;
 
 /**
- * Tables and some flag set algorithms were copied and adapted from
- * https://github.com/anotherlin/z80emu project, opcode decoding is based on
- * http://www.z80.info/decoding.htm
+ * One Z80 CPU. Opcode tables and some flag algorithms were adapted from
+ * <a href="https://github.com/anotherlin/z80emu">z80emu</a>; the decode shape
+ * follows <a href="http://www.z80.info/decoding.htm">z80.info</a>.
+ *
+ * <p>Registers are held as {@code int} and masked to 8 or 16 bits at the
+ * boundary. {@link #REG_A} through {@link #REG_L} are also the ids accepted by
+ * the pair methods: a pair id is the id of its high byte, so
+ * {@link #REGPAIR_BC} is {@link #REG_B}. The alternate bank is selected with
+ * the {@code alt} argument and holds A', F', and B' through L'. {@code IX},
+ * {@code IY}, {@code SP}, {@code PC}, {@code I} and {@code R} have no
+ * alternate. {@link #getMemPtr()} is the internal WZ register.
+ *
+ * <p>Input pins are active low. A bit in the mask passed to {@link #step} is
+ * clear when that pin is asserted and set when it is idle.
+ * {@link #SIGNAL_IN_ALL_INACTIVE} is the idle mask. Output pins reported by
+ * {@link #getState()} use the same convention: {@link #SIGNAL_OUT_nM1} is
+ * clear during an opcode fetch and {@link #SIGNAL_OUT_nHALT} is clear while
+ * halted. {@code R} keeps its top bit and increments only the low 7 bits on
+ * an opcode fetch.
+ *
+ * <p>Each {@link #step} starts a new T-state count, returned by
+ * {@link #getStepTstates()}. The nominal length of a cycle is added after the
+ * {@link Z80CPUBus} call. The bus may insert extra waits during the call with
+ * {@link #addTstates(int)}, which is how ULA contention is applied. A taken
+ * interrupt is part of the same step, so its acknowledge T-states are
+ * included in that count.
+ *
+ * <p>A maskable interrupt is sampled when the previous instruction allowed
+ * it. If it is already pending, the acknowledge replaces the next opcode
+ * fetch. {@code EI} suppresses that sample for one instruction, and the
+ * interrupt is then accepted at the end of the instruction that follows.
+ * An NMI is edge triggered. Reset is level triggered and advances one of
+ * three internal phases per step while the pin stays asserted.
+ *
+ * <p>{@link #setGfxMode(boolean)} turns on the eight Spec256 lanes owned by
+ * this CPU. The lanes share PC, SP, I, R, the flags other than the lane
+ * carry, and this bus. Each lane has its own A–L, alternate set, IX, IY and
+ * carry. Graphics memory is reached through {@link Z80CPUBus#readGfxMemory}
+ * and {@link Z80CPUBus#writeGfxMemory}.
  */
 public final class Z80 {
 
+  /**
+   * Register id used when an operand is not a named register.
+   */
   public static final int REG_UNKNOWN = -1;
   public static final int REG_A = 0;
   public static final int REG_F = 1;
@@ -45,10 +84,12 @@ public final class Z80 {
   public static final int REGPAIR_BC = REG_B;
   public static final int REGPAIR_DE = REG_D;
   public static final int REGPAIR_HL = REG_H;
+  /** Active-low maskable interrupt. Clear in a {@link #step} mask while asserted. */
   public static final int SIGNAL_IN_nINT = 1;
   public static final int SIGNAL_IN_nNMI = 2;
   public static final int SIGNAL_IN_nRESET = 4;
   public static final int SIGNAL_IN_nWAIT = 8;
+  /** Input mask with INT, NMI, RESET and WAIT all released. */
   public static final int SIGNAL_IN_ALL_INACTIVE =
       SIGNAL_IN_nINT | SIGNAL_IN_nNMI | SIGNAL_IN_nRESET | SIGNAL_IN_nWAIT;
   public static final int SIGNAL_OUT_nM1 = 1;
@@ -58,6 +99,7 @@ public final class Z80 {
   private static final byte[] FTABLE_SZYX;
   private static final byte[] FTABLE_SZYXP;
   private static final int FLAG_S_SHIFT = 7;
+  /** Sign, bit 7 of {@code F}. The other flag constants are the remaining bits of {@code F}. */
   public static final int FLAG_S = 1 << FLAG_S_SHIFT;
   private static final int FLAG_Z_SHIFT = 6;
   public static final int FLAG_Z = 1 << FLAG_Z_SHIFT;
@@ -149,6 +191,18 @@ public final class Z80 {
   private int internalRegQ;
   private int internalRegLastQ;
 
+  /**
+   * CPU bound to {@code bus}, then reset.
+   *
+   * <p>The reset runs the same three phases as {@link #doReset()}, and the
+   * step T-state counter is then cleared. PC, SP, I and R are 0, A, F and their
+   * alternates are {@code 0xFF}, interrupts are disabled and the mode is 0.
+   * The remaining general registers are 0 only because a new object starts
+   * that way; {@link #doReset()} does not clear them.
+   *
+   * @param bus memory, ports and interrupt data for this CPU; not {@code null}
+   * @throws NullPointerException if {@code bus} is {@code null}
+   */
   public Z80(final Z80CPUBus bus) {
     if (bus == null) {
       throw new NullPointerException("The CPU BUS must not be null");
@@ -161,10 +215,13 @@ public final class Z80 {
   }
 
   /**
-   * Make full copy of state of the source CPU. NB! pointer to bus will be
-   * copied!
+   * Copy of {@code cpu} that shares its {@link Z80CPUBus}.
    *
-   * @param cpu source CPU which state should be copied, must not be null
+   * <p>Registers, the alternate bank, WZ, both IFF flags, the interrupt mode,
+   * the prefix still in progress, the Q latch, graphics mode and the graphics
+   * lanes are copied. The bus object is shared, not cloned.
+   *
+   * @param cpu source CPU, not {@code null}
    */
   public Z80(final Z80 cpu) {
     this.memptr = cpu.memptr;
@@ -200,6 +257,15 @@ public final class Z80 {
     return (xored & mask) == mask && (oldValue & mask) == mask;
   }
 
+  /**
+   * Copies the architectural state of {@code sourceCpu} into this CPU.
+   *
+   * <p>The bus stays the one this CPU was constructed with. The Q latch is
+   * left unchanged. Graphics lanes are copied when the source has them.
+   *
+   * @param sourceCpu state to copy, not {@code null}
+   * @return this CPU
+   */
   public Z80 fillByState(final Z80 sourceCpu) {
     this.memptr = sourceCpu.memptr;
     this.prefix = sourceCpu.prefix;
@@ -231,6 +297,15 @@ public final class Z80 {
     return this.gfxMode;
   }
 
+  /**
+   * Enables or disables the eight Spec256 lanes.
+   *
+   * <p>Turning the mode on copies this CPU's current registers into every
+   * lane. Turning it off leaves the lane values in place but the CPU stops
+   * reading and writing them.
+   *
+   * @param enabled {@code true} to execute with per-lane registers and graphics memory
+   */
   public void setGfxMode(final boolean enabled) {
     this.gfxMode = enabled;
     if (enabled) {
@@ -238,6 +313,10 @@ public final class Z80 {
     }
   }
 
+  /**
+   * Copies this CPU's registers into all eight graphics lanes.
+   * Has no effect on execution while graphics mode is off.
+   */
   public void syncGfxStateFromMain() {
     this.gfx.syncFromMain(this);
   }
@@ -254,10 +333,24 @@ public final class Z80 {
     return this.gfx.isLeveledAnd();
   }
 
+  /**
+   * Selects which logical operations on A use the Spec256 per-lane form.
+   * A flag left clear keeps that operation on the main accumulator only.
+   *
+   * @param xor {@code XOR} is evaluated per lane
+   * @param or {@code OR} is evaluated per lane
+   * @param and {@code AND} is evaluated per lane
+   */
   public void setGfxLeveledLogicalOps(final boolean xor, final boolean or, final boolean and) {
     this.gfx.setLeveledLogicalOps(xor, or, and);
   }
 
+  /**
+   * Enables the Spec256 screen-XOR buffer, which restores the previous
+   * graphics byte when the same screen {@code XOR} is repeated.
+   *
+   * @param enabled {@code true} to record and restore those XOR pairs
+   */
   public void setGfxScreenXorBuffered(final boolean enabled) {
     this.gfx.setScreenXorBuffered(enabled);
   }
@@ -270,6 +363,14 @@ public final class Z80 {
     return this.getGfxRegister(plane, reg, false);
   }
 
+  /**
+   * One graphics-lane register.
+   *
+   * @param plane lane 0–7; lane {@code p} lives in byte {@code p} of the packed word
+   * @param reg a {@code REG_*} id
+   * @param alt {@code true} for the alternate register bank
+   * @return the register value, 0–255
+   */
   public int getGfxRegister(final int plane, final int reg, final boolean alt) {
     return this.gfx.getRegister(plane, reg, alt, this);
   }
@@ -303,6 +404,7 @@ public final class Z80 {
     this.gfx.setRegisterPair(plane, regPair, value, alt);
   }
 
+  /** Internal WZ register, including the value left by the last instruction that updates it. */
   public int getMemPtr() {
     return this.memptr;
   }
@@ -315,6 +417,12 @@ public final class Z80 {
     return this.im;
   }
 
+  /**
+   * Sets the interrupt mode. Only the low two bits are stored, so the value
+   * is {@code 0}, {@code 1} or {@code 2}.
+   *
+   * @param im interrupt mode
+   */
   public void setIM(final int im) {
     this.im = im & 3;
   }
@@ -327,6 +435,13 @@ public final class Z80 {
     return this.iff2;
   }
 
+  /**
+   * Prefix of an instruction that {@link #step} has not finished.
+   * Zero when the CPU is between instructions. {@code 0xDD} and {@code 0xFD}
+   * may be combined with {@code 0xCB} in the high byte.
+   *
+   * @return the prefix bytes still in progress, or 0
+   */
   public int getPrefixInProcessing() {
     return this.prefix;
   }
@@ -339,6 +454,14 @@ public final class Z80 {
     return this.regPC;
   }
 
+  /**
+   * Sets the two interrupt flip-flops directly.
+   * {@code IFF1} gates maskable interrupts. {@code IFF2} is the copy restored
+   * by {@code RETN} and reported by {@code LD A,I} and {@code LD A,R}.
+   *
+   * @param iff1 maskable interrupts enabled
+   * @param iff2 latched copy of the enable flag
+   */
   public void setIFF(final boolean iff1, final boolean iff2) {
     this.iff1 = iff1;
     this.iff2 = iff2;
@@ -573,6 +696,12 @@ public final class Z80 {
     }
   }
 
+  /**
+   * Active-low output pins. Test bits with {@link #SIGNAL_OUT_nM1} and
+   * {@link #SIGNAL_OUT_nHALT}; a clear bit means that pin is asserted.
+   *
+   * @return the output-pin mask
+   */
   public int getState() {
     return this.outSignals;
   }
@@ -581,14 +710,35 @@ public final class Z80 {
     return this.bus;
   }
 
+  /**
+   * Replaces the T-state count of the step in progress.
+   * A negative value is stored as zero. This does not change the nominal
+   * timing of later cycles; it overwrites the count accumulated so far.
+   *
+   * @param tiStates new step count, negative values become 0
+   */
   public void setTstates(final int tiStates) {
     this.tiStates = Math.max(0, tiStates);
   }
 
+  /**
+   * Adds T-states to the step in progress.
+   * The bus uses this to insert ULA waits during a memory, I/O or
+   * {@link Z80CPUBus#contendNoMreq} call. The CPU then adds the nominal
+   * T-states of that cycle on top.
+   *
+   * @param tiStates number of T-states to add; may be zero
+   */
   public void addTstates(final int tiStates) {
     this.tiStates += tiStates;
   }
 
+  /**
+   * T-states accumulated since the current {@link #step} began, including
+   * waits inserted by the bus. Zero at the start of every step.
+   *
+   * @return T-states spent in this step
+   */
   public int getStepTstates() {
     return this.tiStates;
   }
@@ -1185,23 +1335,40 @@ public final class Z80 {
     throw new Error("unexpected P index or prefix [" + this.prefix + ':' + r + ']');
   }
 
+  /**
+   * Opcode byte of the last M1 fetch, already masked to 0–255.
+   * Spec256 uses it to recognise a following graphics-table operation.
+   * The value is {@code -1} until the first opcode fetch.
+   *
+   * @return the last opcode fetched with M1
+   */
   public int getLastM1InstructionByte() {
     return this.lastM1InstructionByte;
   }
 
+  /** Last byte fetched, whether or not the fetch was an M1 cycle. */
   public int getLastInstructionByte() {
     return this.lastInstructionByte;
   }
 
   /**
-   * Process whole instruction or send signals but only step of a block
-   * instruction will be processed.
+   * Runs one instruction, or one repetition of a block instruction, and
+   * returns the T-states it consumed.
    *
-   * @param ctx         context of method call, will be propagated to all sub-calls
-   * @param signalRESET true sends the RESET signal to the CPU
-   * @param signalNMI   true sends the NMI signal to the CPU
-   * @param signalNT    true sends the INT signal to the CPU
-   * @return spent machine cycles during execution
+   * <p>A prefixed instruction takes several internal steps. The signals are
+   * sampled on the first of those steps only; the remaining prefix bytes are
+   * fetched with the pins idle. {@code LDIR} and the other repeating
+   * instructions return after a single repetition, so the caller invokes this
+   * again while the PC still points at the instruction. {@code true} on
+   * {@code signalNT} asserts the maskable interrupt for that first step.
+   * The active-low encoding is applied internally.
+   *
+   * @param ctx value forwarded to every {@link Z80CPUBus} call
+   * @param signalRESET {@code true} to assert RESET
+   * @param signalNMI {@code true} to assert NMI
+   * @param signalNT {@code true} to assert the maskable interrupt
+   * @return T-states spent, including waits inserted by the bus and any
+   * interrupt acknowledge taken in this call
    */
   public int nextInstruction(final int ctx, final boolean signalRESET, final boolean signalNMI,
                              final boolean signalNT) {
@@ -1218,12 +1385,26 @@ public final class Z80 {
   }
 
   /**
-   * Process one step.
+   * Advances the CPU by one machine step and clears the step T-state count
+   * first.
    *
-   * @param ctx             context of method call, will be propagated to all sub-calls
-   * @param incomingSignals external signal states to be processes during the step.
-   * @return false if there is not any instruction under processing, true
-   * otherwise
+   * <p>The input mask is active low: a clear {@link #SIGNAL_IN_nINT},
+   * {@link #SIGNAL_IN_nNMI}, {@link #SIGNAL_IN_nRESET} or
+   * {@link #SIGNAL_IN_nWAIT} bit asserts that pin. {@code WAIT} spends one
+   * T-state and does not fetch. {@code RESET} advances one reset phase and
+   * spends 3 T-states. Otherwise the CPU either accepts a pending interrupt
+   * or fetches the next opcode byte.
+   *
+   * <p>A prefix that does not finish the instruction returns {@code true},
+   * and {@link #getPrefixInProcessing()} is non-zero. The caller repeats
+   * {@code step} to fetch the rest. Returning {@code false} means the step
+   * completed an instruction, an interrupt acknowledge, a reset phase, or an
+   * idle wait. When an interrupt is accepted, its acknowledge cycles are
+   * included in {@link #getStepTstates()} before the return.
+   *
+   * @param ctx value forwarded to every {@link Z80CPUBus} call
+   * @param incomingSignals active-low input pins; {@link #SIGNAL_IN_ALL_INACTIVE} when all are released
+   * @return {@code true} when a prefix is still in progress
    */
   public boolean step(final int ctx, final int incomingSignals) {
     this.nmiTrigger =
@@ -5427,6 +5608,12 @@ public final class Z80 {
     return result;
   }
 
+  /**
+   * Runs the three reset phases in one call.
+   * Each phase adds 3 T-states to the current step count, 9 in total, and
+   * the graphics XOR buffer is cleared. Unlike construction, the step count
+   * is not zeroed afterwards.
+   */
   public void doReset() {
     this._reset(0);
     this._reset(1);
@@ -5434,6 +5621,18 @@ public final class Z80 {
     this.gfx.clearScreenXorBuffer();
   }
 
+  /**
+   * Compares the programmer-visible registers of two CPUs.
+   *
+   * <p>Both register banks, PC, SP, IX, IY, I, R, the interrupt mode and both
+   * IFF flags are compared. WZ, the prefix still in progress, the Q latch and
+   * the graphics lanes are not. When {@code compareExe} is set, the last M1
+   * opcode and the last instruction byte are compared as well.
+   *
+   * @param other the other CPU, not {@code null}
+   * @param compareExe also compare the last fetched instruction bytes
+   * @return {@code true} when the compared fields are equal
+   */
   public boolean compareState(final Z80 other, final boolean compareExe) {
     if (this.regA != other.regA || this.regF != other.regF
         || this.regB != other.regB || this.regC != other.regC

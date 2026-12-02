@@ -22,8 +22,38 @@ import static java.util.Objects.requireNonNull;
 
 import java.util.Arrays;
 
+/**
+ * Eight Spec256 register lanes packed into {@code long} words.
+ *
+ * <p>Lane {@code p} occupies byte {@code p} of a word, bits {@code p * 8}
+ * through {@code p * 8 + 7}. Arithmetic on these words is lane-local: a carry
+ * out of bit 7 stays inside that byte and never spills into the next lane.
+ * {@link #LANES} is 8.
+ *
+ * <p>Each lane has its own A–L, the alternate set, IX, IY and carry. Carry is
+ * bit 0 of the lane byte in {@link #getFlagC()}; the other bits of that byte
+ * are clear. PC, SP, I, R and every flag except carry belong to the main
+ * {@link Z80}. A flags word built for a lane therefore repeats the main flags
+ * and then replaces bit 0 with that lane's carry.
+ *
+ * <p>The leveled logical operations are not per-lane bitwise AND, OR and XOR.
+ * They compare the two packed words from lane 7 downward. For each bit, the
+ * highest lane in which the words differ decides which side wins, and that
+ * choice is then used for the same bit in every lane. {@code XOR A,A} is the
+ * exception and yields zero. The ordinary bitwise form is used when the
+ * corresponding leveled flag is clear.
+ *
+ * <p>The screen-XOR buffer covers bitmap addresses {@code 0x4000}–{@code 0x57FF}.
+ * {@code XOR (HL)} records the graphics word and the lane accumulators as a
+ * key. The next store to the same address restores the previous word on every
+ * lane whose accumulator still matches that key, and applies the XOR on the
+ * others. Any other instruction disarms the pending XOR.
+ */
 public final class Z80Gfx {
 
+  /**
+   * Number of Spec256 lanes packed into one register word.
+   */
   public static final int LANES = 8;
 
   private static final long MASK_01 = 0x0101010101010101L;
@@ -71,48 +101,121 @@ public final class Z80Gfx {
   private long[] xorKey;
   private byte[] xorValid;
 
+  /**
+   * Lanes in the Z80 reset state: A and A' are {@code 0xFF} in every lane and
+   * every carry is set. The other register words start at zero.
+   */
   public Z80Gfx() {
     this.resetAccumulatorAndCarry();
   }
 
+  /**
+   * Copies one byte into every lane.
+   *
+   * @param value byte to repeat; only the low 8 bits are used
+   * @return the byte in lane 0 through lane 7
+   */
   public static long broadcastByte(final int value) {
     return (value & 0xFFL) * MASK_01;
   }
 
+  /**
+   * {@code true} when all eight lanes hold the same byte.
+   *
+   * @param planes packed lane word
+   * @return {@code true} when every lane byte is equal
+   */
   public static boolean isUniform(final long planes) {
     return planes == (planes & 0xFFL) * MASK_01;
   }
 
+  /**
+   * {@code true} when both the high and the low address words are uniform.
+   * A graphics read can then use one address for every lane.
+   *
+   * @param highPlanes per-lane high address bytes
+   * @param lowPlanes per-lane low address bytes
+   * @return {@code true} when each word has the same byte in every lane
+   */
   public static boolean isUniformPair(final long highPlanes, final long lowPlanes) {
     return isUniform(highPlanes) && isUniform(lowPlanes);
   }
 
+  /**
+   * The byte stored for one lane.
+   *
+   * @param planes packed lane word
+   * @param plane lane 0–7
+   * @return the lane byte, 0–255
+   * @throws IndexOutOfBoundsException if {@code plane} is outside 0–7
+   */
   public static int extractPlaneByte(final long planes, final int plane) {
     return (int) ((planes >>> (checkIndex(plane, LANES) << 3)) & 0xFFL);
   }
 
+  /**
+   * Replaces one lane and leaves the other seven unchanged.
+   *
+   * @param planes packed lane word
+   * @param plane lane 0–7
+   * @param value new lane byte; only the low 8 bits are used
+   * @return the word with that lane replaced
+   * @throws IndexOutOfBoundsException if {@code plane} is outside 0–7
+   */
   public static long replacePlaneByte(final long planes, final int plane, final int value) {
     final int shift = checkIndex(plane, LANES) << 3;
     return (planes & ~(0xFFL << shift)) | ((value & 0xFFL) << shift);
   }
 
+  /**
+   * Adds the lanes of {@code right} to the lanes of {@code left} as unsigned
+   * bytes. A carry out of a lane is discarded and does not enter the next
+   * lane. The carry flag is not updated.
+   *
+   * @param left packed addend
+   * @param right packed addend
+   * @return the per-lane 8-bit sums
+   */
   public static long add8PreservingCarry(final long left, final long right) {
     return ((left & MASK_7F) + (right & MASK_7F)) ^ ((left ^ right) & MASK_80);
   }
 
+  /** Adds one to every lane. Carry out of a lane is discarded. */
   public static long inc8(final long value) {
     return add8PreservingCarry(value, MASK_01);
   }
 
+  /** Subtracts one from every lane. Borrow out of a lane is discarded. */
   public static long dec8(final long value) {
     return add8PreservingCarry(value, MASK_ALL);
   }
 
+  /**
+   * Leveled maximum of two packed words.
+   *
+   * <p>Lanes are examined from 7 down to 0. For each bit, the highest lane in
+   * which the two words differ selects the side that has 1 in that bit. The
+   * resulting bit mask is applied to every lane, so the eight result bytes
+   * are not eight independent maxima.
+   *
+   * @param leftPlanes packed left word
+   * @param rightPlanes packed right word
+   * @return the selected bits, with the same choice repeated on every lane
+   */
   public static long maxPixelPlanes(final long leftPlanes, final long rightPlanes) {
     final long leftGreaterMask = compareLeftGreaterMask(leftPlanes, rightPlanes);
     return (leftPlanes & leftGreaterMask) | (rightPlanes & ~leftGreaterMask);
   }
 
+  /**
+   * Leveled minimum of two packed words. The comparison is the one described
+   * by {@link #maxPixelPlanes}: a bit taken from the greater side there is
+   * taken from the other side here.
+   *
+   * @param leftPlanes packed left word
+   * @param rightPlanes packed right word
+   * @return the selected bits, with the same choice repeated on every lane
+   */
   public static long minPixelPlanes(final long leftPlanes, final long rightPlanes) {
     final long leftGreaterMask = compareLeftGreaterMask(leftPlanes, rightPlanes);
     return (rightPlanes & leftGreaterMask) | (leftPlanes & ~leftGreaterMask);
@@ -132,14 +235,21 @@ public final class Z80Gfx {
     return broadcastByte(leftGreater);
   }
 
+  /** Clears bit {@code bit} in every lane. {@code bit} is 0–7. */
   public static long doRes(final int bit, final long value) {
     return value & broadcastByte(~(1 << bit) & 0xFF);
   }
 
+  /** Sets bit {@code bit} in every lane. {@code bit} is 0–7. */
   public static long doSet(final int bit, final long value) {
     return value | broadcastByte(1 << bit);
   }
 
+  /**
+   * Reset state of the accumulators and carries: every lane of A and A' is
+   * {@code 0xFF}, and every lane carry is set. Matches a Z80 reset, which
+   * sets A and F to {@code 0xFF}.
+   */
   public void resetAccumulatorAndCarry() {
     this.regA = MASK_ALL;
     this.altA = MASK_ALL;
@@ -147,6 +257,13 @@ public final class Z80Gfx {
     this.altFlagC = MASK_01;
   }
 
+  /**
+   * Copies the lanes, the leveled-operation flags and the screen-XOR buffer.
+   * The XOR tables are cloned, so later updates on either side stay separate.
+   *
+   * @param source lanes to copy, not {@code null}
+   * @throws NullPointerException if {@code source} is {@code null}
+   */
   public void copyFrom(final Z80Gfx source) {
     requireNonNull(source, "source must not be null");
     this.regA = source.regA;
@@ -183,6 +300,14 @@ public final class Z80Gfx {
     this.xorValid = source.xorValid == null ? null : source.xorValid.clone();
   }
 
+  /**
+   * Copies the main CPU's registers into every lane. IX and IY are split into
+   * their high and low bytes. Carry is taken from the main F and F' and is
+   * therefore the same in every lane after this call.
+   *
+   * @param mainCpu CPU whose registers are broadcast, not {@code null}
+   * @throws NullPointerException if {@code mainCpu} is {@code null}
+   */
   public void syncFromMain(final Z80 mainCpu) {
     requireNonNull(mainCpu, "mainCpu must not be null");
     this.regA = broadcastByte(mainCpu.getRegister(Z80.REG_A, false));
@@ -224,12 +349,27 @@ public final class Z80Gfx {
     return this.leveledAnd;
   }
 
+  /**
+   * Selects the leveled form of {@code XOR}, {@code OR} and {@code AND}.
+   * A flag left clear keeps the ordinary bitwise operation on the packed words.
+   *
+   * @param xor {@code XOR} uses the leveled maximum, except {@code XOR A,A}
+   * @param or {@code OR} uses the leveled maximum
+   * @param and {@code AND} uses the leveled minimum
+   */
   public void setLeveledLogicalOps(final boolean xor, final boolean or, final boolean and) {
     this.leveledXor = xor;
     this.leveledOr = or;
     this.leveledAnd = and;
   }
 
+  /**
+   * Enables or disables the screen-XOR buffer and drops any recorded cells.
+   * Enabling allocates the bitmap tables. Disabling keeps the tables but
+   * {@link #armScreenXor} then ignores new XOR operations.
+   *
+   * @param enabled {@code true} to record and restore repeated screen XORs
+   */
   public void setScreenXorBuffered(final boolean enabled) {
     this.screenXorBuffered = enabled;
     this.clearScreenXorBuffer();
@@ -238,6 +378,7 @@ public final class Z80Gfx {
     }
   }
 
+  /** Drops the armed XOR and every recorded bitmap cell. */
   public void clearScreenXorBuffer() {
     this.screenXorArmed = false;
     if (this.xorValid != null) {
@@ -247,10 +388,22 @@ public final class Z80Gfx {
     }
   }
 
+  /**
+   * Cancels a XOR that was armed and not yet stored. Called when the next
+   * instruction is not the matching screen store.
+   */
   public void disarmScreenXor() {
     this.screenXorArmed = false;
   }
 
+  /**
+   * Arms a screen XOR if buffering is on and {@code address} is in the bitmap
+   * ({@code 0x4000}–{@code 0x57FF}). The current lane accumulators are the key.
+   * Outside that range, or with buffering off, any pending XOR is disarmed.
+   *
+   * @param address address of the bitmap byte about to be updated
+   * @param memoryBefore graphics word at {@code address} before the XOR
+   */
   public void armScreenXor(final int address, final long memoryBefore) {
     this.screenXorArmed = false;
     if (!this.screenXorBuffered || address < SCREEN_XOR_BASE || address > SCREEN_XOR_LAST) {
@@ -264,6 +417,19 @@ public final class Z80Gfx {
     this.screenXorKey = this.regA;
   }
 
+  /**
+   * Applies an armed screen XOR to one address and disarms it.
+   *
+   * <p>For each lane, a repeated XOR with the same accumulator key restores
+   * the graphics byte saved by the previous XOR at this cell. A different key
+   * stores {@code xorResult} for that lane and remembers the byte that was
+   * there before, together with the new key. A different address, or no armed
+   * XOR, returns {@code xorResult} unchanged.
+   *
+   * @param address address being stored
+   * @param xorResult graphics word produced by the XOR
+   * @return the word that should be written
+   */
   public long consumeScreenXor(final int address, final long xorResult) {
     if (!this.screenXorArmed) {
       return xorResult;
@@ -313,6 +479,7 @@ public final class Z80Gfx {
     this.xorValid = new byte[SCREEN_XOR_CELLS];
   }
 
+  /** Packed A. {@link #getRegB()} through {@link #getRegL()} use the same lane layout. */
   public long getRegA() {
     return this.regA;
   }
@@ -349,26 +516,62 @@ public final class Z80Gfx {
     return this.regL;
   }
 
+  /**
+   * Per-lane carry. Bit 0 of each lane byte is that lane's carry; the other
+   * bits of the byte are clear.
+   */
   public long getFlagC() {
     return this.flagC;
   }
 
+  /**
+   * Graphics word of the value just read from a register or from memory.
+   * The following ALU operation or store consumes it.
+   */
   public long getOperand() {
     return this.operand;
   }
 
+  /** Remembers the graphics word of a value that was just read. */
   public void latchOperand(final long value) {
     this.operand = value;
   }
 
+  /**
+   * Flags word for a stack push or a lane read of F. Every lane receives
+   * {@code mainFlags} with its carry bit cleared, then bit 0 is replaced by
+   * this lane's carry.
+   *
+   * @param mainFlags flags from the main CPU, including its own carry
+   * @return eight flag bytes, differing only in bit 0
+   */
   public long buildFlagsPlanes(final int mainFlags) {
     return broadcastByte(mainFlags & ~Z80.FLAG_C) | this.flagC;
   }
 
+  /**
+   * Keeps bit 0 of each lane as the new carry and discards the other flag bits.
+   * Used when F is popped or written: the main CPU keeps S, Z, H, P/V and N.
+   *
+   * @param flagsPlanes flag bytes whose bit 0 is the carry to store
+   */
   public void setCarryFromFlagsPlanes(final long flagsPlanes) {
     this.flagC = flagsPlanes & MASK_01;
   }
 
+  /**
+   * Register word selected by a Z80 operand code.
+   *
+   * <p>Codes 0–3 are B, C, D and E. Code 4 is H, IXH or IYH and code 5 is L,
+   * IXL or IYL, chosen by {@code normalizedPrefix}: 0 for the main pair,
+   * {@code 0xDD} for IX and {@code 0xFD} for IY. Code 7 is A. Code 6 is a
+   * memory operand and is not accepted here.
+   *
+   * @param regCode operand field from the opcode, 0–5 or 7
+   * @param normalizedPrefix 0, {@code 0xDD} or {@code 0xFD}
+   * @return the packed register
+   * @throws IllegalArgumentException if the code or the prefix is not one of those
+   */
   public long readReg8ByOpcodeIndex(final int regCode, final int normalizedPrefix) {
     return switch (regCode) {
       case 0 -> this.regB;
@@ -392,6 +595,21 @@ public final class Z80Gfx {
     };
   }
 
+  /**
+   * Writes a register selected by the same codes as
+   * {@link #readReg8ByOpcodeIndex}.
+   *
+   * <p>When {@code indexedCb} is set, codes 4 and 5 write H and L even if the
+   * prefix is {@code 0xDD} or {@code 0xFD}. That is the undocumented
+   * {@code DDCB} and {@code FDCB} form, which names the main registers rather
+   * than the index halves.
+   *
+   * @param regCode operand field from the opcode, 0–5 or 7
+   * @param normalizedPrefix 0, {@code 0xDD} or {@code 0xFD}
+   * @param indexedCb {@code true} for a {@code DDCB} or {@code FDCB} register write
+   * @param value packed lane word to store
+   * @throws IllegalArgumentException if the code or the prefix is not valid
+   */
   public void writeReg8ByOpcodeIndex(
       final int regCode,
       final int normalizedPrefix,
@@ -430,6 +648,18 @@ public final class Z80Gfx {
     }
   }
 
+  /**
+   * High byte of a register pair.
+   *
+   * <p>Index 0 is B, 1 is D and 2 is H, IXH or IYH according to
+   * {@code normalizedPrefix}. Index 3 is the main CPU's SP, copied into every
+   * lane: SP is not stored per lane.
+   *
+   * @param pairIndex 0–3, the pair field of the opcode
+   * @param normalizedPrefix 0, {@code 0xDD} or {@code 0xFD}; used only for index 2
+   * @param mainSp current SP of the main CPU, used only for index 3
+   * @return the packed high bytes
+   */
   public long readPairHigh(final int pairIndex, final int normalizedPrefix, final int mainSp) {
     return switch (pairIndex) {
       case 0 -> this.regB;
@@ -440,6 +670,16 @@ public final class Z80Gfx {
     };
   }
 
+  /**
+   * Low byte of a register pair. The indexes are those of
+   * {@link #readPairHigh}: C, E, L or the index low byte, and the low byte of
+   * the main SP for index 3.
+   *
+   * @param pairIndex 0–3
+   * @param normalizedPrefix 0, {@code 0xDD} or {@code 0xFD}; used only for index 2
+   * @param mainSp current SP of the main CPU, used only for index 3
+   * @return the packed low bytes
+   */
   public long readPairLow(final int pairIndex, final int normalizedPrefix, final int mainSp) {
     return switch (pairIndex) {
       case 0 -> this.regC;
@@ -450,6 +690,15 @@ public final class Z80Gfx {
     };
   }
 
+  /**
+   * Writes both bytes of a pair. Index 3 is SP and is ignored, because the
+   * main CPU owns SP.
+   *
+   * @param pairIndex 0–3
+   * @param normalizedPrefix 0, {@code 0xDD} or {@code 0xFD}; used only for index 2
+   * @param highPlanes packed high bytes
+   * @param lowPlanes packed low bytes
+   */
   public void writePair(
       final int pairIndex,
       final int normalizedPrefix,
@@ -472,6 +721,14 @@ public final class Z80Gfx {
     }
   }
 
+  /**
+   * High byte pushed by {@code PUSH}. Indexes 0–2 are the same pairs as
+   * {@link #readPairHigh}. Index 3 is AF, so the high byte is A.
+   *
+   * @param pairIndex 0–3
+   * @param normalizedPrefix 0, {@code 0xDD} or {@code 0xFD}; used only for index 2
+   * @return the packed high bytes
+   */
   public long readStackPairHigh(final int pairIndex, final int normalizedPrefix) {
     return switch (pairIndex) {
       case 0 -> this.regB;
@@ -482,6 +739,16 @@ public final class Z80Gfx {
     };
   }
 
+  /**
+   * Low byte pushed by {@code PUSH}. Index 3 is F: the main flags with each
+   * lane's own carry in bit 0. The other indexes are the low bytes of BC, DE
+   * and HL or the index.
+   *
+   * @param pairIndex 0–3
+   * @param normalizedPrefix 0, {@code 0xDD} or {@code 0xFD}; used only for index 2
+   * @param mainFlags flags of the main CPU, used only for index 3
+   * @return the packed low bytes
+   */
   public long readStackPairLow(
       final int pairIndex,
       final int normalizedPrefix,
@@ -496,6 +763,16 @@ public final class Z80Gfx {
     };
   }
 
+  /**
+   * Writes a pair popped from the stack. Index 3 writes A from
+   * {@code highPlanes} and takes each lane's carry from bit 0 of
+   * {@code lowPlanes}. The other flag bits are left to the main CPU.
+   *
+   * @param pairIndex 0–3
+   * @param normalizedPrefix 0, {@code 0xDD} or {@code 0xFD}; used only for index 2
+   * @param highPlanes packed high bytes
+   * @param lowPlanes packed low bytes
+   */
   public void writeStackPair(
       final int pairIndex,
       final int normalizedPrefix,
@@ -520,6 +797,13 @@ public final class Z80Gfx {
     }
   }
 
+  /**
+   * Increments a register pair in every lane. Index 3 is SP and is ignored.
+   * Carry between the low and high byte stays inside the lane.
+   *
+   * @param pairIndex 0–3
+   * @param normalizedPrefix 0, {@code 0xDD} or {@code 0xFD}; used only for index 2
+   */
   public void incPair(final int pairIndex, final int normalizedPrefix) {
     if (pairIndex == 3) {
       return;
@@ -533,6 +817,12 @@ public final class Z80Gfx {
     this.writePair(pairIndex, normalizedPrefix, newHigh, newLow);
   }
 
+  /**
+   * Decrements a register pair in every lane. Index 3 is SP and is ignored.
+   *
+   * @param pairIndex 0–3
+   * @param normalizedPrefix 0, {@code 0xDD} or {@code 0xFD}; used only for index 2
+   */
   public void decPair(final int pairIndex, final int normalizedPrefix) {
     if (pairIndex == 3) {
       return;
@@ -545,6 +835,15 @@ public final class Z80Gfx {
     this.writePair(pairIndex, normalizedPrefix, newHigh, newLow);
   }
 
+  /**
+   * Adds a pair to HL, IX or IY in every lane and records the carry out of
+   * each byte in {@link #getFlagC()}. The high-byte addition uses the carry
+   * produced by the low byte. Index 3 reads the main SP.
+   *
+   * @param pairIndex 0–3, the source pair
+   * @param normalizedPrefix 0, {@code 0xDD} or {@code 0xFD}; selects HL, IX or IY as the destination
+   * @param mainSp current SP, used when {@code pairIndex} is 3
+   */
   public void addHlPair(final int pairIndex, final int normalizedPrefix, final int mainSp) {
     final long dstHigh = this.readIndexOrHlHigh(normalizedPrefix);
     final long dstLow = this.readIndexOrHlLow(normalizedPrefix);
@@ -556,6 +855,13 @@ public final class Z80Gfx {
     this.writeIndexOrHl(normalizedPrefix, resHigh, resLow);
   }
 
+  /**
+   * Adds a pair and the current per-lane carry to HL. IX and IY are not
+   * affected: {@code ADC HL,} always names HL. The new carry is kept per lane.
+   *
+   * @param pairIndex 0–3
+   * @param mainSp current SP, used when {@code pairIndex} is 3
+   */
   public void adcHlPair(final int pairIndex, final int mainSp) {
     final long srcHigh = this.readPairHigh(pairIndex, 0x00, mainSp);
     final long srcLow = this.readPairLow(pairIndex, 0x00, mainSp);
@@ -566,6 +872,13 @@ public final class Z80Gfx {
     this.regL = resLow;
   }
 
+  /**
+   * Subtracts a pair and the current per-lane carry from HL. The new borrow
+   * is stored as the lane carry.
+   *
+   * @param pairIndex 0–3
+   * @param mainSp current SP, used when {@code pairIndex} is 3
+   */
   public void sbcHlPair(final int pairIndex, final int mainSp) {
     final long srcHigh = this.readPairHigh(pairIndex, 0x00, mainSp);
     final long srcLow = this.readPairLow(pairIndex, 0x00, mainSp);
@@ -576,6 +889,7 @@ public final class Z80Gfx {
     this.regL = resLow;
   }
 
+  /** Exchanges A with A' and the current carry with the alternate carry. */
   public void exchangeAf() {
     final long tmpA = this.regA;
     this.regA = this.altA;
@@ -586,6 +900,7 @@ public final class Z80Gfx {
     this.altFlagC = tmpC;
   }
 
+  /** Exchanges B–L with their alternates. A and carry are exchanged by {@link #exchangeAf()}. */
   public void exchangeAllGp() {
     long tmp = this.regB;
     this.regB = this.altB;
@@ -612,6 +927,7 @@ public final class Z80Gfx {
     this.altL = tmp;
   }
 
+  /** Exchanges DE with HL in every lane. */
   public void exchangeDeHl() {
     long tmp = this.regD;
     this.regD = this.regH;
@@ -622,46 +938,61 @@ public final class Z80Gfx {
     this.regL = tmp;
   }
 
+  /** Rotates A left through itself and stores the outgoing bit 7 as the lane carry. */
   public void doRlca() {
     final long carry = (this.regA >>> 7) & MASK_01;
     this.regA = ((this.regA << 1) & MASK_FE) | carry;
     this.flagC = carry;
   }
 
+  /** Rotates A right through itself and stores the outgoing bit 0 as the lane carry. */
   public void doRrca() {
     final long carry = this.regA & MASK_01;
     this.regA = ((this.regA >>> 1) & MASK_7F) | (carry << 7);
     this.flagC = carry;
   }
 
+  /** Rotates A left through the lane carry. */
   public void doRla() {
     final long carry = (this.regA >>> 7) & MASK_01;
     this.regA = ((this.regA << 1) & MASK_FE) | this.flagC;
     this.flagC = carry;
   }
 
+  /** Rotates A right through the lane carry. */
   public void doRra() {
     final long carry = this.regA & MASK_01;
     this.regA = ((this.regA >>> 1) & MASK_7F) | (this.flagC << 7);
     this.flagC = carry;
   }
 
+  /** Inverts every bit of A in every lane. */
   public void doCpl() {
     this.regA = ~this.regA;
   }
 
+  /** Sets the carry of every lane. */
   public void doScf() {
     this.flagC = MASK_01;
   }
 
+  /** Inverts the carry of every lane. */
   public void doCcf() {
     this.flagC ^= MASK_01;
   }
 
+  /** Replaces A with its two's complement in every lane and records the borrow. */
   public void doNeg() {
     this.regA = this.sub8UpdatingCarry(0L, this.regA, 0L);
   }
 
+  /**
+   * Decimal-adjusts A in every lane. Half-carry and the subtract flag come
+   * from the main CPU and are therefore the same for every lane. Carry in and
+   * the adjusted value are per lane, and the resulting carry is stored per lane.
+   *
+   * @param mainFlagsBeforeDaa main F before {@code DAA}, supplying H and N
+   */
   public void doDaa(final int mainFlagsBeforeDaa) {
     final boolean halfCarry = (mainFlagsBeforeDaa & Z80.FLAG_H) != 0;
     final boolean subtract = (mainFlagsBeforeDaa & Z80.FLAG_N) != 0;
@@ -686,6 +1017,22 @@ public final class Z80Gfx {
     this.flagC = nextC;
   }
 
+  /**
+   * ALU operation on A. The operation codes are the Z80 ALU field: 0 add,
+   * 1 add with carry, 2 subtract, 3 subtract with carry, 4 and, 5 xor, 6 or,
+   * 7 compare. Compare updates the lane carry and does not write A.
+   *
+   * <p>When the matching leveled flag is set, AND uses {@link #minPixelPlanes},
+   * OR uses {@link #maxPixelPlanes}, and XOR does too unless {@code regCode}
+   * is 7 ({@code XOR A}), which yields zero. Otherwise the operation is the
+   * ordinary bitwise one on the packed words. Add and subtract always work
+   * per lane and update the lane carry.
+   *
+   * @param op ALU field, 0–7
+   * @param regCode source register code; only 7 is special, for leveled {@code XOR A}
+   * @param value packed operand
+   * @throws IllegalArgumentException if {@code op} is outside 0–7
+   */
   public void doAluAccumulator(final int op, final int regCode, final long value) {
     switch (op) {
       case 0 -> this.regA = this.add8UpdatingCarry(this.regA, value, 0L);
@@ -711,6 +1058,19 @@ public final class Z80Gfx {
     }
   }
 
+  /**
+   * Shifts one packed word and stores the outgoing bit as the lane carry.
+   * The codes follow the CB shift field: 0 rotate left circular, 1 rotate
+   * right circular, 2 rotate left through carry, 3 rotate right through carry,
+   * 4 shift left arithmetic, 5 shift right arithmetic, 6 shift left and set
+   * bit 0, 7 shift right logical. The shifted word is returned and is not
+   * written back to a register here.
+   *
+   * @param op shift field, 0–7
+   * @param value packed word to shift
+   * @return the shifted lanes
+   * @throws IllegalArgumentException if {@code op} is outside 0–7
+   */
   public long doRollShift(final int op, final long value) {
     return switch (op) {
       case 0 -> {
@@ -755,18 +1115,45 @@ public final class Z80Gfx {
     };
   }
 
+  /**
+   * {@code RRD} on every lane. The low nibble of A and the memory byte rotate
+   * right by one nibble. The high nibble of A stays in place, so the old low
+   * nibble of memory enters A and the old low nibble of A enters the high
+   * nibble of memory.
+   *
+   * @param memPlanes packed memory bytes
+   * @return the memory bytes to write back
+   */
   public long doRrd(final long memPlanes) {
     final long nextMem = ((this.regA & MASK_0F) << 4) | ((memPlanes >>> 4) & MASK_0F);
     this.regA = (this.regA & MASK_F0) | (memPlanes & MASK_0F);
     return nextMem;
   }
 
+  /**
+   * {@code RLD} on every lane. The low nibble of A and the memory byte rotate
+   * left by one nibble. The high nibble of A stays in place, so the old high
+   * nibble of memory enters A and the old low nibble of A enters the low
+   * nibble of memory.
+   *
+   * @param memPlanes packed memory bytes
+   * @return the memory bytes to write back
+   */
   public long doRld(final long memPlanes) {
     final long nextMem = ((memPlanes << 4) & MASK_F0) | (this.regA & MASK_0F);
     this.regA = (this.regA & MASK_F0) | ((memPlanes >>> 4) & MASK_0F);
     return nextMem;
   }
 
+  /**
+   * Lane half of {@code INI} or {@code IND}. HL is incremented or decremented
+   * per lane, B is decremented per lane, and the lane carry is set when
+   * {@code portData + C + delta} wraps in that lane. The port byte itself is
+   * the one read by the main CPU and is shared.
+   *
+   * @param portData byte read from the port, 0–255
+   * @param increment {@code true} for {@code INI}, {@code false} for {@code IND}
+   */
   public void doIniInd(final int portData, final boolean increment) {
     if (increment) {
       this.incPair(2, 0x00);
@@ -788,6 +1175,14 @@ public final class Z80Gfx {
     this.flagC = nextC;
   }
 
+  /**
+   * Lane half of {@code OUTI} or {@code OUTD}. B is decremented and HL moves
+   * per lane. The lane carry is set when the sum of that lane's memory byte
+   * and L wraps.
+   *
+   * @param memPlanes packed byte read from HL before the pointer moves
+   * @param increment {@code true} for {@code OUTI}, {@code false} for {@code OUTD}
+   */
   public void doOutiOutd(final long memPlanes, final boolean increment) {
     this.regB = dec8(this.regB);
     if (increment) {
@@ -808,6 +1203,22 @@ public final class Z80Gfx {
     this.flagC = nextC;
   }
 
+  /**
+   * One lane of a register, for a debugger or a snapshot.
+   *
+   * <p>PC, SP, I and R are read from {@code mainCpu} and are the same for
+   * every lane. F is the main flags with bit 0 replaced by this lane's carry.
+   * IX and IY are assembled from this lane's high and low bytes. A–L come
+   * from this lane, or from its alternate bank when {@code alt} is set.
+   *
+   * @param plane lane 0–7
+   * @param reg a {@link Z80} {@code REG_*} id
+   * @param alt {@code true} for the alternate bank
+   * @param mainCpu CPU that owns PC, SP, I, R and the shared flags
+   * @return the register value, 0–255, or 0–65535 for IX and IY
+   * @throws IndexOutOfBoundsException if {@code plane} is outside 0–7
+   * @throws IllegalArgumentException if {@code reg} is not a lane or shared register
+   */
   public int getRegister(final int plane, final int reg, final boolean alt, final Z80 mainCpu) {
     checkIndex(plane, LANES);
     return switch (reg) {
@@ -829,6 +1240,17 @@ public final class Z80Gfx {
     };
   }
 
+  /**
+   * Writes one lane of a register. PC, SP, I and R are rejected because the
+   * main CPU owns them. Writing F stores only bit 0, as this lane's carry.
+   *
+   * @param plane lane 0–7
+   * @param reg a lane register id, including IX, IY and F
+   * @param value new value; a 16-bit value is used for IX and IY
+   * @param alt {@code true} to write the alternate bank
+   * @throws IndexOutOfBoundsException if {@code plane} is outside 0–7
+   * @throws IllegalArgumentException if {@code reg} is not stored per lane
+   */
   public void setRegister(final int plane, final int reg, final int value, final boolean alt) {
     checkIndex(plane, LANES);
     switch (reg) {
@@ -900,6 +1322,15 @@ public final class Z80Gfx {
     }
   }
 
+  /**
+   * One lane of AF, BC, DE or HL. F is assembled as in {@link #getRegister}.
+   *
+   * @param plane lane 0–7
+   * @param regPair {@link Z80#REGPAIR_AF}, {@link Z80#REGPAIR_BC}, {@link Z80#REGPAIR_DE} or {@link Z80#REGPAIR_HL}
+   * @param alt {@code true} for the alternate bank
+   * @param mainCpu CPU that owns the shared flag bits
+   * @return the pair, high byte in bits 8–15
+   */
   public int getRegisterPair(final int plane, final int regPair, final boolean alt,
                              final Z80 mainCpu) {
     checkIndex(plane, LANES);
@@ -916,6 +1347,15 @@ public final class Z80Gfx {
     };
   }
 
+  /**
+   * Writes one lane of AF, BC, DE or HL. The low byte of AF updates only this
+   * lane's carry.
+   *
+   * @param plane lane 0–7
+   * @param regPair {@link Z80#REGPAIR_AF}, {@link Z80#REGPAIR_BC}, {@link Z80#REGPAIR_DE} or {@link Z80#REGPAIR_HL}
+   * @param value pair value, high byte in bits 8–15
+   * @param alt {@code true} to write the alternate bank
+   */
   public void setRegisterPair(final int plane, final int regPair, final int value,
                               final boolean alt) {
     final int hi = (value >>> 8) & 0xFF;
