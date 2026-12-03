@@ -866,10 +866,8 @@ public final class Z80Gfx {
     final long srcHigh = this.readPairHigh(pairIndex, 0x00, mainSp);
     final long srcLow = this.readPairLow(pairIndex, 0x00, mainSp);
 
-    final long resLow = this.add8UpdatingCarry(this.regL, srcLow, this.flagC);
-    final long resHigh = this.add8UpdatingCarry(this.regH, srcHigh, this.flagC);
-    this.regH = resHigh;
-    this.regL = resLow;
+    this.regH = this.add8UpdatingCarry(this.regH, srcHigh, this.flagC);
+    this.regL = this.add8UpdatingCarry(this.regL, srcLow, this.flagC);
   }
 
   /**
@@ -883,10 +881,8 @@ public final class Z80Gfx {
     final long srcHigh = this.readPairHigh(pairIndex, 0x00, mainSp);
     final long srcLow = this.readPairLow(pairIndex, 0x00, mainSp);
 
-    final long resLow = this.sub8UpdatingCarry(this.regL, srcLow, this.flagC);
-    final long resHigh = this.sub8UpdatingCarry(this.regH, srcHigh, this.flagC);
-    this.regH = resHigh;
-    this.regL = resLow;
+    this.regH = this.sub8UpdatingCarry(this.regH, srcHigh, this.flagC);
+    this.regL = this.sub8UpdatingCarry(this.regL, srcLow, this.flagC);
   }
 
   /** Exchanges A with A' and the current carry with the alternate carry. */
