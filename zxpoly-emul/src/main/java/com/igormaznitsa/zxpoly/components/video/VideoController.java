@@ -152,12 +152,21 @@ public final class VideoController extends JComponent
   private final Dimension baseComponentSize;
   private final BufferedImage borderImage;
   private final int[] borderImageRgbData;
+  private final BufferedImage presentedPaperImage;
+  private final int[] presentedPaperRgb;
+  private final BufferedImage presentedBorderImage;
+  private final int[] presentedBorderRgbData;
+  private final BufferedImage filterSourceImage;
+  private final int[] filterSourceRgb;
+  private final BufferedImage filterPresentImage;
+  private final int[] filterPresentRgb;
   private final BorderWidth borderWidth;
   private final boolean virtualKeyboardUndecorated;
   private volatile int currentVideoMode = VIDEOMODE_ZXPOLY_256x192_FLASH_MASK;
   private Dimension size = new Dimension(SCREEN_WIDTH, SCREEN_HEIGHT);
   private volatile float zoom = 1.0f;
   private volatile int portFEw = 0;
+  private volatile int presentedBorderRgb;
   private volatile boolean mouseTrapActive = false;
   private volatile boolean mouseTrapEnabled = false;
   private volatile boolean showVkb = false;
@@ -237,24 +246,28 @@ public final class VideoController extends JComponent
     this.board = board;
     this.modules = board.getModules();
 
-    this.workZxScreenImage =
-        new BufferedImage(SCREEN_WIDTH, SCREEN_HEIGHT, BufferedImage.TYPE_INT_RGB);
-    this.outputZxScreenImage =
-        new BufferedImage(SCREEN_WIDTH, SCREEN_HEIGHT, BufferedImage.TYPE_INT_RGB);
-    this.outputZxScreenImage.setAccelerationPriority(1.0f);
-    this.workZxScreenImage.setAccelerationPriority(1.0f);
-    this.workZxScreenImageRgbData =
-        ((DataBufferInt) this.workZxScreenImage.getRaster().getDataBuffer()).getData();
-    this.outputZxScreenImageRgbData =
-        ((DataBufferInt) this.outputZxScreenImage.getRaster().getDataBuffer()).getData();
+    this.workZxScreenImage = screenImage(SCREEN_WIDTH, SCREEN_HEIGHT, BufferedImage.TYPE_INT_RGB);
+    this.outputZxScreenImage = screenImage(SCREEN_WIDTH, SCREEN_HEIGHT, BufferedImage.TYPE_INT_RGB);
+    this.presentedPaperImage = screenImage(SCREEN_WIDTH, SCREEN_HEIGHT, BufferedImage.TYPE_INT_RGB);
+    this.filterSourceImage = screenImage(SCREEN_WIDTH, SCREEN_HEIGHT, BufferedImage.TYPE_INT_RGB);
+    this.filterPresentImage = screenImage(SCREEN_WIDTH, SCREEN_HEIGHT, BufferedImage.TYPE_INT_ARGB);
+    this.workZxScreenImageRgbData = rgbBank(this.workZxScreenImage);
+    this.outputZxScreenImageRgbData = rgbBank(this.outputZxScreenImage);
+    this.presentedPaperRgb = rgbBank(this.presentedPaperImage);
+    this.filterSourceRgb = rgbBank(this.filterSourceImage);
+    this.filterPresentRgb = rgbBank(this.filterPresentImage);
 
-    this.borderImage = new BufferedImage(
+    this.borderImage = screenImage(
         this.timingProfile.tstatesPerLine,
         this.timingProfile.scanLines,
         BufferedImage.TYPE_INT_RGB);
-    this.borderImage.setAccelerationPriority(1.0f);
-    this.borderImageRgbData =
-        ((DataBufferInt) this.borderImage.getRaster().getDataBuffer()).getData();
+    this.presentedBorderImage = screenImage(
+        this.timingProfile.tstatesPerLine,
+        this.timingProfile.scanLines,
+        BufferedImage.TYPE_INT_RGB);
+    this.borderImageRgbData = rgbBank(this.borderImage);
+    this.presentedBorderRgbData = rgbBank(this.presentedBorderImage);
+    this.presentedBorderRgb = this.resolveBorderRgb();
 
     this.addMouseWheelListener(this);
     this.addMouseListener(new MouseAdapter() {
@@ -277,6 +290,14 @@ public final class VideoController extends JComponent
     });
 
     this.setDoubleBuffered(false);
+  }
+
+  private static BufferedImage screenImage(final int width, final int height, final int type) {
+    return new BufferedImage(width, height, type);
+  }
+
+  private static int[] rgbBank(final BufferedImage image) {
+    return ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
   }
 
   private static int zxPaperOffset(final int lineAddress, final int column) {
@@ -1519,8 +1540,7 @@ public final class VideoController extends JComponent
 
     final PaperLocation paper = this.locatePaper(visibleWidth, visibleHeight);
 
-    this.fillWindowWithBorderColor(g2);
-    this.drawBorder(g2, paper.x(), paper.y());
+    this.paintPresentedBorder(g2, paper.x(), paper.y());
     this.drawBuffer(g2, paper.x(), paper.y(), this.zoom, this.tvFilterChain);
 
     if (this.mouseTrapActive && this.enableMouseTrapIndicator) {
@@ -1561,13 +1581,23 @@ public final class VideoController extends JComponent
     }
   }
 
-  private void fillWindowWithBorderColor(final Graphics2D g2) {
-    g2.setColor(this.windowBorderColor());
-    g2.fillRect(0, 0, this.getWidth(), this.getHeight());
+  private void paintPresentedBorder(
+      final Graphics2D g2,
+      final int screenOffsetX,
+      final int screenOffsetY
+  ) {
+    this.lockOutputImage.lock();
+    try {
+      g2.setColor(this.presentedWindowBorderColor());
+      g2.fillRect(0, 0, this.getWidth(), this.getHeight());
+      this.drawPresentedBorder(g2, screenOffsetX, screenOffsetY);
+    } finally {
+      this.lockOutputImage.unlock();
+    }
   }
 
-  private Color windowBorderColor() {
-    final int rgb = this.resolveBorderRgb();
+  private Color presentedWindowBorderColor() {
+    final int rgb = this.presentedBorderRgb;
     if (rgb != this.cachedWindowBorderRgb) {
       this.cachedWindowBorderRgb = rgb;
       this.cachedWindowBorderColor = new Color(rgb);
@@ -1575,7 +1605,11 @@ public final class VideoController extends JComponent
     return this.cachedWindowBorderColor;
   }
 
-  private void drawBorder(final Graphics2D g2, final int screenOffsetX, final int screenOffsetY) {
+  private void drawPresentedBorder(
+      final Graphics2D g2,
+      final int screenOffsetX,
+      final int screenOffsetY
+  ) {
     final TimingProfile.BorderBlit blit = this.timingProfile.alignBorderToPaper(
         screenOffsetX,
         screenOffsetY,
@@ -1589,7 +1623,7 @@ public final class VideoController extends JComponent
     g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
     g2.clipRect(blit.visibleX(), blit.visibleY(), blit.visibleWidth(), blit.visibleHeight());
     g2.drawImage(
-        this.borderImage,
+        this.presentedBorderImage,
         blit.imageX(),
         blit.imageY(),
         blit.imageWidth(),
@@ -1778,6 +1812,29 @@ public final class VideoController extends JComponent
     return NOTIFICATION_PRESTEP | NOTIFICATION_POSTSTEP;
   }
 
+  public void publishPresentedFrame() {
+    this.flushPendingBorder();
+
+    this.lockOutputImage.lock();
+    try {
+      System.arraycopy(
+          this.outputZxScreenImageRgbData,
+          0,
+          this.presentedPaperRgb,
+          0,
+          this.presentedPaperRgb.length);
+      System.arraycopy(
+          this.borderImageRgbData,
+          0,
+          this.presentedBorderRgbData,
+          0,
+          this.presentedBorderRgbData.length);
+      this.presentedBorderRgb = this.resolveBorderRgb();
+    } finally {
+      this.lockOutputImage.unlock();
+    }
+  }
+
   public void drawBuffer(
       final Graphics2D gfx,
       final int x,
@@ -1786,65 +1843,130 @@ public final class VideoController extends JComponent
       final TvFilterChain filterChain
   ) {
     if (filterChain.isEmpty()) {
-      this.lockOutputImage.lock();
-      try {
-        final float normalZoom = Math.max(1.0f, zoom);
-        if (normalZoom == 1.0f) {
-          gfx.drawImage(this.outputZxScreenImage, null, x, y);
-        } else {
-          gfx.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
-          gfx.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
+      this.drawPresentedPaper(gfx, x, y, zoom);
+      return;
+    }
 
-          gfx.drawImage(this.outputZxScreenImage, x, y, Math.round(SCREEN_WIDTH * normalZoom),
-              Math.round(SCREEN_HEIGHT * normalZoom), null);
-        }
-      } finally {
-        this.lockOutputImage.unlock();
+    final BufferedImage filtered = this.filterPresentedPaper(filterChain, zoom);
+    final Rectangle area = this.drawFilteredImage(gfx, filtered, x, y, zoom);
+    for (final TvFilter filter : filterChain.getFilterChain()) {
+      filter.apply(gfx, area, zoom);
+    }
+  }
+
+  private void drawPresentedPaper(
+      final Graphics2D gfx,
+      final int x,
+      final int y,
+      final float zoom
+  ) {
+    this.lockOutputImage.lock();
+    try {
+      this.drawScaledImage(gfx, this.presentedPaperImage, x, y, zoom);
+    } finally {
+      this.lockOutputImage.unlock();
+    }
+  }
+
+  private BufferedImage filterPresentedPaper(final TvFilterChain filterChain, final float zoom) {
+    final int borderArgbColor = this.copyPresentedPaperForFilter();
+
+    synchronized (TvFilter.RASTER_LOCK) {
+      final TvFilter[] filters = filterChain.getFilterChain();
+      BufferedImage processed = this.filterSourceImage;
+      for (int i = 0; i < filters.length; i++) {
+        processed = filters[i].apply(processed, zoom, borderArgbColor, i == 0);
       }
-    } else {
-      final int borderArgbColor = this.borderImageRgbData[this.borderImageRgbData.length / 2];
-      final Rectangle area;
-      final TvFilter[] tvFilters = filterChain.getFilterChain();
-      BufferedImage postProcessedImage;
+      return this.copyFilterResult(processed);
+    }
+  }
 
-      this.lockOutputImage.lock();
-      try {
-        postProcessedImage =
-            tvFilters[0].apply(this.outputZxScreenImage, zoom, borderArgbColor, true);
-      } finally {
-        this.lockOutputImage.unlock();
+  private int copyPresentedPaperForFilter() {
+    this.lockOutputImage.lock();
+    try {
+      System.arraycopy(
+          this.presentedPaperRgb,
+          0,
+          this.filterSourceRgb,
+          0,
+          this.filterSourceRgb.length);
+      return this.presentedBorderRgbData[this.presentedBorderRgbData.length / 2];
+    } finally {
+      this.lockOutputImage.unlock();
+    }
+  }
+
+  private BufferedImage copyFilterResult(final BufferedImage processed) {
+    if (processed.getWidth() == SCREEN_WIDTH
+        && processed.getHeight() == SCREEN_HEIGHT
+        && processed.getRaster().getDataBuffer() instanceof DataBufferInt) {
+      final int[] source = ((DataBufferInt) processed.getRaster().getDataBuffer()).getData();
+      if (source == this.filterPresentRgb) {
+        return this.filterPresentImage;
       }
-
-      for (int i = 1; i < tvFilters.length; i++) {
-        postProcessedImage = tvFilters[i].apply(postProcessedImage, zoom, borderArgbColor, false);
-      }
-      if (zoom == 1.0f) {
-        area = new Rectangle(x, y, 512, 384);
-        gfx.drawImage(postProcessedImage, null, x, y);
-      } else {
-        final boolean sizeChangedDuringPostprocessing =
-            postProcessedImage.getWidth() != this.outputZxScreenImage.getWidth();
-
-        if (sizeChangedDuringPostprocessing) {
-          gfx.drawImage(postProcessedImage, null, x, y);
-          area = new Rectangle(x, y, 512, 384);
-        } else {
-          final float normalizedZoom = Math.max(1.0f, zoom);
-          gfx.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
-          gfx.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
-
-          area = new Rectangle(x, y, Math.round(SCREEN_WIDTH * normalizedZoom),
-              Math.round(SCREEN_HEIGHT * normalizedZoom));
-
-          gfx.drawImage(postProcessedImage, x, y, area.width,
-              area.height, null);
-        }
-      }
-
-      for (final TvFilter filter : tvFilters) {
-        filter.apply(gfx, area, zoom);
+      if (source.length == this.filterPresentRgb.length) {
+        System.arraycopy(source, 0, this.filterPresentRgb, 0, source.length);
+        return this.filterPresentImage;
       }
     }
+
+    final BufferedImage copy =
+        new BufferedImage(processed.getWidth(), processed.getHeight(), processed.getType());
+    final Graphics2D graphics = copy.createGraphics();
+    try {
+      graphics.drawImage(processed, 0, 0, null);
+    } finally {
+      graphics.dispose();
+    }
+    return copy;
+  }
+
+  private void drawScaledImage(
+      final Graphics2D gfx,
+      final BufferedImage image,
+      final int x,
+      final int y,
+      final float zoom
+  ) {
+    final float normalZoom = Math.max(1.0f, zoom);
+    if (normalZoom == 1.0f) {
+      gfx.drawImage(image, null, x, y);
+      return;
+    }
+
+    gfx.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+    gfx.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
+    gfx.drawImage(
+        image,
+        x,
+        y,
+        Math.round(SCREEN_WIDTH * normalZoom),
+        Math.round(SCREEN_HEIGHT * normalZoom),
+        null);
+  }
+
+  private Rectangle drawFilteredImage(
+      final Graphics2D gfx,
+      final BufferedImage image,
+      final int x,
+      final int y,
+      final float zoom
+  ) {
+    if (zoom == 1.0f || image.getWidth() != SCREEN_WIDTH) {
+      gfx.drawImage(image, null, x, y);
+      return new Rectangle(x, y, SCREEN_WIDTH, SCREEN_HEIGHT);
+    }
+
+    final float normalizedZoom = Math.max(1.0f, zoom);
+    gfx.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+    gfx.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
+    final Rectangle area = new Rectangle(
+        x,
+        y,
+        Math.round(SCREEN_WIDTH * normalizedZoom),
+        Math.round(SCREEN_HEIGHT * normalizedZoom));
+    gfx.drawImage(image, x, y, area.width, area.height, null);
+    return area;
   }
 
   @Override
@@ -2037,6 +2159,7 @@ public final class VideoController extends JComponent
 
   private void doImmediatePaint() {
     this.paintImmediately(0, 0, this.getWidth(), this.getHeight());
+    Toolkit.getDefaultToolkit().sync();
   }
 
   public void notifyRepaint() {
@@ -2057,7 +2180,8 @@ public final class VideoController extends JComponent
       } catch (final InterruptedException ex) {
         Thread.currentThread().interrupt();
       } catch (final InvocationTargetException ex) {
-        // DO NOTHING
+        final Throwable failure = ex.getCause() == null ? ex : ex.getCause();
+        log.log(Level.WARNING, "screen paint failed", failure);
       }
     }
   }

@@ -1,0 +1,157 @@
+/*
+ * Copyright (C) 2026 Igor Maznitsa
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+package com.igormaznitsa.zxpoly.components.video.tvfilters;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
+import java.util.Arrays;
+import org.junit.Test;
+
+public class TvFilterOldTvTest {
+
+  private static int red(final int rgb) {
+    return (rgb >> 16) & 0xFF;
+  }
+
+  private static int green(final int rgb) {
+    return (rgb >> 8) & 0xFF;
+  }
+
+  private static int blue(final int rgb) {
+    return rgb & 0xFF;
+  }
+
+  @Test
+  public void testPalTubeKeepsHueAndOpensAScanGap() {
+    final BufferedImage red = this.filled(0xFFFF0000);
+    TvFilterOldTv.getInstance().apply(red, 1.0f, 0xFFFF0000, false);
+    final int redBeam = red.getRGB(256, 100);
+    assertTrue(red(redBeam) > 200 && green(redBeam) < 40 && blue(redBeam) < 40);
+
+    final BufferedImage white = this.filled(0xFFFFFFFF);
+    TvFilterOldTv.getInstance().apply(white, 1.0f, 0xFFFFFFFF, false);
+    final int beam = white.getRGB(256, 100);
+    final int gap = white.getRGB(256, 101);
+    assertTrue(green(gap) < green(beam) * 3 / 4);
+    assertTrue(green(gap) > green(beam) / 3);
+  }
+
+  @Test
+  public void testHanoverBarsFlipOnAlternatePalLines() {
+    final BufferedImage image = this.filled(0xFFFF0000);
+    final int[] pixels = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+    for (int y = 0; y < 384; y++) {
+      for (int x = 256; x < 512; x++) {
+        pixels[y * 512 + x] = 0xFF0000FF;
+      }
+    }
+    TvFilterOldTv.getInstance().apply(image, 1.0f, 0xFFFF0000, false);
+
+    final int evenLine = image.getRGB(270, 100);
+    final int oddLine = image.getRGB(270, 102);
+    assertTrue(Math.abs(red(evenLine) - red(oddLine)) > 6
+        || Math.abs(green(evenLine) - green(oddLine)) > 6
+        || Math.abs(blue(evenLine) - blue(oddLine)) > 6);
+  }
+
+  @Test
+  public void testFineDetailPicksUpChroma() {
+    final BufferedImage image = this.filled(0xFF000000);
+    final int[] pixels = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+    for (int y = 0; y < 384; y++) {
+      for (int x = 0; x < 512; x++) {
+        pixels[y * 512 + x] = ((x >>> 1) & 1) == 0 ? 0xFFFFFFFF : 0xFF000000;
+      }
+    }
+    TvFilterOldTv.getInstance().apply(image, 1.0f, 0xFF000000, false);
+
+    int spread = 0;
+    for (int x = 200; x < 232; x++) {
+      final int pixel = image.getRGB(x, 100);
+      final int max = Math.max(red(pixel), Math.max(green(pixel), blue(pixel)));
+      final int min = Math.min(red(pixel), Math.min(green(pixel), blue(pixel)));
+      spread += max - min;
+    }
+    assertTrue(spread / 32 > 8);
+  }
+
+  @Test
+  public void testByteRasterMatchesTheScreen() {
+    final BufferedImage image = this.filled(0xFF00BE00);
+    final int[] pixels = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+    for (int i = 0; i < pixels.length; i += 7) {
+      pixels[i] = 0xFF0000BE;
+    }
+    final byte[] bytes = new byte[512 * 384 * 3];
+    for (int i = 0; i < pixels.length; i++) {
+      bytes[i * 3] = (byte) (pixels[i] >> 16);
+      bytes[i * 3 + 1] = (byte) (pixels[i] >> 8);
+      bytes[i * 3 + 2] = (byte) pixels[i];
+    }
+
+    TvFilterOldTv.getInstance().apply(image, 1.0f, 0xFF00BE00, false);
+    final byte[] filtered = TvFilterOldTv.getInstance().apply(true, bytes, 0xFF00BE00);
+    final int pixel = image.getRGB(40, 40);
+    final int offset = (40 * 512 + 40) * 3;
+    assertEquals((byte) red(pixel), filtered[offset]);
+    assertEquals((byte) green(pixel), filtered[offset + 1]);
+    assertEquals((byte) blue(pixel), filtered[offset + 2]);
+  }
+
+  @Test
+  public void testPhosphorTubesKeepTheirColourAndAScanGap() {
+    final BufferedImage greenImage = this.filled(0xFFFFFFFF);
+    TvFilterGreenCrt.getInstance().apply(greenImage, 1.0f, 0xFFFFFFFF, false);
+    final int greenBeam = greenImage.getRGB(256, 100);
+    final int greenGap = greenImage.getRGB(256, 101);
+    assertTrue(green(greenBeam) > red(greenBeam) && green(greenBeam) > blue(greenBeam));
+    assertTrue(green(greenGap) < green(greenBeam) * 3 / 4);
+    assertTrue(green(greenGap) > green(greenBeam) / 3);
+
+    final BufferedImage amberImage = this.filled(0xFFFFFFFF);
+    TvFilterAmberCrt.getInstance().apply(amberImage, 1.0f, 0xFFFFFFFF, false);
+    final int amberBeam = amberImage.getRGB(256, 100);
+    final int amberGap = amberImage.getRGB(256, 101);
+    assertTrue(red(amberBeam) > green(amberBeam) && green(amberBeam) > blue(amberBeam));
+    assertTrue(red(amberGap) < red(amberBeam) * 3 / 4);
+
+    final BufferedImage redSource = this.filled(0xFFFF0000);
+    final BufferedImage blueSource = this.filled(0xFF0000FF);
+    TvFilterGreenCrt.getInstance().apply(redSource, 1.0f, 0xFF000000, false);
+    TvFilterGreenCrt.getInstance().apply(blueSource, 1.0f, 0xFF000000, false);
+    assertTrue(green(redSource.getRGB(256, 100)) > green(blueSource.getRGB(256, 100)));
+
+    final byte[] bytes = new byte[512 * 384 * 3];
+    Arrays.fill(bytes, (byte) 0xFF);
+    final byte[] filtered = TvFilterGreenCrt.getInstance().apply(true, bytes, 0xFFFFFFFF);
+    final int offset = (100 * 512 + 256) * 3;
+    assertEquals((byte) red(greenBeam), filtered[offset]);
+    assertEquals((byte) green(greenBeam), filtered[offset + 1]);
+    assertEquals((byte) blue(greenBeam), filtered[offset + 2]);
+  }
+
+  private BufferedImage filled(final int rgb) {
+    final BufferedImage image = new BufferedImage(512, 384, BufferedImage.TYPE_INT_RGB);
+    final int[] pixels = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+    Arrays.fill(pixels, rgb);
+    return image;
+  }
+}

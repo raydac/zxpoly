@@ -1,10 +1,10 @@
 package com.igormaznitsa.zxpoly.components.video.tvfilters;
 
 import com.igormaznitsa.zxpoly.components.video.VideoController;
-
-import java.awt.*;
+import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
+import java.util.Arrays;
 
 public abstract class AbstractMonochromeOldTvFilter extends TvFilterOldTv {
 
@@ -45,39 +45,128 @@ public abstract class AbstractMonochromeOldTvFilter extends TvFilterOldTv {
 
   protected abstract int y2rgb(final int y);
 
-  @Override
-  public final BufferedImage apply(BufferedImage srcImageArgb512x384, float zoom, int argbBorderColor, boolean firstInChain) {
-    final BufferedImage result = super.apply(srcImageArgb512x384, zoom, argbBorderColor, firstInChain);
-    final int[] argbBuffer = ((DataBufferInt) result.getRaster().getDataBuffer()).getData();
-    for (int i = 0; i < argbBuffer.length; i++) {
-      final int argb = argbBuffer[i];
+  private static int smearedLuma(
+      final int red,
+      final int green,
+      final int blue,
+      final int previous
+  ) {
+    return (rgb2y(red, green, blue) * 3 + previous) >> 2;
+  }
 
-      final int a = (argb >>> 24) & 0xFF;
-      final int r = (argb >>> 16) & 0xFF;
-      final int g = (argb >>> 8) & 0xFF;
-      final int b = argb & 0xFF;
-
-      final int rgb = y2rgb(rgb2y(r, g, b));
-
-      argbBuffer[i] = (a << 24) | rgb;
-    }
-    return result;
+  private static int gapLuma(final int[] beam, final int x, final int width) {
+    final int left = x == 0 ? beam[0] : beam[x - 1];
+    final int right = x == width - 1 ? beam[x] : beam[x + 1];
+    return (((left + (beam[x] << 1) + right) >> 2) * 5) >> 3;
   }
 
   @Override
-  public final byte[] apply(boolean forceCopy, byte[] rgbArray512x384, int argbBorderColor) {
-    final byte[] result = super.apply(forceCopy, rgbArray512x384, argbBorderColor);
-    for (int i = 0; i < result.length; ) {
-      int resultOffset = i;
-      final int r = result[i++] & 0xFF;
-      final int g = result[i++] & 0xFF;
-      final int b = result[i++] & 0xFF;
-      final int rgb = y2rgb(rgb2y(r, g, b));
-      result[resultOffset++] = (byte) (rgb >> 16);
-      result[resultOffset++] = (byte) (rgb >> 8);
-      result[resultOffset] = (byte) rgb;
+  public final BufferedImage apply(
+      final BufferedImage srcImageArgb512x384,
+      final float zoom,
+      final int argbBorderColor,
+      final boolean firstInChain
+  ) {
+    final BufferedImage image = this.writableImage(srcImageArgb512x384, firstInChain);
+    final int[] argb = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+    this.paintPhosphor(argb, image.getWidth(), image.getHeight(), argbBorderColor);
+    return image;
+  }
+
+  @Override
+  public final byte[] apply(
+      final boolean forceCopy,
+      final byte[] rgbArray512x384,
+      final int argbBorderColor
+  ) {
+    final byte[] rgb = forceCopy
+        ? Arrays.copyOf(rgbArray512x384, rgbArray512x384.length)
+        : rgbArray512x384;
+    this.paintPhosphor(rgb, argbBorderColor);
+    return rgb;
+  }
+
+  private void paintPhosphor(
+      final int[] argb,
+      final int width,
+      final int height,
+      final int argbBorder
+  ) {
+    final int borderLuma = rgb2y(
+        (argbBorder >> 16) & 0xFF,
+        (argbBorder >> 8) & 0xFF,
+        argbBorder & 0xFF);
+    final int[] beam = new int[width];
+    for (int y = 0; y < height; y++) {
+      final int row = y * width;
+      if ((y & 1) != 0) {
+        this.paintPhosphorGap(argb, row, width, beam);
+        continue;
+      }
+
+      int previous = borderLuma;
+      for (int x = 0; x < width; x++) {
+        final int pos = row + x;
+        final int pixel = argb[pos];
+        final int smeared = smearedLuma(
+            (pixel >>> 16) & 0xFF,
+            (pixel >>> 8) & 0xFF,
+            pixel & 0xFF,
+            previous);
+        previous = smeared;
+        beam[x] = smeared;
+        argb[pos] = (pixel & 0xFF000000) | this.y2rgb(smeared);
+      }
     }
-    return result;
+  }
+
+  private void paintPhosphorGap(
+      final int[] argb,
+      final int row,
+      final int width,
+      final int[] beam
+  ) {
+    for (int x = 0; x < width; x++) {
+      final int pos = row + x;
+      argb[pos] = (argb[pos] & 0xFF000000) | this.y2rgb(gapLuma(beam, x, width));
+    }
+  }
+
+  private void paintPhosphor(final byte[] rgb, final int argbBorder) {
+    final int borderLuma = rgb2y(
+        (argbBorder >> 16) & 0xFF,
+        (argbBorder >> 8) & 0xFF,
+        argbBorder & 0xFF);
+    final int[] beam = new int[RASTER_WIDTH_ARGB_INT];
+    for (int y = 0; y < RASTER_HEIGHT; y++) {
+      final int row = y * RASTER_WIDTH_ARGB_INT;
+      if ((y & 1) != 0) {
+        for (int x = 0; x < RASTER_WIDTH_ARGB_INT; x++) {
+          final int pos = (row + x) * 3;
+          final int pixel = this.y2rgb(gapLuma(beam, x, RASTER_WIDTH_ARGB_INT));
+          rgb[pos] = (byte) (pixel >> 16);
+          rgb[pos + 1] = (byte) (pixel >> 8);
+          rgb[pos + 2] = (byte) pixel;
+        }
+        continue;
+      }
+
+      int previous = borderLuma;
+      for (int x = 0; x < RASTER_WIDTH_ARGB_INT; x++) {
+        final int pos = (row + x) * 3;
+        final int smeared = smearedLuma(
+            rgb[pos] & 0xFF,
+            rgb[pos + 1] & 0xFF,
+            rgb[pos + 2] & 0xFF,
+            previous);
+        previous = smeared;
+        beam[x] = smeared;
+        final int pixel = this.y2rgb(smeared);
+        rgb[pos] = (byte) (pixel >> 16);
+        rgb[pos + 1] = (byte) (pixel >> 8);
+        rgb[pos + 2] = (byte) pixel;
+      }
+    }
   }
 
   @Override

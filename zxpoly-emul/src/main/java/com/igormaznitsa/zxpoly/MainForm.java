@@ -1329,6 +1329,10 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
             triggeredNmi = false;
           }
 
+          if (notifyRepaintScreen) {
+            this.prepareFrameForPresent(lessResources);
+          }
+
           final int detectedTriggers = this.board.step(
               tiStatesForIntExhausted,
               wallClockPulse,
@@ -1390,9 +1394,6 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
         }
 
         if (notifyRepaintScreen) {
-          if (lessResources) {
-            this.blinkWholeScreen();
-          }
           this.repaintScreen();
         }
       } else {
@@ -1445,8 +1446,15 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
             VideoController.ZXSCREEN_ROWS);
   }
 
+  private void prepareFrameForPresent(final boolean lessResources) {
+    if (lessResources) {
+      this.blinkWholeScreen();
+    }
+    this.board.getVideoController().publishPresentedFrame();
+  }
+
   private void repaintScreen() {
-    board.getVideoController().notifyRepaint();
+    this.board.getVideoController().notifyRepaint();
   }
 
   private void menuOptionsEnableVideoStreamActionPerformed(final ActionEvent actionEvent) {

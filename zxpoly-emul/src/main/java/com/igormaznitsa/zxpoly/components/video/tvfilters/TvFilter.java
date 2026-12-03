@@ -1,10 +1,13 @@
 package com.igormaznitsa.zxpoly.components.video.tvfilters;
 
-import java.awt.*;
+import java.awt.Color;
+import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 
 public interface TvFilter {
+  Object RASTER_LOCK = new Object();
   BufferedImage SHARED_BUFFER =
           new BufferedImage(512, 384, BufferedImage.TYPE_INT_ARGB);
   int[] SHARED_BUFFER_RASTER =
