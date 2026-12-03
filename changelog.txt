@@ -1,5 +1,6 @@
 __2.4.3 (unreleased)__
 
+- shrinking the window smaller than the screen no longer crashes
 - Linux no longer keeps extra noise in a speaker channel after a short sound stall
 - 48K, 128K and Pentagon screen timing follows the selected profile, including in ZX-Poly mode: border colour, paper beam and contended memory cycles stay on the reference frame
 - the picture on screen is one finished frame: the border stays whole, and synchronous repaint waits until that frame is visible

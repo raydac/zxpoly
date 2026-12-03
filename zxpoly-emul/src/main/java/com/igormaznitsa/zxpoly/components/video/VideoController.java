@@ -2130,13 +2130,33 @@ public final class VideoController extends JComponent
     return this.getName();
   }
 
-  public void zoomForSize(final Rectangle rectangle) {
-    final float width = (float) rectangle.width - (rectangle.width * SCALE_STEP);
-    final float height = (float) rectangle.height;
-    final float maxZoomW = (int) ((width / baseComponentSize.width) / SCALE_STEP) * SCALE_STEP;
-    final float maxZoomH = (int) ((height / baseComponentSize.height) / SCALE_STEP) * SCALE_STEP;
+  static float zoomToFit(
+      final int areaWidth,
+      final int areaHeight,
+      final int contentWidth,
+      final int contentHeight) {
+    final float widthZoom = steppedZoom(areaWidth * (1.0f - SCALE_STEP), contentWidth);
+    final float heightZoom = steppedZoom(areaHeight, contentHeight);
 
-    updateZoom(Math.clamp(maxZoomH, SCALE_MIN, Math.min(SCALE_MAX, maxZoomW)));
+    return Math.clamp(Math.min(widthZoom, heightZoom), SCALE_MIN, SCALE_MAX);
+  }
+
+  private static float steppedZoom(final float available, final int contentSize) {
+    if (contentSize <= 0 || available <= 0.0f) {
+      return 0.0f;
+    }
+
+    return (int) ((available / contentSize) / SCALE_STEP) * SCALE_STEP;
+  }
+
+  public void zoomForSize(final Rectangle rectangle) {
+    Objects.requireNonNull(rectangle, "rectangle must not be null");
+
+    this.updateZoom(zoomToFit(
+        rectangle.width,
+        rectangle.height,
+        this.baseComponentSize.width,
+        this.baseComponentSize.height));
   }
 
   public long getVkbState() {
