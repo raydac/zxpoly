@@ -20,6 +20,7 @@ package com.igormaznitsa.zxpoly.components.video.tvfilters;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.util.Arrays;
@@ -211,6 +212,118 @@ public class TvFilterOldTvTest {
     assertEquals((byte) red(greenBeam), filtered[offset]);
     assertEquals((byte) green(greenBeam), filtered[offset + 1]);
     assertEquals((byte) blue(greenBeam), filtered[offset + 2]);
+  }
+
+  @Test
+  public void testBlackAndWhiteTubeKeepsTheColorSetLookWithoutChroma() {
+    assertEquals("Old TV B&W", TvFilterChain.BWCRT.getText());
+    assertTrue(TvFilterChain.BWCRT.isGifCompatible());
+
+    final BufferedImage white = this.filled(0xFFFFFFFF);
+    TvFilterBwCrt.getInstance().apply(white, 1.0f, 0xFFFFFFFF, false);
+    final int beam = white.getRGB(256, 100);
+    final int gap = white.getRGB(256, 101);
+    assertTrue(this.isCoolWhite(beam));
+    assertTrue(blue(beam) > 220);
+    assertTrue(green(gap) > green(beam) * 4 / 5);
+    assertTrue(green(gap) < green(beam));
+    assertTrue(Arrays.stream(TvFilterBwCrt.getInstance().makePalette())
+        .anyMatch(entry -> entry == (beam & 0xFFFFFF)));
+
+    final int whiteLevel = this.level(this.settled(0xFFFFFFFF));
+    final int yellowLevel = this.level(this.settled(0xFFFFFF00));
+    final int cyanLevel = this.level(this.settled(0xFF00FFFF));
+    final int greenLevel = this.level(this.settled(0xFF00FF00));
+    final int magentaLevel = this.level(this.settled(0xFFFF00FF));
+    final int redLevel = this.level(this.settled(0xFFFF0000));
+    final int blueLevel = this.level(this.settled(0xFF0000FF));
+    final int blackLevel = this.level(this.settled(0xFF000000));
+    assertTrue(whiteLevel > yellowLevel);
+    assertTrue(yellowLevel > cyanLevel);
+    assertTrue(cyanLevel > greenLevel);
+    assertTrue(greenLevel > magentaLevel);
+    assertTrue(magentaLevel > redLevel);
+    assertTrue(redLevel > blueLevel);
+    assertTrue(blueLevel > blackLevel);
+
+    final BufferedImage edgeImage = this.filled(0xFF000000);
+    final int[] edgePixels = ((DataBufferInt) edgeImage.getRaster().getDataBuffer()).getData();
+    for (int y = 0; y < 384; y++) {
+      for (int x = 300; x < 420; x++) {
+        edgePixels[y * 512 + x] = 0xFFFFFFFF;
+      }
+    }
+    TvFilterBwCrt.getInstance().apply(edgeImage, 1.0f, 0xFF000000, false);
+    final int edge = edgeImage.getRGB(300, 100);
+    final int settled = edgeImage.getRGB(380, 100);
+    assertTrue(this.level(edge) < this.level(settled) - 40);
+    assertTrue(this.isCoolWhite(settled));
+
+    final BufferedImage redBlock = this.filled(0xFF000000);
+    final int[] blockPixels = ((DataBufferInt) redBlock.getRaster().getDataBuffer()).getData();
+    for (int y = 0; y < 384; y++) {
+      for (int x = 80; x < 160; x++) {
+        blockPixels[y * 512 + x] = 0xFFFF0000;
+      }
+    }
+    TvFilterBwCrt.getInstance().apply(redBlock, 1.0f, 0xFF000000, false);
+    final int echo = redBlock.getRGB(160, 100);
+    final int far = redBlock.getRGB(280, 100);
+    assertTrue(this.level(echo) > this.level(far) + 8);
+    assertTrue(this.isCoolWhite(echo));
+    assertTrue(this.level(redBlock.getRGB(140, 100)) > this.level(echo));
+
+    final BufferedImage detail = this.filled(0xFF000000);
+    final int[] detailPixels = ((DataBufferInt) detail.getRaster().getDataBuffer()).getData();
+    for (int y = 0; y < 384; y++) {
+      for (int x = 0; x < 512; x++) {
+        detailPixels[y * 512 + x] = ((x >>> 1) & 1) == 0 ? 0xFFFFFFFF : 0xFF000000;
+      }
+    }
+    TvFilterBwCrt.getInstance().apply(detail, 1.0f, 0xFF000000, false);
+    for (int x = 200; x < 232; x++) {
+      assertTrue(this.isCoolWhite(detail.getRGB(x, 100)));
+    }
+
+    final Color redBorder = TvFilterBwCrt.getInstance().applyBorderColor(new Color(190, 0, 0));
+    final Color whiteBorder = TvFilterBwCrt.getInstance().applyBorderColor(Color.WHITE);
+    assertTrue(this.isCoolWhite(redBorder.getRGB()));
+    assertTrue(whiteBorder.getBlue() > redBorder.getBlue());
+
+    final BufferedImage image = this.filled(0xFF00BE00);
+    final int[] pixels = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+    for (int i = 0; i < pixels.length; i += 7) {
+      pixels[i] = 0xFF0000BE;
+    }
+    final byte[] bytes = new byte[512 * 384 * 3];
+    for (int i = 0; i < pixels.length; i++) {
+      bytes[i * 3] = (byte) (pixels[i] >> 16);
+      bytes[i * 3 + 1] = (byte) (pixels[i] >> 8);
+      bytes[i * 3 + 2] = (byte) pixels[i];
+    }
+    TvFilterBwCrt.getInstance().apply(image, 1.0f, 0xFF00BE00, false);
+    final byte[] filtered = TvFilterBwCrt.getInstance().apply(true, bytes, 0xFF00BE00);
+    final int pixel = image.getRGB(40, 40);
+    final int offset = (40 * 512 + 40) * 3;
+    assertEquals((byte) red(pixel), filtered[offset]);
+    assertEquals((byte) green(pixel), filtered[offset + 1]);
+    assertEquals((byte) blue(pixel), filtered[offset + 2]);
+  }
+
+  private int settled(final int rgb) {
+    final BufferedImage image = this.filled(rgb);
+    TvFilterBwCrt.getInstance().apply(image, 1.0f, rgb, false);
+    return image.getRGB(256, 100);
+  }
+
+  private int level(final int rgb) {
+    return red(rgb) + green(rgb) + blue(rgb);
+  }
+
+  private boolean isCoolWhite(final int rgb) {
+    return blue(rgb) >= green(rgb)
+        && green(rgb) >= red(rgb)
+        && blue(rgb) - red(rgb) < 20;
   }
 
   private BufferedImage filled(final int rgb) {

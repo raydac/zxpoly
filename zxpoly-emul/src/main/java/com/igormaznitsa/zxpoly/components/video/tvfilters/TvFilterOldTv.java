@@ -44,6 +44,29 @@ public class TvFilterOldTv implements TvFilter {
     return Math.clamp(value, 0, 255);
   }
 
+  static int neutralFromLifted(final int lifted) {
+    return clampChannel((8192 * lifted + 16384) >> 15);
+  }
+
+  static int settledNeutral(final int red, final int green, final int blue) {
+    return neutralFromLifted(liftBlackLevel(rgb2y(red, green, blue)));
+  }
+
+  private static int liftBlackLevel(final int smeared) {
+    return Math.min(CrtScanGap.COLOR_FULL, ((smeared * 15) >> 4) + 48);
+  }
+
+  protected int beamColor(final int lifted, final int chromaU, final int chromaV) {
+    return compositeToRgb(lifted, chromaU, chromaV);
+  }
+
+  protected int gapColor(final int spot, final int chromaU, final int chromaV) {
+    return compositeToRgb(
+        CrtScanGap.scale(spot, spot, CrtScanGap.COLOR_FULL),
+        CrtScanGap.scale(chromaU, spot, CrtScanGap.COLOR_FULL),
+        CrtScanGap.scale(chromaV, spot, CrtScanGap.COLOR_FULL));
+  }
+
   public static TvFilterOldTv getInstance() {
     return INSTANCE;
   }
@@ -138,7 +161,7 @@ public class TvFilterOldTv implements TvFilter {
   }
 
   private void paintPal(final int[] argb, final int width, final int height, final int argbBorder) {
-    final Beam beam = new Beam(width, argbBorder);
+    final Beam beam = new Beam(this, width, argbBorder);
     // Two rows are one PAL line. The odd row is the dark gap between beams.
     for (int y = 0; y < height; y++) {
       final int row = y * width;
@@ -171,7 +194,7 @@ public class TvFilterOldTv implements TvFilter {
   }
 
   private void paintPal(final byte[] rgb, final int argbBorder) {
-    final Beam beam = new Beam(RASTER_WIDTH_ARGB_INT, argbBorder);
+    final Beam beam = new Beam(this, RASTER_WIDTH_ARGB_INT, argbBorder);
     for (int y = 0; y < RASTER_HEIGHT; y++) {
       final int row = y * RASTER_WIDTH_ARGB_INT;
       if ((y & 1) != 0) {
@@ -205,6 +228,7 @@ public class TvFilterOldTv implements TvFilter {
   }
 
   private static final class Beam {
+    private final TvFilterOldTv tone;
     private final int[] luma;
     private final int[] chromaU;
     private final int[] chromaV;
@@ -222,7 +246,8 @@ public class TvFilterOldTv implements TvFilter {
     private int zxLine;
     private int vFlip;
 
-    private Beam(final int width, final int argbBorder) {
+    private Beam(final TvFilterOldTv tone, final int width, final int argbBorder) {
+      this.tone = tone;
       this.luma = new int[width];
       this.chromaU = new int[width];
       this.chromaV = new int[width];
@@ -265,7 +290,7 @@ public class TvFilterOldTv implements TvFilter {
 
       final int smeared = (luma * 3 + this.previousLuma) >> 2;
       this.previousLuma = smeared;
-      final int lifted = Math.min(CrtScanGap.COLOR_FULL, ((smeared * 15) >> 4) + 48);
+      final int lifted = liftBlackLevel(smeared);
       this.ownU[x] = this.previousU;
       this.ownV[x] = this.previousV;
       final int echoedU = (this.previousU + this.delayU[x]) >> 1;
@@ -275,7 +300,7 @@ public class TvFilterOldTv implements TvFilter {
       this.luma[x] = lifted;
       this.chromaU[x] = (echoedU * scale) >> 8;
       this.chromaV[x] = (echoedV * scale) >> 8;
-      return compositeToRgb(lifted, this.chromaU[x], this.chromaV[x]);
+      return this.tone.beamColor(lifted, this.chromaU[x], this.chromaV[x]);
     }
 
     private void rememberLine() {
@@ -287,10 +312,7 @@ public class TvFilterOldTv implements TvFilter {
       final int left = x == 0 ? this.luma[0] : this.luma[x - 1];
       final int right = x == width - 1 ? this.luma[x] : this.luma[x + 1];
       final int spot = (left + (this.luma[x] << 1) + right) >> 2;
-      return compositeToRgb(
-          CrtScanGap.scale(spot, spot, CrtScanGap.COLOR_FULL),
-          CrtScanGap.scale(this.chromaU[x], spot, CrtScanGap.COLOR_FULL),
-          CrtScanGap.scale(this.chromaV[x], spot, CrtScanGap.COLOR_FULL));
+      return this.tone.gapColor(spot, this.chromaU[x], this.chromaV[x]);
     }
   }
 }

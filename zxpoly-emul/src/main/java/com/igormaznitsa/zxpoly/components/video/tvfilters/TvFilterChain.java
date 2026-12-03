@@ -1,16 +1,16 @@
 package com.igormaznitsa.zxpoly.components.video.tvfilters;
 
-import com.igormaznitsa.zxpoly.components.video.VideoController;
-
-import java.awt.*;
-
 import static java.util.stream.Stream.of;
+
+import com.igormaznitsa.zxpoly.components.video.VideoController;
+import java.awt.Color;
 
 public enum TvFilterChain {
   NONE("None", new TvFilter[0]),
   GRAYSCALE("Grayscale", new TvFilter[]{TvFilterGrayscale.getInstance()}),
   BLACKWHITE("Black & White", new TvFilter[]{TvFilterBlackWhite.getInstance()}),
   OLDTV("Old TV Color", new TvFilter[]{TvFilterOldTv.getInstance()}),
+  BWCRT("Old TV B&W", new TvFilter[] {TvFilterBwCrt.getInstance()}),
   AMBERCRT("Old TV Amber", new TvFilter[]{TvFilterAmberCrt.getInstance()}),
   GREENCRT("Old TV Green", new TvFilter[]{TvFilterGreenCrt.getInstance()}),
   GAUSSIAN_BLUR("Gaussian blur", new TvFilter[]{TvFilterGaussian.getInstance()});

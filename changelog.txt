@@ -6,6 +6,7 @@ __2.4.3 (unreleased)__
 - the picture on screen is one finished frame: the border stays whole, and synchronous repaint waits until that frame is visible
 - Old TV Color follows a modest Spectrum television: pixels are slightly soft, colour echoes on for several pixels, each line's colour is averaged with the line above, scan lines stay faint, saturated red and blue are pulled back, and fine black-and-white detail picks up an unreliable tint
 - green and amber screens use the same faint scan lines and slightly soft edges, and the phosphor picture stays one colour
+- Old TV B&W uses the same soft picture and faint scan lines as Old TV Color, shown on a black-and-white tube
 
 __2.4.2 (02-dec-2026)__
 
