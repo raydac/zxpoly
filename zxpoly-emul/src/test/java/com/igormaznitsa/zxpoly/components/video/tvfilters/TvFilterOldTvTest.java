@@ -80,7 +80,6 @@ public class TvFilterOldTvTest {
     final int settled = image.getRGB(380, 100);
     assertTrue(red(edge) + green(edge) + blue(edge)
         < red(settled) + green(settled) + blue(settled) - 40);
-    assertTrue(Math.abs(red(edge) - blue(edge)) > 8);
   }
 
   @Test

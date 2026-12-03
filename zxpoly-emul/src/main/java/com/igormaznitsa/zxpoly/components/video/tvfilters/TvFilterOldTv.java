@@ -90,6 +90,53 @@ public class TvFilterOldTv implements TvFilter {
     return rgbBuffer;
   }
 
+  private static void softenRow(final int[] argb, final int row, final int width) {
+    int previous = argb[row] & 0xFFFFFF;
+    for (int x = 0; x < width; x++) {
+      final int current = argb[row + x];
+      final int next = x == width - 1 ? current : argb[row + x + 1];
+      final int softened = soften(current & 0xFFFFFF, previous, next & 0xFFFFFF);
+      previous = current & 0xFFFFFF;
+      argb[row + x] = (current & 0xFF000000) | softened;
+    }
+  }
+
+  private static int soften(final int center, final int left, final int right) {
+    return (mixChannel(center, left, right, 16) << 16)
+        | (mixChannel(center, left, right, 8) << 8)
+        | mixChannel(center, left, right, 0);
+  }
+
+  private static int mixChannel(
+      final int center,
+      final int left,
+      final int right,
+      final int shift
+  ) {
+    final int middle = (center >>> shift) & 0xFF;
+    return (((left >>> shift) & 0xFF) + (middle << 1) + ((right >>> shift) & 0xFF)) >>> 2;
+  }
+
+  private static void softenBytes(final byte[] rgb, final int row, final int width) {
+    int previous = packed(rgb, row);
+    for (int x = 0; x < width; x++) {
+      final int index = row + x;
+      final int current = packed(rgb, index);
+      final int next = x == width - 1 ? current : packed(rgb, index + 1);
+      final int softened = soften(current, previous, next);
+      previous = current;
+      final int pos = index * 3;
+      rgb[pos] = (byte) (softened >>> 16);
+      rgb[pos + 1] = (byte) (softened >>> 8);
+      rgb[pos + 2] = (byte) softened;
+    }
+  }
+
+  private static int packed(final byte[] rgb, final int index) {
+    final int pos = index * 3;
+    return ((rgb[pos] & 0xFF) << 16) | ((rgb[pos + 1] & 0xFF) << 8) | (rgb[pos + 2] & 0xFF);
+  }
+
   private void paintPal(final int[] argb, final int width, final int height, final int argbBorder) {
     final Beam beam = new Beam(width, argbBorder);
     // Two rows are one PAL line. The odd row is the dark gap between beams.
@@ -111,6 +158,7 @@ public class TvFilterOldTv implements TvFilter {
             x) | (pixel & 0xFF000000);
       }
       beam.rememberLine();
+      softenRow(argb, row, width);
     }
   }
 
@@ -119,6 +167,7 @@ public class TvFilterOldTv implements TvFilter {
       final int pos = row + x;
       argb[pos] = beam.gapPixel(x, width) | (argb[pos] & 0xFF000000);
     }
+    softenRow(argb, row, width);
   }
 
   private void paintPal(final byte[] rgb, final int argbBorder) {
@@ -140,6 +189,7 @@ public class TvFilterOldTv implements TvFilter {
         rgb[pos + 2] = (byte) pixel;
       }
       beam.rememberLine();
+      softenBytes(rgb, row, RASTER_WIDTH_ARGB_INT);
     }
   }
 
@@ -151,6 +201,7 @@ public class TvFilterOldTv implements TvFilter {
       rgb[pos + 1] = (byte) (pixel >>> 8);
       rgb[pos + 2] = (byte) pixel;
     }
+    softenBytes(rgb, row, RASTER_WIDTH_ARGB_INT);
   }
 
   private static final class Beam {
