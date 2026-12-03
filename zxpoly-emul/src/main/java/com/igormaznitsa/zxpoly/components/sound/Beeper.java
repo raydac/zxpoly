@@ -386,12 +386,13 @@ public final class Beeper {
   private static final class InternalBeeper implements IBeeper {
 
     private static final int PLAYBACK_QUEUE_FRAMES = 4;
-    private static final int LINE_BUFFER_FRAMES = 6;
-    private static final int LINE_PREFILL_FRAMES = 3;
+    private static final int WRITE_STALL_LIMIT_MILLIS = 50;
 
     private final BlockingQueue<byte[]> soundDataQueue =
         new ArrayBlockingQueue<>(PLAYBACK_QUEUE_FRAMES);
     private final byte[] silenceFrame = new byte[SndBufferContainer.SND_BUFFER_SIZE];
+    private final PlaybackCushion cushion = new PlaybackCushion();
+    private final Object lineLock = new Object();
     private final SourceDataLine sourceDataLine;
     private final Thread thread;
     private final SndBufferContainer sndBuffer;
@@ -464,30 +465,160 @@ public final class Beeper {
       }
     }
 
-    private void writeFully(final byte[] data) {
-      if (!this.sourceDataLine.isRunning()) {
-        this.sourceDataLine.start();
-      }
-
+    private boolean writeFully(final byte[] data) {
+      final int frameSize = SndBufferContainer.FRAME_SIZE;
+      final int length = data.length - (data.length % frameSize);
       int offset = 0;
-      while (offset < data.length && this.working) {
-        final int written = this.sourceDataLine.write(data, offset, data.length - offset);
+      int stalledMillis = 0;
+      while (offset < length && this.working) {
+        final int written = this.writeChunk(data, offset, length - offset);
+        if (written < 0 || written % frameSize != 0 || written > length - offset) {
+          return false;
+        }
         if (written > 0) {
           offset += written;
+          stalledMillis = 0;
           continue;
         }
+
+        stalledMillis++;
+        if (stalledMillis > WRITE_STALL_LIMIT_MILLIS) {
+          return false;
+        }
+        if (!this.sleepQuietly(1L)) {
+          return false;
+        }
+      }
+      return offset == length;
+    }
+
+    private int writeChunk(final byte[] data, final int offset, final int length) {
+      synchronized (this.lineLock) {
+        if (!this.sourceDataLine.isOpen()) {
+          return -1;
+        }
         try {
-          Thread.sleep(1L);
-        } catch (final InterruptedException ex) {
-          Thread.currentThread().interrupt();
-          return;
+          return this.sourceDataLine.write(data, offset, length);
+        } catch (final RuntimeException ex) {
+          LOGGER.log(Level.WARNING, "Sound line write failed", ex);
+          return -1;
         }
       }
     }
 
-    private void prefillPlaybackLine() {
-      for (int i = 0; i < LINE_PREFILL_FRAMES; i++) {
-        this.writeFully(this.silenceFrame);
+    private boolean primeLine() {
+      for (int i = 0; i < PlaybackCushion.PREFILL_FRAMES; i++) {
+        if (!this.working || !this.writeFully(this.silenceFrame)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    private boolean openPrimedLine() {
+      if (!this.working || !this.ensureLineOpen()) {
+        return false;
+      }
+      // Prime first: ALSA snd_pcm_start on an empty buffer returns EPIPE.
+      if (!this.primeLine()) {
+        LOGGER.warning("Sound line did not accept the prefill");
+        return false;
+      }
+      if (!this.startLine()) {
+        return false;
+      }
+
+      this.cushion.arm(System.nanoTime(), PlaybackCushion.PREFILL_FRAMES);
+      LOGGER.info("Sound line started");
+      return true;
+    }
+
+    private boolean ensureLineOpen() {
+      synchronized (this.lineLock) {
+        if (!this.working) {
+          return false;
+        }
+        if (this.sourceDataLine.isOpen()) {
+          return true;
+        }
+        try {
+          this.sourceDataLine.open(
+              SndBufferContainer.AUDIO_FORMAT,
+              SndBufferContainer.SND_BUFFER_SIZE * PlaybackCushion.BUFFER_FRAMES);
+          LOGGER.info(format(
+              "Sound line opened, buffer size is %d byte(s)",
+              this.sourceDataLine.getBufferSize()));
+          return true;
+        } catch (final Exception ex) {
+          LOGGER.log(Level.WARNING, "Can't open sound line", ex);
+          return false;
+        }
+      }
+    }
+
+    private boolean startLine() {
+      synchronized (this.lineLock) {
+        if (!this.working || !this.sourceDataLine.isOpen()) {
+          return false;
+        }
+        try {
+          this.sourceDataLine.start();
+          return true;
+        } catch (final Exception ex) {
+          LOGGER.log(Level.WARNING, "Can't start sound line", ex);
+          return false;
+        }
+      }
+    }
+
+    private void playNext(final byte[] frame) {
+      final PlaybackCushion.Step step = this.cushion.choose(System.nanoTime(), frame != null);
+      if (step == PlaybackCushion.Step.IDLE) {
+        return;
+      }
+      if (step == PlaybackCushion.Step.REOPEN) {
+        this.recoverAndPlay(frame);
+        return;
+      }
+      this.writeFrame(frame);
+    }
+
+    private void writeFrame(final byte[] frame) {
+      if (!this.writeFully(frame)) {
+        this.recoverAndPlay(frame);
+        return;
+      }
+      this.cushion.commitFrame(System.nanoTime());
+    }
+
+    private void recoverAndPlay(final byte[] pendingFrame) {
+      if (!this.working) {
+        return;
+      }
+
+      if (this.cushion.isRunning()) {
+        LOGGER.info("Restoring sound line after underrun");
+      }
+      this.reopenPrimedLine();
+      if (!this.cushion.isRunning() || pendingFrame == null) {
+        return;
+      }
+      if (!this.writeFully(pendingFrame)) {
+        this.cushion.stop();
+        LOGGER.warning("Sound line rejected a frame after restore");
+        return;
+      }
+      this.cushion.commitFrame(System.nanoTime());
+    }
+
+    private void reopenPrimedLine() {
+      this.cushion.stop();
+      this.closeLineQuietly();
+      if (!this.working) {
+        return;
+      }
+      if (!this.openPrimedLine()) {
+        this.sleepQuietly(200L);
       }
     }
 
@@ -508,38 +639,56 @@ public final class Beeper {
     private void mainLoop() {
       LOGGER.info("Starting thread");
       try {
-        this.sourceDataLine.open(
-            SndBufferContainer.AUDIO_FORMAT,
-            SndBufferContainer.SND_BUFFER_SIZE * LINE_BUFFER_FRAMES);
-
-        LOGGER.info(format(
-            "Sound line opened, buffer size is %d byte(s)",
-            this.sourceDataLine.getBufferSize())
-        );
-
-        this.sourceDataLine.start();
-        this.prefillPlaybackLine();
-
-        LOGGER.info("Sound line started");
-
-        while (this.working && !Thread.currentThread().isInterrupted()) {
-          final byte[] dataBlock = this.soundDataQueue.poll(20L, TimeUnit.MILLISECONDS);
-          if (!this.working) {
-            break;
-          }
-          if (dataBlock != null) {
-            this.writeFully(dataBlock);
-          }
+        if (!this.openPrimedLine()) {
+          LOGGER.warning("Sound line was not opened");
+          return;
         }
+        this.playUntilStopped();
         LOGGER.info("Main loop completed");
       } catch (final InterruptedException ex) {
         Thread.currentThread().interrupt();
         LOGGER.info("Sound thread interrupted");
       } catch (final Exception ex) {
-        LOGGER.log(Level.WARNING, "Error in sound line work: " + ex);
+        LOGGER.log(Level.WARNING, "Error in sound line work", ex);
       } finally {
         this.closePlayback();
         LOGGER.info("Thread stopped");
+      }
+    }
+
+    private void playUntilStopped() throws InterruptedException {
+      while (this.working && !Thread.currentThread().isInterrupted()) {
+        final byte[] frame = this.soundDataQueue.poll(20L, TimeUnit.MILLISECONDS);
+        if (!this.working) {
+          return;
+        }
+        this.playNext(frame);
+      }
+    }
+
+    private boolean sleepQuietly(final long millis) {
+      try {
+        Thread.sleep(millis);
+        return true;
+      } catch (final InterruptedException ex) {
+        Thread.currentThread().interrupt();
+        return false;
+      }
+    }
+
+    private void closeLineQuietly() {
+      synchronized (this.lineLock) {
+        try {
+          if (!this.sourceDataLine.isOpen()) {
+            return;
+          }
+          this.sourceDataLine.stop();
+          this.sourceDataLine.flush();
+          this.sourceDataLine.close();
+          LOGGER.info("Line closed");
+        } catch (final Exception ex) {
+          LOGGER.warning("Exception in source line close: " + ex.getMessage());
+        }
       }
     }
 
@@ -547,16 +696,8 @@ public final class Beeper {
       if (!this.playbackClosed.compareAndSet(false, true)) {
         return;
       }
-      try {
-        if (this.sourceDataLine.isOpen()) {
-          this.sourceDataLine.stop();
-          this.sourceDataLine.flush();
-          this.sourceDataLine.close();
-          LOGGER.info("Line closed");
-        }
-      } catch (final Exception ex) {
-        LOGGER.warning("Exception in source line close: " + ex.getMessage());
-      }
+      this.cushion.stop();
+      this.closeLineQuietly();
     }
 
     @Override

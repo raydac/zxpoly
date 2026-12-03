@@ -1,5 +1,6 @@
 __2.4.3 (unreleased)__
 
+- Linux no longer keeps extra noise in a speaker channel after a short sound stall
 - 48K, 128K and Pentagon screen timing follows the selected profile, including in ZX-Poly mode: border colour, paper beam and contended memory cycles stay on the reference frame
 - the picture on screen is one finished frame: the border stays whole, and synchronous repaint waits until that frame is visible
 - Old TV Color follows a PAL tube more closely: a sharp picture, soft colour, scan lines, and a rainbow on fine detail
