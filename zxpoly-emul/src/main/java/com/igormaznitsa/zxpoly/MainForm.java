@@ -3929,7 +3929,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
 
   }
 
-  private final class KeyboardDispatcher implements KeyEventDispatcher {
+  private static final class KeyboardDispatcher implements KeyEventDispatcher {
 
     private final VideoController videoController;
     private final KeyboardKempstonAndTapeIn keyboard;

@@ -19,10 +19,7 @@ package com.igormaznitsa.zxpoly.components;
 
 import com.igormaznitsa.z80.Utils;
 
-public class DisasmLine {
-
-  public final int address;
-  public final String text;
+public record DisasmLine(int address, String text) {
 
   public DisasmLine(final int address, final String text) {
     this.address = address;

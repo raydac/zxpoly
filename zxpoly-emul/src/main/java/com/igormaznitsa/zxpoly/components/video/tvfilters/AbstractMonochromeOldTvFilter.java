@@ -57,7 +57,8 @@ public abstract class AbstractMonochromeOldTvFilter extends TvFilterOldTv {
   private static int gapLuma(final int[] beam, final int x, final int width) {
     final int left = x == 0 ? beam[0] : beam[x - 1];
     final int right = x == width - 1 ? beam[x] : beam[x + 1];
-    return (((left + (beam[x] << 1) + right) >> 2) * 5) >> 3;
+    final int spot = (left + (beam[x] << 1) + right) >> 2;
+    return CrtScanGap.scale(spot, spot, CrtScanGap.PHOSPHOR_FULL);
   }
 
   @Override

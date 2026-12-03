@@ -41,7 +41,7 @@ public class TvFilterOldTv implements TvFilter {
   }
 
   private static int clampChannel(final int value) {
-    return Math.min(255, Math.max(0, value));
+    return Math.clamp(value, 0, 255);
   }
 
   public static TvFilterOldTv getInstance() {
@@ -110,6 +110,7 @@ public class TvFilterOldTv implements TvFilter {
             pixel & 0xFF,
             x) | (pixel & 0xFF000000);
       }
+      beam.rememberLine();
     }
   }
 
@@ -134,10 +135,11 @@ public class TvFilterOldTv implements TvFilter {
         final int pos = (row + x) * 3;
         final int pixel =
             beam.beamPixel(rgb[pos] & 0xFF, rgb[pos + 1] & 0xFF, rgb[pos + 2] & 0xFF, x);
-        rgb[pos] = (byte) (pixel >> 16);
-        rgb[pos + 1] = (byte) (pixel >> 8);
+        rgb[pos] = (byte) (pixel >>> 16);
+        rgb[pos + 1] = (byte) (pixel >>> 8);
         rgb[pos + 2] = (byte) pixel;
       }
+      beam.rememberLine();
     }
   }
 
@@ -145,8 +147,8 @@ public class TvFilterOldTv implements TvFilter {
     for (int x = 0; x < RASTER_WIDTH_ARGB_INT; x++) {
       final int pos = (row + x) * 3;
       final int pixel = beam.gapPixel(x, RASTER_WIDTH_ARGB_INT);
-      rgb[pos] = (byte) (pixel >> 16);
-      rgb[pos + 1] = (byte) (pixel >> 8);
+      rgb[pos] = (byte) (pixel >>> 16);
+      rgb[pos + 1] = (byte) (pixel >>> 8);
       rgb[pos + 2] = (byte) pixel;
     }
   }
@@ -155,6 +157,10 @@ public class TvFilterOldTv implements TvFilter {
     private final int[] luma;
     private final int[] chromaU;
     private final int[] chromaV;
+    private final int[] ownU;
+    private final int[] ownV;
+    private final int[] delayU;
+    private final int[] delayV;
     private final int borderY;
     private final int borderU;
     private final int borderV;
@@ -169,12 +175,18 @@ public class TvFilterOldTv implements TvFilter {
       this.luma = new int[width];
       this.chromaU = new int[width];
       this.chromaV = new int[width];
+      this.ownU = new int[width];
+      this.ownV = new int[width];
+      this.delayU = new int[width];
+      this.delayV = new int[width];
       final int red = (argbBorder >> 16) & 0xFF;
       final int green = (argbBorder >> 8) & 0xFF;
       final int blue = argbBorder & 0xFF;
       this.borderY = rgb2y(red, green, blue);
       this.borderU = rgb2u(red, green, blue);
       this.borderV = rgb2v(red, green, blue);
+      Arrays.fill(this.delayU, this.borderU);
+      Arrays.fill(this.delayV, this.borderV);
     }
 
     private void beginLine(final int zxLine) {
@@ -196,24 +208,38 @@ public class TvFilterOldTv implements TvFilter {
       final int u = rgb2u(red, green, blue) + crossU;
       final int v = rgb2v(red, green, blue) + crossV;
       final int vError = ((this.zxLine & 1) == 0 ? v - this.previousV : this.previousV - v) >> 1;
+      // Chroma bottle trails about four ZX pixels. PAL then averages this line with the one above.
       this.previousU = (this.previousU * 7 + u) >> 3;
       this.previousV = (this.previousV * 7 + v) >> 3;
 
       final int smeared = (luma * 3 + this.previousLuma) >> 2;
       this.previousLuma = smeared;
-      final int lifted = Math.min(1020, ((smeared * 15) >> 4) + 48);
+      final int lifted = Math.min(CrtScanGap.COLOR_FULL, ((smeared * 15) >> 4) + 48);
+      this.ownU[x] = this.previousU;
+      this.ownV[x] = this.previousV;
+      final int echoedU = (this.previousU + this.delayU[x]) >> 1;
+      final int echoedV = (this.previousV + vError + this.delayV[x]) >> 1;
+      final int scale = PalHeadroom.chromaScale(lifted, echoedU, echoedV, CrtScanGap.COLOR_FULL);
 
       this.luma[x] = lifted;
-      this.chromaU[x] = this.previousU;
-      this.chromaV[x] = this.previousV + vError;
+      this.chromaU[x] = (echoedU * scale) >> 8;
+      this.chromaV[x] = (echoedV * scale) >> 8;
       return compositeToRgb(lifted, this.chromaU[x], this.chromaV[x]);
+    }
+
+    private void rememberLine() {
+      System.arraycopy(this.ownU, 0, this.delayU, 0, this.ownU.length);
+      System.arraycopy(this.ownV, 0, this.delayV, 0, this.ownV.length);
     }
 
     private int gapPixel(final int x, final int width) {
       final int left = x == 0 ? this.luma[0] : this.luma[x - 1];
       final int right = x == width - 1 ? this.luma[x] : this.luma[x + 1];
       final int spot = (left + (this.luma[x] << 1) + right) >> 2;
-      return compositeToRgb((spot * 5) >> 3, this.chromaU[x], this.chromaV[x]);
+      return compositeToRgb(
+          CrtScanGap.scale(spot, spot, CrtScanGap.COLOR_FULL),
+          CrtScanGap.scale(this.chromaU[x], spot, CrtScanGap.COLOR_FULL),
+          CrtScanGap.scale(this.chromaV[x], spot, CrtScanGap.COLOR_FULL));
     }
   }
 }
