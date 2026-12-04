@@ -209,16 +209,8 @@ public final class K1818VG93 {
     final int norm = value & 0xFF;
     switch (addr & 0b11) {
       case ADDR_COMMAND_STATE -> this.writeCommand(norm);
-      case ADDR_TRACK -> {
-        if (!this.busy) {
-          this.trackRegister = norm;
-        }
-      }
-      case ADDR_SECTOR -> {
-        if (!this.busy) {
-          this.sectorRegister = norm;
-        }
-      }
+      case ADDR_TRACK -> this.trackRegister = norm;
+      case ADDR_SECTOR -> this.sectorRegister = norm;
       case ADDR_DATA -> this.writeData(norm);
       default -> {
       }

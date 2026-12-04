@@ -78,6 +78,29 @@ public class K1818VG93Test extends TestCase {
   }
 
   @Test
+  public void testSectorRegisterChangesWhileSeekIsBusy() {
+    final TrDosDisk disk = this.disk();
+    this.fill(disk, 3, 4, index -> 0x40 + (index & 0x0F));
+    final K1818VG93 controller = this.controller(disk);
+    controller.write(ADDR_SECTOR, 1);
+    controller.write(ADDR_DATA, 3);
+
+    this.command(controller, 0x18);
+    this.advance(controller, this.millis(10));
+    assertTrue((this.stepStatus(controller) & STATUS_BUSY) != 0);
+    controller.write(ADDR_SECTOR, 4);
+    assertEquals(4, controller.read(ADDR_SECTOR));
+
+    this.untilIdle(controller, this.millis(80));
+    this.command(controller, 0x80);
+    final List<Integer> bytes = this.readBytes(controller, 16, this.millis(40));
+
+    assertEquals(16, bytes.size());
+    assertEquals(0x40, bytes.get(0).intValue());
+    assertEquals(0x41, bytes.get(1).intValue());
+  }
+
+  @Test
   public void testStepInAndStepOutMoveOppositeWays() {
     final K1818VG93 controller = this.controller(this.disk());
 
@@ -296,7 +319,12 @@ public class K1818VG93Test extends TestCase {
 
   private void fill(final TrDosDisk disk, final int sector,
                     final java.util.function.IntUnaryOperator value) {
-    final Sector target = disk.findSector(0, sector);
+    this.fill(disk, 0, sector, value);
+  }
+
+  private void fill(final TrDosDisk disk, final int track, final int sector,
+                    final java.util.function.IntUnaryOperator value) {
+    final Sector target = disk.findSector(track, sector);
     for (int index = 0; index < TrDosDisk.SECTOR_SIZE; index++) {
       target.writeByte(index, value.applyAsInt(index));
     }
