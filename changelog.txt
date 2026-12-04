@@ -1,4 +1,4 @@
-__2.4.3 (unreleased)__
+__2.5.0 (unreleased)__
 
 - TR-DOS disk commands follow the VG93: a sector byte stays requested until the processor takes it, seek keeps the sector number, and step, multi-sector write and read address move to the right place
 - a disk read started a frame later no longer waits for the sector to come around again, so streamed demos stay in time
