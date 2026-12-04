@@ -118,5 +118,5 @@
 
 - README changelog stays a short overview of the release (a few common outcomes). The item-by-item list belongs in `changelog.txt`.
 - Russian 1990s megademos (Insult, Anamnesis, Satisfaction, etc.) want Pentagon 128 + TR-DOS, not ZX-Poly mode. Use Options → ZX-128, Preferences → Timing = PENTAGON128, a 128+TR-DOS ROM (not the test ROM), turbo off, disk in drive A.
-- `ANAMNESI.TRD` is the CC’99 General Sound party build. TR-DOS `RUN` starts `boot.B` (RM 1996 GS/Scorpion menu), which waits forever on `IN A,(#BB)`. Demo start is `RUN "ANAMNESI"`; still needs the AY disk because ZX-Poly has no GS.
+- `ANAMNESI.TRD` is the CC’99 General Sound party build. TR-DOS `RUN` starts `boot.B` (RM 1996 menu). It sends GS command `#23` and polls `IN A,(#BB)` until bit 7 clears, with a 65536-count timeout (~2 s). No GS card returns `#FF`, so the border and paper stay white for that probe, then the menu reads the catalog into the screen. It still does not start the demo: ZX-Poly has no GS. Demo entry is `RUN "ANAMNESI"` and needs the AY disk.
 - `insult.scl` is a mispacked disk: `boot.B` is a ProTracker 2.1 / Golden Disk intro, not Insult. TR-DOS `RUN` starts that intro (press a key → garbage). The megademo is `RUN "INSULT"`. If later parts fail, try `insultplus.scl` with `RUN "INSULT+"`.
