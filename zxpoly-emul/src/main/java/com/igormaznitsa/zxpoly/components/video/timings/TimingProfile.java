@@ -228,6 +228,11 @@ public enum TimingProfile {
     return isContendedAddress(address, port7FFD) ? this.contentionAt(accessTstate) : 0;
   }
 
+  public int floatingBusTstate(final int accessTstate) {
+    // The ULA sees /IORQ one T-state after the I/O cycle starts.
+    return Math.floorMod(accessTstate + 1, this.tstatesFrame);
+  }
+
   public int contendPort(final int port7FFD, final int port, final int accessTstate) {
     int cpuTact = accessTstate;
     final int frame = this.tstatesFrame;

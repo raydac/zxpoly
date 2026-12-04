@@ -715,7 +715,7 @@ public final class Motherboard implements ZxPolyConstants {
 
       if (result < 0) {
         if (this.attributePortFf && (port & 1) != 0) {
-          final int ulaT = Math.floorMod(accessTstate, this.timingProfile.tstatesFrame);
+          final int ulaT = this.timingProfile.floatingBusTstate(accessTstate);
           final TimingProfile.UlaTact ramState = this.memoryTimings[ulaT];
           switch (ramState.type) {
             case TYPE_BORDER_FETCH_B1:
