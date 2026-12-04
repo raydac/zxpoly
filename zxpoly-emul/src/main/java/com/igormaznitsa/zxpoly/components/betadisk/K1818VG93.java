@@ -47,6 +47,8 @@ public final class K1818VG93 {
   private static final int DRIVES = 4;
   private static final int RESTORE_PULSE_LIMIT = 255;
   private static final int VERIFY_REVOLUTIONS = 5;
+  private static final int HEAD_IDLE_INDEXES = 15;
+  private static final int MAX_PHYSICAL_CYLINDER = 86;
   private static final Level LOG_LEVEL = Level.FINE;
 
   private final Logger logger;
@@ -78,6 +80,8 @@ public final class K1818VG93 {
   private boolean reportCrc;
   private boolean reportType;
   private boolean reportProtect;
+  private boolean reportRecordType;
+  private boolean deletedRecord;
   private boolean typeOneStatus = true;
   private boolean latchedLost;
   private boolean latchedCrc;
@@ -92,6 +96,7 @@ public final class K1818VG93 {
   private boolean readyFell;
   private int sideSelect;
   private int restorePulses;
+  private int idleIndexPulses;
   private int byteIndex;
   private int byteLimit;
   private int forceBits;
@@ -311,6 +316,9 @@ public final class K1818VG93 {
     this.multipleRecords = (this.command & 0x10) != 0;
     this.sideSelect = (this.command >>> 3) & 1;
     this.sideCompare = (this.command & 0x02) != 0;
+    this.reportRecordType = false;
+    this.deletedRecord = false;
+    this.idleIndexPulses = 0;
     switch (this.command >>> 4) {
       case 0x0 -> this.beginRestore(now);
       case 0x1 -> this.beginSeek(now);
@@ -371,6 +379,7 @@ public final class K1818VG93 {
       this.beginVerifyOrFinish(now);
       return;
     }
+    this.trackRegister = 0xFF;
     this.armMotion(now);
   }
 
@@ -412,6 +421,7 @@ public final class K1818VG93 {
     if (!this.prepareTransfer(false, true, true, false, false)) {
       return;
     }
+    this.reportRecordType = true;
     this.armSectorSearch(now, false);
   }
 
@@ -605,6 +615,7 @@ public final class K1818VG93 {
       return;
     }
     this.activeSector = located;
+    this.deletedRecord = located.isDeleted();
     this.byteIndex = 0;
     this.nextByteAt = now;
     this.phase = Phase.READ_DATA;
@@ -631,6 +642,11 @@ public final class K1818VG93 {
     if (this.dataRequest) {
       this.latchedLost = true;
       this.dataRequest = false;
+    }
+    if (this.activeSector != null && !this.activeSector.isCrcOk()) {
+      this.latchedCrc = true;
+      this.finish();
+      return;
     }
     if (!this.multipleRecords) {
       this.finish();
@@ -668,6 +684,7 @@ public final class K1818VG93 {
       this.finish();
       return;
     }
+    this.activeSector.markDeleted((this.command & 0x01) != 0);
     this.byteIndex = 0;
     this.nextByteAt = now;
     this.phase = Phase.WRITE_DATA;
@@ -745,6 +762,9 @@ public final class K1818VG93 {
       if (this.dataRequest) {
         this.latchedLost = true;
         this.dataRequest = false;
+      }
+      if (this.activeSector != null && !this.activeSector.isCrcOk()) {
+        this.latchedCrc = true;
       }
       this.sectorRegister = this.addressField[0] & 0xFF;
       this.finish();
@@ -872,15 +892,26 @@ public final class K1818VG93 {
     final boolean verify = (this.command & 0x04) != 0;
     if (!load && !verify) {
       this.headLoaded = false;
+      this.idleIndexPulses = 0;
     } else if (load) {
       this.headLoaded = true;
+      this.idleIndexPulses = 0;
     }
   }
 
   private void stepHead(final boolean inward) {
     final int current = this.head();
-    final int next = inward ? (current + 1) & 0xFF : (current == 0 ? 0 : current - 1);
+    final int next;
+    if (inward) {
+      next = Math.min(MAX_PHYSICAL_CYLINDER, current + 1);
+    } else {
+      next = current == 0 ? 0 : current - 1;
+    }
     this.headPosition[this.selectedDrive] = next;
+  }
+
+  int physicalCylinder() {
+    return this.head();
   }
 
   private Sector locateRecord() {
@@ -1115,6 +1146,9 @@ public final class K1818VG93 {
     if (this.writeShape && this.reportType && this.latchedFault) {
       value |= STATUS_HEADLOADED_RECTYPE_WRITEFAULT;
     }
+    if (this.reportRecordType && this.deletedRecord) {
+      value |= STATUS_HEADLOADED_RECTYPE_WRITEFAULT;
+    }
     if (this.reportProtect && this.protectedDisk()) {
       value |= STATUS_WRITE_PROTECT;
     }
@@ -1129,10 +1163,25 @@ public final class K1818VG93 {
         this.disk.get() != null && floorMod(now, this.tstatesPerRevolution) < this.tstatesIndex;
     this.indexEdge = index && !this.indexLevel;
     this.indexLevel = index;
+    this.noteIdleIndex();
     final boolean ready = this.disk.get() != null;
     this.readyRose = ready && !this.readyLevel;
     this.readyFell = !ready && this.readyLevel;
     this.readyLevel = ready;
+  }
+
+  private void noteIdleIndex() {
+    if (this.busy || !this.headLoaded || !this.indexEdge) {
+      if (this.busy || !this.headLoaded) {
+        this.idleIndexPulses = 0;
+      }
+      return;
+    }
+    this.idleIndexPulses++;
+    if (this.idleIndexPulses >= HEAD_IDLE_INDEXES) {
+      this.headLoaded = false;
+      this.idleIndexPulses = 0;
+    }
   }
 
   private boolean protectedDisk() {
@@ -1331,6 +1380,9 @@ public final class K1818VG93 {
             this.target = this.media.findSector(this.trackIndex, this.sectorIndex);
             if (this.target == null) {
               this.target = this.media.findSector(this.fallbackTrack, this.sectorIndex);
+            }
+            if (this.target != null) {
+              this.target.markDeleted(dataByte == 0xF8);
             }
             this.dataIndex = 0;
             this.state = State.DATA;

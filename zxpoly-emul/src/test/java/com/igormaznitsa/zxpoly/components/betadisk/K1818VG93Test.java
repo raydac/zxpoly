@@ -5,6 +5,7 @@ import static com.igormaznitsa.zxpoly.components.betadisk.K1818VG93.ADDR_DATA;
 import static com.igormaznitsa.zxpoly.components.betadisk.K1818VG93.ADDR_SECTOR;
 import static com.igormaznitsa.zxpoly.components.betadisk.K1818VG93.ADDR_TRACK;
 import static com.igormaznitsa.zxpoly.components.betadisk.K1818VG93.STATUS_BUSY;
+import static com.igormaznitsa.zxpoly.components.betadisk.K1818VG93.STATUS_HEADLOADED_RECTYPE_WRITEFAULT;
 import static com.igormaznitsa.zxpoly.components.betadisk.K1818VG93.STATUS_INDEXMARK_DRQ;
 import static com.igormaznitsa.zxpoly.components.betadisk.K1818VG93.STATUS_SEEKERROR_NOTFOUNF;
 import static com.igormaznitsa.zxpoly.components.betadisk.K1818VG93.STATUS_WRITE_PROTECT;
@@ -231,6 +232,88 @@ public class K1818VG93Test extends TestCase {
   }
 
   @Test
+  public void testRestorePresetsTheTrackRegister() {
+    final K1818VG93 controller = this.controller(this.disk());
+    controller.write(ADDR_DATA, 3);
+    this.command(controller, 0x18);
+    this.untilIdle(controller, this.millis(80));
+    assertEquals(3, controller.read(ADDR_TRACK));
+
+    this.command(controller, 0x00);
+    controller.step(this.time);
+    this.time += 20L;
+    assertTrue((controller.read(ADDR_COMMAND_STATE) & STATUS_BUSY) != 0);
+    assertEquals(0xFF, controller.read(ADDR_TRACK));
+    this.untilIdle(controller, this.millis(80));
+    assertEquals(0, controller.read(ADDR_TRACK));
+  }
+
+  @Test
+  public void testHeadUnloadsAfterFifteenIdleTurns() {
+    final K1818VG93 controller = this.controller(this.disk());
+    controller.write(ADDR_DATA, 0);
+    this.command(controller, 0x08);
+    final int loaded = this.untilIdle(controller, this.millis(20));
+    assertTrue((loaded & STATUS_HEADLOADED_RECTYPE_WRITEFAULT) != 0);
+
+    this.coast(controller, 16 * 200);
+    assertEquals(0, controller.read(ADDR_COMMAND_STATE) & STATUS_HEADLOADED_RECTYPE_WRITEFAULT);
+  }
+
+  @Test
+  public void testDeletedMarkIsReportedOnRead() {
+    final TrDosDisk disk = this.disk();
+    final K1818VG93 controller = this.controller(disk);
+    controller.write(ADDR_TRACK, 0);
+    controller.write(ADDR_SECTOR, 1);
+    this.command(controller, 0xA1);
+    assertEquals(TrDosDisk.SECTOR_SIZE,
+        this.writeBytes(controller, TrDosDisk.SECTOR_SIZE, index -> 0x5A, this.millis(80)));
+    this.untilIdle(controller, this.millis(20));
+    assertTrue(disk.findSector(0, 1).isDeleted());
+
+    controller.write(ADDR_SECTOR, 1);
+    this.command(controller, 0x80);
+    assertEquals(TrDosDisk.SECTOR_SIZE,
+        this.readBytes(controller, TrDosDisk.SECTOR_SIZE, this.millis(40)).size());
+    final int deleted = this.untilIdle(controller, this.millis(20));
+    assertTrue((deleted & STATUS_HEADLOADED_RECTYPE_WRITEFAULT) != 0);
+
+    controller.write(ADDR_SECTOR, 1);
+    this.command(controller, 0xA0);
+    assertEquals(TrDosDisk.SECTOR_SIZE,
+        this.writeBytes(controller, TrDosDisk.SECTOR_SIZE, index -> 0x11, this.millis(80)));
+    this.untilIdle(controller, this.millis(20));
+    assertFalse(disk.findSector(0, 1).isDeleted());
+
+    controller.write(ADDR_SECTOR, 1);
+    this.command(controller, 0x80);
+    this.readBytes(controller, TrDosDisk.SECTOR_SIZE, this.millis(40));
+    final int normal = this.untilIdle(controller, this.millis(20));
+    assertEquals(0, normal & STATUS_HEADLOADED_RECTYPE_WRITEFAULT);
+  }
+
+  @Test
+  public void testBadCrcAbortsAMultipleRead() {
+    final TrDosDisk disk = this.disk();
+    this.fill(disk, 1, index -> 1);
+    this.fill(disk, 2, index -> 2);
+    disk.findSector(0, 1).markCrcInvalid();
+    final K1818VG93 controller = this.controller(disk);
+    controller.write(ADDR_SECTOR, 1);
+
+    this.command(controller, 0x90);
+    final List<Integer> bytes =
+        this.readBytes(controller, TrDosDisk.SECTOR_SIZE + 1, this.millis(80));
+    final int status = this.untilIdle(controller, this.millis(20));
+
+    assertEquals(TrDosDisk.SECTOR_SIZE, bytes.size());
+    assertEquals(1, bytes.get(0).intValue());
+    assertTrue((status & K1818VG93.STATUS_CRCERROR) != 0);
+    assertEquals(1, controller.read(ADDR_SECTOR));
+  }
+
+  @Test
   public void testResetRestoreReturnsToTrackZero() {
     final K1818VG93 controller = this.controller(this.disk());
     controller.write(ADDR_DATA, 3);
@@ -271,6 +354,25 @@ public class K1818VG93Test extends TestCase {
 
     this.runCommand(controller, 0x50);
     assertEquals(201, controller.read(ADDR_TRACK));
+  }
+
+  @Test
+  public void testPhysicalHeadStopsAtCylinder86() {
+    final K1818VG93 controller = this.controller(this.disk());
+    for (int step = 0; step < 100; step++) {
+      this.runCommand(controller, 0x50);
+    }
+
+    assertEquals(86, controller.physicalCylinder());
+    assertEquals(100, controller.read(ADDR_TRACK));
+  }
+
+  @Test
+  public void testBetaSystemPortLeavesUnusedBitsSet() {
+    assertEquals(0x3F, BetaDiscInterface.systemStatus(false, false));
+    assertEquals(0x7F, BetaDiscInterface.systemStatus(true, false));
+    assertEquals(0xBF, BetaDiscInterface.systemStatus(false, true));
+    assertEquals(0xFF, BetaDiscInterface.systemStatus(true, true));
   }
 
   @Test
@@ -403,5 +505,12 @@ public class K1818VG93Test extends TestCase {
 
   private long millis(final int millis) {
     return PROFILE.tstatesFrame * (long) millis / 20L;
+  }
+
+  private void coast(final K1818VG93 controller, final int millis) {
+    for (int elapsed = 0; elapsed < millis; elapsed++) {
+      this.time += this.millis(1);
+      controller.step(this.time);
+    }
   }
 }

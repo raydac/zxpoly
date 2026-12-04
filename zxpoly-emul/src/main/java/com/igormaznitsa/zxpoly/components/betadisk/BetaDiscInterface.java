@@ -30,6 +30,7 @@ public class BetaDiscInterface implements IoDevice {
   public static final int DRIVE_B = 1;
   public static final int DRIVE_C = 2;
   public static final int DRIVE_D = 3;
+  private static final int SYSTEM = 4;
 
   private static final Logger LOGGER = Logger.getLogger(BetaDiscInterface.class.getName());
   private final Motherboard board;
@@ -61,57 +62,51 @@ public class BetaDiscInterface implements IoDevice {
     this.vg93.activateDisk(driveIndex, disk);
   }
 
+  static int systemStatus(final boolean dataRequest, final boolean interruptRequest) {
+    return 0x3F | (dataRequest ? 0x40 : 0) | (interruptRequest ? 0x80 : 0);
+  }
+
   @Override
   public int readIo(final ZxPolyModule module, final int port) {
-    if (module.isTrdosActive()) {
-      switch (port & 0xFF) {
-        case 0x1F: {
-          return vg93.read(K1818VG93.ADDR_COMMAND_STATE);
-        }
-        case 0x3F: {
-          return vg93.read(K1818VG93.ADDR_TRACK);
-        }
-        case 0x5F: {
-          return vg93.read(K1818VG93.ADDR_SECTOR);
-        }
-        case 0x7F: {
-          return vg93.read(K1818VG93.ADDR_DATA);
-        }
-        case 0xFF: {
-          return (this.vg93.isDataRequest() ? 0b0100_0000 : 0)
-              | (this.vg93.isInterruptRequest() ? 0b1000_0000 : 0);
-        }
-      }
+    if (!module.isTrdosActive()) {
+      return -1;
     }
-    return -1;
+    return switch (this.betaRegister(port)) {
+      case K1818VG93.ADDR_COMMAND_STATE -> this.vg93.read(K1818VG93.ADDR_COMMAND_STATE);
+      case K1818VG93.ADDR_TRACK -> this.vg93.read(K1818VG93.ADDR_TRACK);
+      case K1818VG93.ADDR_SECTOR -> this.vg93.read(K1818VG93.ADDR_SECTOR);
+      case K1818VG93.ADDR_DATA -> this.vg93.read(K1818VG93.ADDR_DATA);
+      case SYSTEM -> this.systemStatus();
+      default -> -1;
+    };
   }
 
   @Override
   public void writeIo(final ZxPolyModule module, final int port, final int value) {
-    if (module.isTrdosActive()) {
-      switch (port & 0xFF) {
-        case 0x1F: {
-          vg93.write(K1818VG93.ADDR_COMMAND_STATE, value);
-        }
-        break;
-        case 0x3F: {
-          vg93.write(K1818VG93.ADDR_TRACK, value);
-        }
-        break;
-        case 0x5F: {
-          vg93.write(K1818VG93.ADDR_SECTOR, value);
-        }
-        break;
-        case 0x7F: {
-          vg93.write(K1818VG93.ADDR_DATA, value);
-        }
-        break;
-        case 0xFF: {
-          setSystemReg(value);
-        }
-        break;
+    if (!module.isTrdosActive()) {
+      return;
+    }
+    switch (this.betaRegister(port)) {
+      case K1818VG93.ADDR_COMMAND_STATE -> this.vg93.write(K1818VG93.ADDR_COMMAND_STATE, value);
+      case K1818VG93.ADDR_TRACK -> this.vg93.write(K1818VG93.ADDR_TRACK, value);
+      case K1818VG93.ADDR_SECTOR -> this.vg93.write(K1818VG93.ADDR_SECTOR, value);
+      case K1818VG93.ADDR_DATA -> this.vg93.write(K1818VG93.ADDR_DATA, value);
+      case SYSTEM -> this.setSystemReg(value);
+      default -> {
       }
     }
+  }
+
+  private int systemStatus() {
+    return systemStatus(this.vg93.isDataRequest(), this.vg93.isInterruptRequest());
+  }
+
+  private int betaRegister(final int port) {
+    final int address = port & 0xFF;
+    if ((address & 0x1F) != 0x1F) {
+      return -1;
+    }
+    return (address & 0x80) == 0 ? address >> 5 : SYSTEM;
   }
 
   private void setSystemReg(final int value) {

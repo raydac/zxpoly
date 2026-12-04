@@ -380,6 +380,8 @@ public class TrDosDisk {
     private final int offset;
     private int crc;
     private boolean written;
+    private boolean deleted;
+    private boolean crcInvalid;
 
     private Sector(final TrDosDisk disk, final int side, final int track, final int physicalIndex,
                    final int offset, final byte[] diskDataPtr) {
@@ -422,6 +424,18 @@ public class TrDosDisk {
       return this.crc;
     }
 
+    public boolean isDeleted() {
+      return this.deleted;
+    }
+
+    public void markDeleted(final boolean deleted) {
+      this.deleted = deleted;
+    }
+
+    void markCrcInvalid() {
+      this.crcInvalid = true;
+    }
+
     public int readByte(final int offsetAtSector) {
       if (offsetAtSector < 0 || offsetAtSector >= SECTOR_SIZE) {
         return -1;
@@ -453,6 +467,7 @@ public class TrDosDisk {
         }
         this.diskDataPtr[getOffset() + offsetAtSector] = (byte) value;
         this.written = true;
+        this.crcInvalid = false;
         this.updateCrc();
         return true;
       }
@@ -467,7 +482,7 @@ public class TrDosDisk {
     }
 
     public boolean isCrcOk() {
-      return true;
+      return !this.crcInvalid;
     }
   }
 }
