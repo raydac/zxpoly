@@ -17,12 +17,12 @@
 
 package com.igormaznitsa.zxpoly.components.betadisk;
 
+import static java.lang.Math.floorMod;
+
 import com.igormaznitsa.zxpoly.components.betadisk.TrDosDisk.Sector;
 import com.igormaznitsa.zxpoly.components.video.timings.TimingProfile;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.time.Duration;
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -37,1004 +37,1332 @@ public final class K1818VG93 {
   public static final int STATUS_HEADLOADED_RECTYPE_WRITEFAULT = 0b0010_0000;
   public static final int STATUS_WRITE_PROTECT = 0b0100_0000;
   public static final int STATUS_NOT_READY = 0b1000_0000;
+
   static final int ADDR_COMMAND_STATE = 0;
   static final int ADDR_TRACK = 1;
   static final int ADDR_SECTOR = 2;
   static final int ADDR_DATA = 3;
-  private static final long DELAY_FDD_MOTOR_ON_NS = Duration.ofSeconds(2L).toNanos();
-  private static final int REG_COMMAND = 0x00;
-  private static final int REG_STATUS = 0x01;
-  private static final int REG_TRACK = 0x02;
-  private static final int REG_SECTOR = 0x03;
-  private static final int REG_DATA_WR = 0x04;
-  private static final int REG_DATA_RD = 0x05;
-  private static final int COMMAND_FLAG_MULTIPLE_RECORDS = 0b0001_0000;
-  private final long tstatesDiskTurn;
-  private final long[] tstatesPerTrackChange;
-  private final long tstatesPerSector;
-  private final long tstatesPerSectorBe;
-  private final long tstatesIndexMarkLength;
-  private final int[] registers = new int[6];
-  private final AtomicReference<TrDosDisk> trdosDisk = new AtomicReference<>();
-  private final Logger logger;
-  private TrDosDisk.Sector sector;
-  private int counter;
-  private int extraCounter;
-  private boolean flagWaitDataRd;
-  private boolean flagWaitDataWr;
-  private boolean resetIn;
-  private boolean firstCommandStep;
-  private boolean outwardStepDirection;
-  private boolean trackIndexMarkerActive;
-  private boolean mfmModulation;
-  private long sectorPositioningCycles;
-  private long operationTimeOutCycles;
-  private volatile long motorOffDeadlineNano = Long.MIN_VALUE;
-  private Object tempAuxiliaryObject;
 
-  private long timeIndexMarkChange = -1L;
-
+  private static final long MOTOR_ON_NS = 2_000_000_000L;
+  private static final int DRIVES = 4;
+  private static final int RESTORE_PULSE_LIMIT = 255;
+  private static final int VERIFY_REVOLUTIONS = 5;
   private static final Level LOG_LEVEL = Level.FINE;
 
+  private final Logger logger;
+  private final long tstatesFrame;
+  private final long tstatesPerRevolution;
+  private final long tstatesIndex;
+  private final int[] headPosition = new int[DRIVES];
+  private final AtomicReference<TrDosDisk> disk = new AtomicReference<>();
+  private int selectedDrive;
+  private int command;
+  private int status;
+  private int trackRegister;
+  private int sectorRegister = 1;
+  private int dataRegister;
+  private boolean directionInward;
+  private boolean headLoaded;
+  private boolean dataRequest;
+  private boolean interruptRequest;
+  private boolean resetAsserted;
+  private boolean mfm;
+  private boolean busy;
+  private boolean pendingCommand;
+  private boolean pendingReleaseRestore;
+  private boolean writePrimed;
+  private boolean multipleRecords;
+  private boolean sideCompare;
+  private boolean writeShape;
+  private boolean reportNotFound;
+  private boolean reportCrc;
+  private boolean reportType;
+  private boolean reportProtect;
+  private boolean typeOneStatus = true;
+  private boolean latchedLost;
+  private boolean latchedCrc;
+  private boolean latchedSeek;
+  private boolean latchedNotFound;
+  private boolean latchedFault;
+  private boolean verifyExtended;
+  private boolean indexLevel;
+  private boolean indexEdge;
+  private boolean readyLevel;
+  private boolean readyRose;
+  private boolean readyFell;
+  private int sideSelect;
+  private int restorePulses;
+  private int byteIndex;
+  private int byteLimit;
+  private int forceBits;
+  private long deadline;
+  private long nextByteAt;
+  private long trackEndAt;
+  private long motorOffDeadlineNano = Long.MIN_VALUE;
+  private Phase phase = Phase.IDLE;
+  private Motion motion = Motion.NONE;
+  private Sector activeSector;
+  private int[] addressField = new int[6];
+  private byte[] trackImage = new byte[0];
+  private TrackFormatter formatter;
+
   public K1818VG93(final TimingProfile profile, final Logger logger) {
-    this.logger = logger;
+    this.logger = Objects.requireNonNull(logger, "logger");
+    this.tstatesFrame = Objects.requireNonNull(profile, "profile").tstatesFrame;
+    this.tstatesPerRevolution = this.millis(200);
+    this.tstatesIndex = this.millis(4);
+  }
 
-    this.tstatesDiskTurn = profile.tstatesFrame * 4L;
-    this.tstatesPerTrackChange = new long[]{
-            profile.tstatesFrame / 4,
-            profile.tstatesFrame / 2,
-            profile.tstatesFrame,
-            profile.tstatesFrame + profile.tstatesFrame / 3,
-    };
-    this.tstatesPerSector = tstatesDiskTurn / TrDosDisk.SECTORS_PER_TRACK;
-    this.tstatesPerSectorBe = profile.tstatesFrame / 640;
-    this.tstatesIndexMarkLength = (profile.tstatesFrame * 80L) / 1000L; // 4 ms
-
-    reset();
+  private static int crcByte(final int seed, final int value) {
+    int next = seed ^ ((value & 0xFF) << 8);
+    for (int bit = 0; bit < 8; bit++) {
+      next = (next & 0x8000) == 0 ? next << 1 : (next << 1) ^ 0x1021;
+      next &= 0xFFFF;
+    }
+    return next;
   }
 
   public void reset() {
-    Arrays.fill(registers, 0);
-    this.trackIndexMarkerActive = false;
-    this.timeIndexMarkChange = -1L;
-    this.flagWaitDataRd = false;
-    this.flagWaitDataWr = false;
-    this.resetIn = false;
-    this.firstCommandStep = false;
-    this.counter = 0;
+    this.phase = Phase.IDLE;
+    this.motion = Motion.NONE;
+    this.command = 0;
+    this.status = 0;
+    this.trackRegister = 0;
+    this.sectorRegister = 1;
+    this.dataRegister = 0;
+    this.busy = false;
+    this.pendingCommand = false;
+    this.pendingReleaseRestore = false;
+    this.resetAsserted = false;
+    this.dataRequest = false;
+    this.interruptRequest = false;
+    this.writePrimed = false;
+    this.headLoaded = false;
+    this.directionInward = false;
+    this.typeOneStatus = true;
+    this.clearLatches();
+    this.activeSector = null;
+    this.formatter = null;
+    this.trackImage = new byte[0];
+    Arrays.fill(this.headPosition, 0);
+    this.selectedDrive = 0;
   }
 
   public void activateDisk(final int index, final TrDosDisk disk) {
-    this.trdosDisk.set(disk);
-    if (disk == null) {
-      this.sector = null;
-    } else {
-      this.timeIndexMarkChange = -1L;
-      this.trackIndexMarkerActive = false;
-      this.sector = disk.findFirstSector(this.registers[REG_TRACK]);
+    this.selectedDrive = index & (DRIVES - 1);
+    this.disk.set(disk);
+  }
+
+  public void setResetIn(final boolean asserted) {
+    if (asserted) {
+      this.holdReset();
+      this.resetAsserted = true;
+      return;
     }
-  }
-
-  private TrDosDisk getDisk() {
-    return this.trdosDisk.get();
-  }
-
-  private void resetStatus(final boolean preventDataLostFlag) {
-    registers[REG_STATUS] = preventDataLostFlag ? registers[REG_STATUS] & STATUS_TR00_DATALOST : 0;
-  }
-
-  private void setInternalFlag(final int flags) {
-    if ((flags & STATUS_BUSY) != 0) {
-      this.motorOffDeadlineNano = System.nanoTime() + DELAY_FDD_MOTOR_ON_NS;
+    if (!this.resetAsserted) {
+      return;
     }
-    registers[REG_STATUS] |= flags;
-  }
-
-  private void resetInternalFlag(final int flags) {
-    registers[REG_STATUS] = (registers[REG_STATUS] & ~flags) & 0xFF;
-  }
-
-  private boolean isFlag(final int flags) {
-    return (registers[REG_STATUS] & flags) != 0;
-  }
-
-  public void setResetIn(final boolean signal) {
-    if (!this.resetIn && signal) {
-      reset();
-    }
-    this.resetIn = signal;
+    this.resetAsserted = false;
+    this.sectorRegister = 0x01;
+    this.command = 0x03;
+    this.pendingCommand = false;
+    this.pendingReleaseRestore = true;
   }
 
   public boolean isMFMModulation() {
-    return this.mfmModulation;
+    return this.mfm;
   }
 
   public void setMFMModulation(final boolean flag) {
-    this.mfmModulation = flag;
+    this.mfm = flag;
   }
 
-  private void updateStatusForCommandsTypeI() {
-    if (this.registers[REG_TRACK] == 0) {
-      setInternalFlag(STATUS_TR00_DATALOST);
-    } else {
-      resetInternalFlag(STATUS_TR00_DATALOST);
-    }
-
-    if (this.trdosDisk.get() == null) {
-      setInternalFlag(STATUS_INDEXMARK_DRQ);
-    } else {
-      if (this.sector != null && !this.sector.isCrcOk()) {
-        setInternalFlag(STATUS_CRCERROR);
-      }
-      if (this.trackIndexMarkerActive) {
-        setInternalFlag(STATUS_INDEXMARK_DRQ);
-      } else {
-        resetInternalFlag(STATUS_INDEXMARK_DRQ);
-      }
-    }
+  public boolean isDataRequest() {
+    return this.dataRequest;
   }
 
-  public int read(final int address) {
-    return switch (address & 0b11) {
-      case ADDR_COMMAND_STATE -> registers[REG_STATUS] & 0xFF;
-      case ADDR_TRACK -> registers[REG_TRACK] & 0xFF;
-      case ADDR_SECTOR -> registers[REG_SECTOR] & 0xFF;
-      case ADDR_DATA -> {
-        if (this.flagWaitDataRd) {
-          this.flagWaitDataRd = false;
-          resetInternalFlag(STATUS_INDEXMARK_DRQ);
-        }
-        yield registers[REG_DATA_RD] & 0xFF;
-      }
-      default -> throw new Error("Unexpected value");
-    };
-  }
-
-  public void write(final int addr, final int value) {
-    final int normValue = value & 0xFF;
-    switch (addr & 0x03) {
-      case ADDR_COMMAND_STATE: { // command
-        if (isFlag(STATUS_BUSY)) {
-          if ((normValue >>> 4) == 0b1101) {
-            this.registers[REG_COMMAND] = normValue;
-            this.firstCommandStep = true;
-            this.flagWaitDataRd = false;
-            this.flagWaitDataWr = false;
-            this.operationTimeOutCycles = 0L;
-            setInternalFlag(STATUS_BUSY);
-          }
-        } else {
-          switch (normValue >>> 4) {
-            case 0b1000: // RD SECTOR
-            case 0b1001:
-
-            case 0b1010:
-            case 0b1011: // WR SECTOR
-
-            case 0b1100: // RD ADDRESS
-            case 0b1110: // RD TRACK
-            case 0b1111: { // WR TRACK
-              resetStatus(false);
-            }
-            break;
-          }
-          this.operationTimeOutCycles = 0L;
-          this.registers[REG_COMMAND] = normValue;
-          this.firstCommandStep = true;
-          this.flagWaitDataRd = false;
-          this.flagWaitDataWr = false;
-          setInternalFlag(STATUS_BUSY);
-        }
-
-        if (this.firstCommandStep) {
-          logger.log(LOG_LEVEL,
-                  "FDD cmd (" + toBinByte(normValue) + "): " + commandAsText(normValue));
-        }
-      }
-      break;
-      case ADDR_TRACK: { // track
-        if (!isFlag(STATUS_BUSY)) {
-          registers[REG_TRACK] = normValue;
-        }
-      }
-      break;
-      case ADDR_SECTOR: { // sector
-        if (!isFlag(STATUS_BUSY)) {
-          registers[REG_SECTOR] = normValue;
-        }
-      }
-      break;
-      case ADDR_DATA: { // data
-        if (this.flagWaitDataWr) {
-          this.flagWaitDataWr = false;
-          resetInternalFlag(STATUS_INDEXMARK_DRQ);
-        }
-        registers[REG_DATA_WR] = normValue;
-      }
-      break;
-      default:
-        throw new IllegalArgumentException("Unexpected value");
-    }
-  }
-
-  private String toBinByte(int value) {
-    final StringBuilder buffer = new StringBuilder(8);
-    for (int i = 0; i < 8; i++) {
-      buffer.append((value & 0x80) == 0 ? '0' : '1');
-      value <<= 1;
-    }
-    return buffer.toString();
-  }
-
-  private String commandAsText(final int command) {
-    final int addressTrack = this.registers[REG_TRACK];
-    final int addressSector = this.registers[REG_SECTOR];
-
-    final TrDosDisk disk = this.trdosDisk.get();
-
-    final String address = String.format("current(track=%d, head=%d, sector=%d, dataReg=%d)",
-            addressTrack,
-            (disk == null ? -1 : disk.getHeadIndex()),
-            addressSector,
-            this.registers[REG_DATA_WR]
-    );
-
-    final int high = command >>> 4;
-    return switch (high) {
-      case 0b0000 -> "RESTORE (" + address + ')';
-      case 0b0001 -> "SEEK (" + address + ")";
-      case 0b0010, 0b0011 -> "STEP (" + address + ')';
-      case 0b0100, 0b0101 -> "STEP_IN (" + address + ')';
-      case 0b0110, 0b0111 -> "STEP_OUT (" + address + ')';
-      case 0b1000, 0b1001 -> "RD.SECTOR" + ((high & 1) == 0 ? "(S)" : "(M)") + ' ' + address;
-      case 0b1010, 0b1011 -> "WR.SECTOR" + ((high & 1) == 0 ? "(S)" : "(M)") + ' ' + address;
-      case 0b1100 -> "RD.ADDR";
-      case 0b1110 -> "RD.TRACK (track=" + addressTrack + ")";
-      case 0b1111 -> "WR.TRACK (track=" + addressTrack + ")";
-      case 0b1101 -> "FRC.INTERRUPT";
-      default -> "UNKNOWN " + Integer.toBinaryString(high);
-    };
-  }
-
-  public void step(final long tstatesCounter) {
-    final TrDosDisk thefloppy = this.trdosDisk.get();
-    if (thefloppy == null) {
-      setInternalFlag(STATUS_NOT_READY);
-    } else {
-      resetInternalFlag(STATUS_NOT_READY);
-      if (tstatesCounter >= this.timeIndexMarkChange) {
-        this.timeIndexMarkChange = tstatesCounter + (this.trackIndexMarkerActive ? tstatesDiskTurn - tstatesIndexMarkLength : tstatesIndexMarkLength);
-        this.trackIndexMarkerActive = !this.trackIndexMarkerActive;
-      }
-    }
-
-    final int command = this.registers[REG_COMMAND];
-    if ((command & 0x80) == 0) {
-      this.updateStatusForCommandsTypeI();
-    }
-    if (isFlag(STATUS_BUSY)) {
-      final boolean first = this.firstCommandStep;
-      this.firstCommandStep = false;
-      switch (command >>> 4) {
-        case 0b0000:
-          cmdRestore(tstatesCounter, command, first);
-          break;
-        case 0b0001:
-          cmdSeek(tstatesCounter, command, first);
-          break;
-        case 0b0010:
-        case 0b0011:
-          cmdStep(tstatesCounter, command, first);
-          break;
-        case 0b0100:
-        case 0b0101:
-          cmdStepIn(tstatesCounter, command, first);
-          break;
-        case 0b0110:
-        case 0b0111:
-          cmdStepOut(tstatesCounter, command, first);
-          break;
-        case 0b1000:
-        case 0b1001:
-          cmdReadSector(tstatesCounter, command, first);
-          break;
-        case 0b1010:
-        case 0b1011:
-          cmdWriteSector(tstatesCounter, command, first);
-          break;
-        case 0b1100:
-          cmdReadAddress(tstatesCounter, command, first);
-          break;
-        case 0b1101:
-          cmdForceInterrupt(tstatesCounter, command, first);
-          break;
-        case 0b1110:
-          cmdReadTrack(tstatesCounter, command, first);
-          break;
-        case 0b1111:
-          cmdWriteTrack(tstatesCounter, command, first);
-          break;
-        default:
-          throw new Error("Unexpected value");
-      }
-    }
-  }
-
-  private void loadSector(final int track, final int sector) {
-    final TrDosDisk floppy = this.trdosDisk.get();
-    final Sector foundSector;
-    if (floppy == null) {
-      foundSector = null;
-    } else {
-      foundSector = floppy.findSector(track, sector);
-    }
-    this.sector = foundSector;
-  }
-
-  private void provideReadData(final int data) {
-    this.registers[REG_DATA_RD] = data & 0xFF;
-    this.flagWaitDataRd = true;
-  }
-
-  private void resetDataRegisters() {
-    this.registers[REG_DATA_RD] = 0;
-    this.registers[REG_DATA_WR] = 0;
-    this.flagWaitDataRd = false;
-    this.flagWaitDataWr = false;
-  }
-
-  private void cmdForceInterrupt(final long tstatesCounter, final int command,
-                                 final boolean start) {
-    logger.log(LOG_LEVEL, "INTERRUPT (counter=" + this.counter + ')');
-    this.operationTimeOutCycles = -1L;
-    resetInternalFlag(STATUS_BUSY);
-  }
-
-  private void cmdRestore(final long tstatesCounter, final int command, final boolean start) {
-    final TrDosDisk currentDisk = this.trdosDisk.get();
-
-    resetStatus(false);
-
-    if (start) {
-      this.counter = 0;
-    }
-
-    if (currentDisk == null) {
-      setInternalFlag(STATUS_NOT_READY);
-    } else {
-      if ((command & 0b00001000) != 0) {
-        setInternalFlag(STATUS_HEADLOADED_RECTYPE_WRITEFAULT);
-      }
-      if (currentDisk.isWriteProtect()) {
-        setInternalFlag(STATUS_WRITE_PROTECT);
-      }
-
-      if (counter < 0xFF && this.registers[REG_TRACK] > 0) {
-        this.registers[REG_TRACK]--;
-        this.sector = currentDisk.findFirstSector(this.registers[REG_TRACK]);
-        if (this.sector == null) {
-          setInternalFlag(STATUS_SEEKERROR_NOTFOUNF);
-        } else {
-          this.registers[REG_SECTOR] = 1;
-          setInternalFlag(STATUS_BUSY);
-        }
-      } else {
-        if (this.registers[REG_TRACK] != 0) {
-          this.sector = currentDisk.findFirstSector(this.registers[REG_TRACK]);
-          if (this.sector != null)
-            this.registers[REG_SECTOR] = 1;
-          setInternalFlag(STATUS_SEEKERROR_NOTFOUNF);
-        }
-      }
-    }
-  }
-
-  private void cmdSeek(final long tstatesCounter, final int command, final boolean start) {
-    resetStatus(false);
-
-    final TrDosDisk currentDisk = this.trdosDisk.get();
-
-    if ((command & 0b0000_1000) != 0) {
-      setInternalFlag(STATUS_HEADLOADED_RECTYPE_WRITEFAULT);
-    }
-
-    if (currentDisk == null) {
-      setInternalFlag(STATUS_NOT_READY);
-    } else {
-      if (start) {
-        this.operationTimeOutCycles = Math.abs(tstatesCounter + tstatesPerSectorBe);
-      }
-
-      if (currentDisk.isWriteProtect()) {
-        setInternalFlag(STATUS_WRITE_PROTECT);
-      }
-
-      boolean completed = false;
-      if (tstatesCounter >= this.operationTimeOutCycles) {
-        if (this.registers[REG_TRACK] != this.registers[REG_DATA_WR]) {
-          if (this.registers[REG_TRACK] < this.registers[REG_DATA_WR]) {
-            this.registers[REG_TRACK]++;
-          } else {
-            this.registers[REG_TRACK]--;
-          }
-          this.registers[REG_SECTOR] = 1;
-          loadSector(this.registers[REG_TRACK], this.registers[REG_SECTOR]);
-          logger.log(LOG_LEVEL,
-              "FDD head moved to track " + this.registers[REG_TRACK] + ", target track is "
-                  + this.registers[REG_DATA_WR]);
-          this.operationTimeOutCycles = Math.abs(tstatesCounter + tstatesPerTrackChange[command & 2]);
-        }
-
-        completed = this.registers[REG_TRACK] == this.registers[REG_DATA_WR];
-
-        if (this.sector == null) {
-          setInternalFlag(STATUS_SEEKERROR_NOTFOUNF);
-          completed = true;
-        } else {
-          loadSector(this.registers[REG_TRACK], this.registers[REG_SECTOR]);
-          if (this.sector != null && !this.sector.isCrcOk()) {
-            setInternalFlag(STATUS_CRCERROR);
-          }
-        }
-      }
-
-      if (completed) {
-        this.logger.log(LOG_LEVEL, "SEEK completed on track=" + this.registers[REG_TRACK]);
-      } else {
-        setInternalFlag(STATUS_BUSY);
-      }
-    }
-  }
-
-  private void cmdReadAddress(final long tstatesCounter, final int command, final boolean start) {
-    resetStatus(true);
-
-    final TrDosDisk currentDisk = this.trdosDisk.get();
-
-    if (currentDisk == null) {
-      setInternalFlag(STATUS_NOT_READY);
-    } else {
-      if (start) {
-        if (this.sector == null) {
-          this.sector = currentDisk.findFirstSector(this.registers[REG_TRACK]);
-        }
-
-        this.counter = 6;
-        this.sectorPositioningCycles = Math.abs(tstatesCounter + tstatesPerSectorBe);
-
-        this.extraCounter = 0;
-      }
-
-      if (this.sector == null) {
-        this.sector = currentDisk.findFirstSector(this.registers[REG_TRACK]);
-      }
-
-      if (this.sector == null) {
-        setInternalFlag(STATUS_SEEKERROR_NOTFOUNF);
-        resetDataRegisters();
-      } else {
-        if (tstatesCounter < this.sectorPositioningCycles) {
-          setInternalFlag(STATUS_BUSY);
-        } else {
-          if (this.sectorPositioningCycles >= 0L) {
-            this.sectorPositioningCycles = -1L;
-            this.operationTimeOutCycles = Math.abs(tstatesCounter + tstatesPerSectorBe);
-          }
-
-          if (!this.sector.isCrcOk()) {
-            setInternalFlag(STATUS_CRCERROR);
-          } else {
-            if (!this.flagWaitDataRd) {
-              this.operationTimeOutCycles = Math.abs(tstatesCounter + tstatesPerSectorBe);
-              if (this.counter > 0) {
-                switch (this.counter) {
-                  case 6: {// track
-                    final int trackNum = this.sector.getTrackNumber();
-                    provideReadData(trackNum);
-                    setInternalFlag(STATUS_INDEXMARK_DRQ);
-                    this.extraCounter |= (trackNum << 16);
-                  }
-                  break;
-                  case 5: {// side
-                    final int side = this.sector.getSide();
-                    provideReadData(side);
-                    setInternalFlag(STATUS_INDEXMARK_DRQ);
-                    this.extraCounter |= (side << 8);
-                  }
-                  break;
-                  case 4: {// sector
-                    final int sectorId = this.sector.getPhysicalIndex();
-                    provideReadData(sectorId);
-                    setInternalFlag(STATUS_INDEXMARK_DRQ);
-                    this.extraCounter |= sectorId;
-                  }
-                  break;
-                  case 3: {// length
-                    final int type;
-                    final int sectorLen = this.sector.size();
-                    if (sectorLen <= 128) {
-                      type = 0;
-                    } else if (sectorLen <= 256) {
-                      type = 1;
-                    } else if (sectorLen <= 512) {
-                      type = 2;
-                    } else {
-                      type = 3;
-                    }
-
-                    provideReadData(type);
-                    setInternalFlag(STATUS_INDEXMARK_DRQ);
-                  }
-                  break;
-                  case 2: {// crc1
-                    final int crc = this.sector.getCrc() >>> 8;
-                    provideReadData(crc);
-                    setInternalFlag(STATUS_INDEXMARK_DRQ);
-                  }
-                  break;
-                  case 1: {// crc2
-                    final int crc = this.sector.getCrc() & 0xFF;
-                    provideReadData(crc);
-                    setInternalFlag(STATUS_INDEXMARK_DRQ);
-                  }
-                  break;
-                  default:
-                    throw new Error("Unexpected counter state");
-                }
-                this.counter--;
-                if (this.counter > 0) {
-                  setInternalFlag(STATUS_BUSY);
-                } else {
-                  final int track = (this.extraCounter >> 16) & 0xFF;
-                  final int side = (this.extraCounter >> 8) & 0xFF;
-                  final int sector = this.extraCounter & 0xFF;
-                  logger.log(LOG_LEVEL, "FOUND.ADDR t=" + track + ";h=" + side + ":s=" + sector);
-                }
-              }
-            } else {
-              if (tstatesCounter > this.operationTimeOutCycles) {
-                setInternalFlag(STATUS_TR00_DATALOST);
-              } else {
-                setInternalFlag(STATUS_INDEXMARK_DRQ | STATUS_BUSY);
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  private void cmdStep(final long tstatesCounter, final int command, final boolean start) {
-    final TrDosDisk thedisk = this.trdosDisk.get();
-
-    resetStatus(false);
-
-    if (thedisk == null) {
-      resetDataRegisters();
-      setInternalFlag(STATUS_NOT_READY);
-    } else {
-      if (start) {
-        this.operationTimeOutCycles = Math.abs(tstatesCounter + tstatesPerSectorBe);
-      }
-
-      if ((command & 0b00001000) != 0) {
-        setInternalFlag(STATUS_HEADLOADED_RECTYPE_WRITEFAULT);
-      }
-      if (thedisk.isWriteProtect()) {
-        setInternalFlag(STATUS_WRITE_PROTECT);
-      }
-      if (!this.sector.isCrcOk()) {
-        setInternalFlag(STATUS_CRCERROR);
-      }
-
-      if (tstatesCounter < this.operationTimeOutCycles) {
-        setInternalFlag(STATUS_BUSY);
-      } else {
-        int currentTrack = this.registers[REG_TRACK];
-        if (this.outwardStepDirection) {
-          currentTrack = (currentTrack + 1) & 0xFF;
-        } else {
-          currentTrack = (currentTrack - 1) & 0xFF;
-        }
-        this.sector = thedisk.findRandomSector(currentTrack);
-
-        if ((command & 0x10) != 0) {
-          this.registers[REG_TRACK] = currentTrack;
-        }
-
-        if (this.sector == null) {
-          setInternalFlag(STATUS_SEEKERROR_NOTFOUNF);
-        }
-      }
-    }
-  }
-
-  private void cmdStepIn(final long tstatesCounter, final int command, final boolean start) {
-    this.outwardStepDirection = false;
-    cmdStep(tstatesCounter, command, start);
-  }
-
-  private void cmdStepOut(final long tstatesCounter, final int command, final boolean start) {
-    this.outwardStepDirection = true;
-    cmdStep(tstatesCounter, command, start);
-  }
-
-  private void cmdReadSector(final long tstatesCounter, final int command, final boolean start) {
-    final boolean multiSectors = (command & COMMAND_FLAG_MULTIPLE_RECORDS) != 0;
-    final int sideNumber = (command >>> 3) & 1;
-    final boolean doCheckSide = (command & 2) != 0;
-
-    resetStatus(true);
-
-    final TrDosDisk currentDisk = this.trdosDisk.get();
-    if (currentDisk == null) {
-      setInternalFlag(STATUS_NOT_READY);
-    } else {
-      loadSector(this.registers[REG_TRACK], this.registers[REG_SECTOR]);
-
-      if (this.sector != null && doCheckSide && this.sector.getSide() != sideNumber) {
-        this.sector = null;
-      }
-
-      if (this.sector == null) {
-        resetDataRegisters();
-        setInternalFlag(STATUS_SEEKERROR_NOTFOUNF);
-      } else {
-        if (start) {
-          this.counter = 0;
-          this.sectorPositioningCycles = Math.abs(tstatesCounter + tstatesPerSectorBe);
-        }
-
-        if (tstatesCounter < this.sectorPositioningCycles) {
-          setInternalFlag(STATUS_BUSY);
-          resetInternalFlag(STATUS_INDEXMARK_DRQ);
-        } else {
-          if (this.sectorPositioningCycles >= 0L) {
-            // start reading of first byte
-            this.operationTimeOutCycles = Math.abs(tstatesCounter + tstatesPerSectorBe);
-            this.sectorPositioningCycles = -1L;
-          }
-
-          if (this.flagWaitDataRd) {
-            if (tstatesCounter > this.operationTimeOutCycles) {
-              setInternalFlag(STATUS_TR00_DATALOST);
-            } else {
-              setInternalFlag(STATUS_INDEXMARK_DRQ | STATUS_BUSY);
-            }
-          } else {
-            if (this.counter >= this.sector.size()) {
-              // sector reading end
-              this.sectorPositioningCycles = Math.abs(tstatesCounter + tstatesPerSector);
-              if (multiSectors) {
-                if (!this.sector.isLastOnTrack()) {
-                  this.logger.log(LOG_LEVEL,
-                      "RD.SECTOR completed, start next sector in multi-sec");
-                  this.registers[REG_SECTOR] = (this.registers[REG_SECTOR] + 1) & 0xFF;
-                  loadSector(this.registers[REG_TRACK], this.registers[REG_SECTOR]);
-                  this.counter = 0;
-                  setInternalFlag(STATUS_BUSY);
-                  resetInternalFlag(STATUS_INDEXMARK_DRQ);
-                }
-              } else {
-                this.logger.log(LOG_LEVEL, "RD.SECTOR completed");
-              }
-            } else {
-              final int data = this.sector.readByte(this.counter++);
-              this.sectorPositioningCycles = Math.abs(tstatesCounter + tstatesPerSectorBe);
-
-              if (data < 0) {
-                setInternalFlag(STATUS_TR00_DATALOST);
-                resetInternalFlag(STATUS_INDEXMARK_DRQ);
-              } else {
-                if (tstatesCounter > this.operationTimeOutCycles) {
-                  setInternalFlag(STATUS_TR00_DATALOST);
-                } else {
-                  this.operationTimeOutCycles = Math.abs(tstatesCounter + tstatesPerSectorBe);
-                  provideReadData(data);
-                  setInternalFlag(STATUS_INDEXMARK_DRQ | STATUS_BUSY);
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  private void cmdWriteSector(final long tstatesCounter, final int command, final boolean start) {
-    final boolean multiOp = (command & COMMAND_FLAG_MULTIPLE_RECORDS) != 0;
-    final int softSide = (command >>> 3) & 1;
-    final boolean doCheckSide = (command & 1) != 0;
-
-    resetStatus(true);
-
-    final TrDosDisk thedisk = this.trdosDisk.get();
-    if (thedisk == null) {
-      setInternalFlag(STATUS_NOT_READY);
-    } else {
-      if (thedisk.isWriteProtect()) {
-        setInternalFlag(STATUS_WRITE_PROTECT);
-      }
-    }
-
-    loadSector(this.registers[REG_TRACK], this.registers[REG_SECTOR]);
-
-    if (this.sector != null && doCheckSide && this.sector.getSide() != softSide) {
-      this.sector = null;
-    }
-
-    if (this.sector == null) {
-      resetDataRegisters();
-      setInternalFlag(STATUS_SEEKERROR_NOTFOUNF);
-    } else {
-      if (start) {
-        this.counter = 0;
-        this.flagWaitDataWr = true;
-        this.sectorPositioningCycles = Math.abs(tstatesCounter + tstatesPerSector);
-      }
-
-      if (tstatesCounter < this.sectorPositioningCycles) {
-        setInternalFlag(STATUS_BUSY);
-      } else {
-        if (this.sectorPositioningCycles >= 0L) {
-          // start reading of first byte
-          this.operationTimeOutCycles = Math.abs(tstatesCounter + tstatesPerSectorBe);
-          this.sectorPositioningCycles = -1L;
-        }
-
-        if (!this.flagWaitDataWr) {
-          this.flagWaitDataWr = true;
-          if (this.counter >= this.sector.size()) {
-            this.registers[REG_SECTOR] = (this.registers[REG_SECTOR] + 1) & 0xFF;
-            this.operationTimeOutCycles = Math.abs(tstatesCounter + tstatesPerSectorBe);
-            if (multiOp) {
-              if (!this.sector.isLastOnTrack()) {
-                this.counter = 0;
-                setInternalFlag(STATUS_BUSY);
-              }
-            }
-          } else {
-            if (tstatesCounter > this.operationTimeOutCycles) {
-              resetDataRegisters();
-              setInternalFlag(STATUS_SEEKERROR_NOTFOUNF);
-            } else {
-              this.operationTimeOutCycles = Math.abs(tstatesCounter + tstatesPerSectorBe);
-              if (!this.sector.writeByte(this.counter++, this.registers[REG_DATA_WR])) {
-                setInternalFlag(STATUS_HEADLOADED_RECTYPE_WRITEFAULT);
-              } else {
-                if (this.counter < this.sector.size()) {
-                  setInternalFlag(STATUS_INDEXMARK_DRQ | STATUS_BUSY);
-                }
-              }
-            }
-          }
-        } else {
-          if (tstatesCounter > this.operationTimeOutCycles) {
-            setInternalFlag(STATUS_TR00_DATALOST);
-          }
-          setInternalFlag(STATUS_INDEXMARK_DRQ | STATUS_BUSY);
-        }
-      }
-    }
-  }
-
-  private void cmdReadTrack(final long tstatesCounter, final int command, final boolean start) {
-    resetStatus(true);
-
-    final TrDosDisk currentDisk = this.trdosDisk.get();
-    if (currentDisk == null) {
-      setInternalFlag(STATUS_NOT_READY);
-    } else {
-      if (start) {
-        this.counter = 0;
-        final TrackHelper helper = this.mfmModulation ? new MFMTrackHelper(this.getDisk()) :
-                new FMTracHelper(this.getDisk());
-        helper.prepareTrackForRead(this.registers[REG_TRACK]);
-
-        this.tempAuxiliaryObject = helper;
-        this.operationTimeOutCycles = Math.abs(tstatesCounter + tstatesPerSectorBe);
-      }
-
-      if (!this.flagWaitDataRd) {
-        this.operationTimeOutCycles = Math.abs(tstatesCounter + tstatesPerSectorBe);
-
-        final TrackHelper helper = (TrackHelper) this.tempAuxiliaryObject;
-
-        if (!helper.isCompleted()) {
-          final int data = helper.readNextTrackData();
-
-          if (data >= 0) {
-            provideReadData(data);
-            setInternalFlag(STATUS_BUSY);
-          }
-        }
-      } else {
-        if (tstatesCounter > this.operationTimeOutCycles) {
-          setInternalFlag(STATUS_TR00_DATALOST);
-        }
-        setInternalFlag(STATUS_INDEXMARK_DRQ | STATUS_BUSY);
-      }
-    }
-  }
-
-  private void cmdWriteTrack(final long tstatesCounter, final int command, final boolean start) {
-    resetStatus(false);
-
-    final TrDosDisk currentDisk = this.trdosDisk.get();
-
-    if (currentDisk == null) {
-      setInternalFlag(STATUS_NOT_READY);
-    } else {
-      if (start) {
-        this.counter = 0;
-        this.operationTimeOutCycles = Math.abs(tstatesCounter + tstatesPerSectorBe);
-        this.flagWaitDataWr = true;
-        this.tempAuxiliaryObject = this.mfmModulation ? new MFMTrackHelper(this.getDisk()) :
-                new FMTracHelper(this.getDisk());
-      }
-
-      if (!this.flagWaitDataWr) {
-        this.operationTimeOutCycles = Math.abs(tstatesCounter + tstatesPerSectorBe);
-        this.flagWaitDataWr = true;
-
-        final int data = this.registers[REG_DATA_WR] & 0xFF;
-        final TrackHelper helper = (TrackHelper) this.tempAuxiliaryObject;
-
-        if (!helper.isCompleted()) {
-          try {
-            helper.writeNextDataByte(data);
-            setInternalFlag(STATUS_BUSY | STATUS_INDEXMARK_DRQ);
-          } catch (IOException ex) {
-            setInternalFlag(STATUS_HEADLOADED_RECTYPE_WRITEFAULT);
-          }
-        }
-      } else {
-        if (tstatesCounter > this.operationTimeOutCycles) {
-          setInternalFlag(STATUS_TR00_DATALOST);
-        }
-        setInternalFlag(STATUS_INDEXMARK_DRQ | STATUS_BUSY);
-      }
-    }
+  public boolean isInterruptRequest() {
+    return this.interruptRequest;
   }
 
   public boolean isMotorOn() {
     return System.nanoTime() < this.motorOffDeadlineNano;
   }
 
-  private static abstract class TrackHelper {
+  public int read(final int address) {
+    return switch (address & 0b11) {
+      case ADDR_COMMAND_STATE -> {
+        this.interruptRequest = false;
+        yield this.status & 0xFF;
+      }
+      case ADDR_TRACK -> this.trackRegister & 0xFF;
+      case ADDR_SECTOR -> this.sectorRegister & 0xFF;
+      case ADDR_DATA -> this.readData();
+      default -> 0;
+    };
+  }
 
-    final boolean mfm;
-    final TrDosDisk disk;
-    State state;
-    int trackIndex;
-    int sectorIndex;
-    int sectorSize;
-    int expectedData;
-    int dataByteIndex;
-    int trackBytePosition;
-    int trackTotalBytes;
-    byte[] trackReadBuffer;
+  public void write(final int addr, final int value) {
+    if (this.resetAsserted) {
+      return;
+    }
+    final int norm = value & 0xFF;
+    switch (addr & 0b11) {
+      case ADDR_COMMAND_STATE -> this.writeCommand(norm);
+      case ADDR_TRACK -> {
+        if (!this.busy) {
+          this.trackRegister = norm;
+        }
+      }
+      case ADDR_SECTOR -> {
+        if (!this.busy) {
+          this.sectorRegister = norm;
+        }
+      }
+      case ADDR_DATA -> this.writeData(norm);
+      default -> {
+      }
+    }
+  }
 
-    TrackHelper(final TrDosDisk disk, final boolean mfm) {
-      this.disk = disk;
-      this.state = State.WAIT_ADDRESS;
-      this.mfm = mfm;
-      this.trackBytePosition = 0;
-      this.trackTotalBytes = mfm ? 6450 : 6450;
+  public void step(final long tstatesCounter) {
+    this.sampleInputs(tstatesCounter);
+    if (this.resetAsserted) {
+      return;
+    }
+    if (this.pendingReleaseRestore) {
+      this.pendingReleaseRestore = false;
+      this.command = 0x03;
+      this.launch(tstatesCounter);
+    } else if (this.pendingCommand) {
+      this.pendingCommand = false;
+      if ((this.command & 0xF0) == 0xD0) {
+        this.launchForce(tstatesCounter);
+      } else {
+        this.launch(tstatesCounter);
+      }
+    }
+    this.service(tstatesCounter);
+    this.composeStatus();
+    if (this.busy) {
+      this.touchMotor();
+    }
+  }
+
+  private int readData() {
+    final int value = this.dataRegister & 0xFF;
+    if (this.dataRequest && this.servingRead()) {
+      this.dataRequest = false;
+      this.status &= ~STATUS_INDEXMARK_DRQ;
+    }
+    return value;
+  }
+
+  private void writeCommand(final int value) {
+    this.interruptRequest = false;
+    if (this.busy && (value >>> 4) != 0xD) {
+      return;
+    }
+    this.command = value;
+    this.pendingCommand = true;
+    if (this.logger.isLoggable(LOG_LEVEL)) {
+      this.logger.log(LOG_LEVEL,
+          "FDD cmd (" + this.toBinary(value) + "): " + this.commandName(value));
+    }
+  }
+
+  private void writeData(final int value) {
+    this.dataRegister = value;
+    if (!this.dataRequest || !this.acceptingWrite()) {
+      return;
+    }
+    this.dataRequest = false;
+    this.writePrimed = true;
+    this.status &= ~STATUS_INDEXMARK_DRQ;
+  }
+
+  private boolean servingRead() {
+    return this.phase == Phase.READ_DATA || this.phase == Phase.ADDRESS_DATA ||
+        this.phase == Phase.TRACK_READ;
+  }
+
+  private boolean acceptingWrite() {
+    return this.phase == Phase.WRITE_ARM
+        || this.phase == Phase.WRITE_DATA
+        || this.phase == Phase.TRACK_WAIT
+        || this.phase == Phase.TRACK_WRITE;
+  }
+
+  private void holdReset() {
+    this.phase = Phase.IDLE;
+    this.motion = Motion.NONE;
+    this.busy = false;
+    this.pendingCommand = false;
+    this.pendingReleaseRestore = false;
+    this.dataRequest = false;
+    this.interruptRequest = false;
+    this.writePrimed = false;
+    this.activeSector = null;
+    this.formatter = null;
+    this.command = 0x03;
+    this.status = 0;
+    this.typeOneStatus = true;
+  }
+
+  private void launch(final long now) {
+    this.clearLatches();
+    this.writePrimed = false;
+    this.activeSector = null;
+    this.busy = true;
+    this.dataRequest = false;
+    this.touchMotor();
+    this.multipleRecords = (this.command & 0x10) != 0;
+    this.sideSelect = (this.command >>> 3) & 1;
+    this.sideCompare = (this.command & 0x02) != 0;
+    switch (this.command >>> 4) {
+      case 0x0 -> this.beginRestore(now);
+      case 0x1 -> this.beginSeek(now);
+      case 0x2, 0x3 -> this.beginSingleStep(now);
+      case 0x4, 0x5 -> {
+        this.directionInward = true;
+        this.beginSingleStep(now);
+      }
+      case 0x6, 0x7 -> {
+        this.directionInward = false;
+        this.beginSingleStep(now);
+      }
+      case 0x8, 0x9 -> this.beginRead(now);
+      case 0xA, 0xB -> this.beginWrite(now);
+      case 0xC -> this.beginAddress(now);
+      case 0xE -> this.beginTrackRead(now);
+      case 0xF -> this.beginTrackWrite(now);
+      default -> this.finish();
+    }
+  }
+
+  private void launchForce(final long now) {
+    final int bits = this.command & 0x0F;
+    final boolean wasBusy = this.busy;
+    this.phase = Phase.IDLE;
+    this.motion = Motion.NONE;
+    this.busy = false;
+    this.dataRequest = false;
+    this.writePrimed = false;
+    this.activeSector = null;
+    if (!wasBusy) {
+      this.typeOneStatus = true;
+      this.latchedSeek = false;
+      this.latchedCrc = false;
+      this.latchedLost = false;
+      this.latchedNotFound = false;
+      this.latchedFault = false;
+    }
+    if (bits == 0) {
+      return;
+    }
+    if ((bits & 0x08) != 0 || this.forceReady(bits)) {
+      this.interruptRequest = true;
+      return;
+    }
+    this.forceBits = bits;
+    this.phase = Phase.FORCE_WAIT;
+  }
+
+  private void beginRestore(final long now) {
+    this.typeOneStatus = true;
+    this.applyType1Head();
+    this.directionInward = false;
+    this.motion = Motion.RESTORE;
+    this.restorePulses = 0;
+    if (this.head() == 0) {
+      this.trackRegister = 0;
+      this.beginVerifyOrFinish(now);
+      return;
+    }
+    this.armMotion(now);
+  }
+
+  private void beginSeek(final long now) {
+    this.typeOneStatus = true;
+    this.applyType1Head();
+    this.motion = Motion.SEEK;
+    if (this.trackRegister == this.dataRegister) {
+      this.beginVerifyOrFinish(now);
+      return;
+    }
+    this.armMotion(now);
+  }
+
+  private void beginSingleStep(final long now) {
+    this.typeOneStatus = true;
+    this.applyType1Head();
+    this.motion = Motion.ONCE;
+    this.armMotion(now);
+  }
+
+  private void armMotion(final long now) {
+    this.phase = Phase.TYPE1_WAIT;
+    this.deadline = now + this.stepInterval();
+  }
+
+  private void beginVerifyOrFinish(final long now) {
+    if (this.latchedSeek || (this.command & 0x04) == 0) {
+      this.finish();
+      return;
+    }
+    this.headLoaded = true;
+    this.verifyExtended = false;
+    this.phase = Phase.TYPE1_VERIFY;
+    this.deadline = now + this.settle();
+  }
+
+  private void beginRead(final long now) {
+    if (!this.prepareTransfer(false, true, true, false, false)) {
+      return;
+    }
+    this.armSectorSearch(now, false);
+  }
+
+  private void beginWrite(final long now) {
+    if (!this.prepareTransfer(true, true, true, true, true)) {
+      return;
+    }
+    if (this.protectedDisk()) {
+      this.finish();
+      return;
+    }
+    this.multipleRecords = (this.command & 0x10) != 0;
+    this.armSectorSearch(now, true);
+  }
+
+  private void beginAddress(final long now) {
+    if (!this.prepareTransfer(false, true, true, false, false)) {
+      return;
+    }
+    final Sector upcoming = this.nextId(now);
+    if (upcoming == null) {
+      this.phase = Phase.ADDRESS_WAIT;
+      this.activeSector = null;
+      this.deadline = now + this.tstatesPerRevolution * VERIFY_REVOLUTIONS;
+      return;
+    }
+    this.activeSector = upcoming;
+    this.phase = Phase.ADDRESS_WAIT;
+    this.deadline = now + this.engage() + this.delayUntil(upcoming.getPhysicalIndex(), now);
+  }
+
+  private void beginTrackRead(final long now) {
+    if (!this.prepareTransfer(false, false, false, false, false)) {
+      return;
+    }
+    final TrDosDisk media = this.disk.get();
+    this.trackImage = this.buildTrackImage(media, this.head());
+    this.phase = Phase.TRACK_WAIT;
+    this.deadline = now + this.engage() + this.delayUntilIndex(now);
+  }
+
+  private void beginTrackWrite(final long now) {
+    if (!this.prepareTransfer(true, false, false, true, true)) {
+      return;
+    }
+    if (this.protectedDisk()) {
+      this.finish();
+      return;
+    }
+    final TrDosDisk media = this.disk.get();
+    this.formatter = new TrackFormatter(media, this.head());
+    this.dataRequest = true;
+    this.writePrimed = false;
+    this.phase = Phase.TRACK_WAIT;
+    this.deadline = now + this.engage() + this.delayUntilIndex(now);
+  }
+
+  private boolean prepareTransfer(
+      final boolean write,
+      final boolean notFound,
+      final boolean crc,
+      final boolean typeBit,
+      final boolean protect
+  ) {
+    this.typeOneStatus = false;
+    this.writeShape = write;
+    this.reportNotFound = notFound;
+    this.reportCrc = crc;
+    this.reportType = typeBit;
+    this.reportProtect = protect;
+    this.headLoaded = true;
+    if (this.disk.get() != null) {
+      return true;
+    }
+    this.finish();
+    return false;
+  }
+
+  private void armSectorSearch(final long now, final boolean write) {
+    final Sector located = this.locateRecord();
+    this.phase = write ? Phase.WRITE_SEARCH : Phase.READ_SEARCH;
+    if (located == null) {
+      this.activeSector = null;
+      this.deadline = now + this.engage() + this.tstatesPerRevolution * VERIFY_REVOLUTIONS;
+      return;
+    }
+    this.activeSector = located;
+    this.deadline = now + this.engage() + this.delayUntil(located.getPhysicalIndex(), now);
+  }
+
+  private void service(final long now) {
+    switch (this.phase) {
+      case TYPE1_WAIT -> this.serviceMotion(now);
+      case TYPE1_VERIFY -> this.serviceVerify(now);
+      case READ_SEARCH -> this.serviceReadSearch(now);
+      case READ_DATA -> this.serviceReadData(now);
+      case WRITE_SEARCH -> this.serviceWriteSearch(now);
+      case WRITE_ARM -> this.serviceWriteArm(now);
+      case WRITE_DATA -> this.serviceWriteData(now);
+      case ADDRESS_WAIT -> this.serviceAddressWait(now);
+      case ADDRESS_DATA -> this.serviceAddressData(now);
+      case TRACK_WAIT -> this.serviceTrackWait(now);
+      case TRACK_READ -> this.serviceTrackRead(now);
+      case TRACK_WRITE -> this.serviceTrackWrite(now);
+      case FORCE_WAIT -> this.serviceForce();
+      case IDLE -> {
+      }
+    }
+  }
+
+  private void serviceMotion(final long now) {
+    if (now < this.deadline) {
+      return;
+    }
+    switch (this.motion) {
+      case RESTORE -> this.pulseRestore(now);
+      case SEEK -> this.pulseSeek(now);
+      case ONCE -> this.pulseOnce(now);
+      case NONE -> this.finish();
+    }
+  }
+
+  private void pulseRestore(final long now) {
+    this.directionInward = false;
+    this.stepHead(false);
+    this.trackRegister = (this.trackRegister - 1) & 0xFF;
+    this.restorePulses++;
+    if (this.head() == 0) {
+      this.trackRegister = 0;
+      this.beginVerifyOrFinish(now);
+      return;
+    }
+    if (this.restorePulses >= RESTORE_PULSE_LIMIT) {
+      this.latchedSeek = true;
+      this.finish();
+      return;
+    }
+    this.deadline = now + this.stepInterval();
+  }
+
+  private void pulseSeek(final long now) {
+    if (this.trackRegister == this.dataRegister) {
+      this.beginVerifyOrFinish(now);
+      return;
+    }
+    final boolean inward = this.trackRegister < this.dataRegister;
+    this.directionInward = inward;
+    this.stepHead(inward);
+    this.trackRegister = (this.trackRegister + (inward ? 1 : -1)) & 0xFF;
+    if (this.trackRegister == this.dataRegister) {
+      this.beginVerifyOrFinish(now);
+      return;
+    }
+    this.deadline = now + this.stepInterval();
+  }
+
+  private void pulseOnce(final long now) {
+    this.stepHead(this.directionInward);
+    if ((this.command & 0x10) != 0) {
+      final int delta = this.directionInward ? 1 : -1;
+      this.trackRegister = (this.trackRegister + delta) & 0xFF;
+    }
+    this.beginVerifyOrFinish(now);
+  }
+
+  private void serviceVerify(final long now) {
+    if (now < this.deadline) {
+      return;
+    }
+    if (!this.verifyExtended && this.headIdMatches()) {
+      this.finish();
+      return;
+    }
+    if (!this.verifyExtended) {
+      this.verifyExtended = true;
+      this.deadline = now + this.tstatesPerRevolution * VERIFY_REVOLUTIONS;
+      return;
+    }
+    this.latchedSeek = true;
+    this.finish();
+  }
+
+  private void serviceReadSearch(final long now) {
+    if (now < this.deadline) {
+      return;
+    }
+    final Sector located = this.activeSector != null ? this.activeSector : this.locateRecord();
+    if (located == null) {
+      this.latchedNotFound = true;
+      this.finish();
+      return;
+    }
+    this.activeSector = located;
+    this.byteIndex = 0;
+    this.nextByteAt = now;
+    this.phase = Phase.READ_DATA;
+    this.serviceReadData(now);
+  }
+
+  private void serviceReadData(final long now) {
+    final int limit = TrDosDisk.SECTOR_SIZE;
+    while (this.byteIndex < limit && now >= this.nextByteAt) {
+      if (this.dataRequest) {
+        this.latchedLost = true;
+      }
+      this.dataRegister = this.activeSector.readByte(this.byteIndex) & 0xFF;
+      this.byteIndex++;
+      this.dataRequest = true;
+      this.nextByteAt += this.byteIndex == limit ? this.byteTime() * 2L : this.byteTime();
+    }
+    if (this.byteIndex >= limit && now >= this.nextByteAt) {
+      this.completeRead(now);
+    }
+  }
+
+  private void completeRead(final long now) {
+    if (this.dataRequest) {
+      this.latchedLost = true;
+      this.dataRequest = false;
+    }
+    if (!this.multipleRecords) {
+      this.finish();
+      return;
+    }
+    this.sectorRegister = (this.sectorRegister + 1) & 0xFF;
+    this.activeSector = null;
+    this.armSectorSearch(now, false);
+  }
+
+  private void serviceWriteSearch(final long now) {
+    if (now < this.deadline) {
+      return;
+    }
+    final Sector located = this.activeSector != null ? this.activeSector : this.locateRecord();
+    if (located == null) {
+      this.latchedNotFound = true;
+      this.finish();
+      return;
+    }
+    this.activeSector = located;
+    this.dataRequest = true;
+    this.writePrimed = false;
+    this.phase = Phase.WRITE_ARM;
+    this.deadline = now + this.byteTime() * (this.mfm ? 22L : 11L);
+  }
+
+  private void serviceWriteArm(final long now) {
+    if (now < this.deadline) {
+      return;
+    }
+    if (!this.writePrimed) {
+      this.latchedLost = true;
+      this.dataRequest = false;
+      this.finish();
+      return;
+    }
+    this.byteIndex = 0;
+    this.nextByteAt = now;
+    this.phase = Phase.WRITE_DATA;
+    this.serviceWriteData(now);
+  }
+
+  private void serviceWriteData(final long now) {
+    final int limit = TrDosDisk.SECTOR_SIZE;
+    while (this.byteIndex < limit && now >= this.nextByteAt) {
+      final int value;
+      if (this.dataRequest) {
+        this.latchedLost = true;
+        value = 0;
+      } else {
+        value = this.dataRegister;
+      }
+      if (!this.activeSector.writeByte(this.byteIndex, value)) {
+        this.latchedFault = true;
+        this.dataRequest = false;
+        this.finish();
+        return;
+      }
+      this.byteIndex++;
+      if (this.byteIndex < limit) {
+        this.dataRequest = true;
+        this.nextByteAt += this.byteTime();
+      } else {
+        this.dataRequest = false;
+        this.nextByteAt += this.byteTime() * 2L;
+      }
+    }
+    if (this.byteIndex >= limit && now >= this.nextByteAt) {
+      this.completeWrite(now);
+    }
+  }
+
+  private void completeWrite(final long now) {
+    if (this.latchedFault || !this.multipleRecords) {
+      this.finish();
+      return;
+    }
+    this.sectorRegister = (this.sectorRegister + 1) & 0xFF;
+    this.activeSector = null;
+    this.armSectorSearch(now, true);
+  }
+
+  private void serviceAddressWait(final long now) {
+    if (now < this.deadline) {
+      return;
+    }
+    if (this.activeSector == null) {
+      this.latchedNotFound = true;
+      this.finish();
+      return;
+    }
+    this.loadAddress(this.activeSector);
+    this.byteIndex = 0;
+    this.nextByteAt = now;
+    this.phase = Phase.ADDRESS_DATA;
+    this.serviceAddressData(now);
+  }
+
+  private void serviceAddressData(final long now) {
+    while (this.byteIndex < this.addressField.length && now >= this.nextByteAt) {
+      if (this.dataRequest) {
+        this.latchedLost = true;
+      }
+      this.dataRegister = this.addressField[this.byteIndex];
+      this.byteIndex++;
+      this.dataRequest = true;
+      this.nextByteAt +=
+          this.byteIndex == this.addressField.length ? this.byteTime() * 2L : this.byteTime();
+    }
+    if (this.byteIndex >= this.addressField.length && now >= this.nextByteAt) {
+      if (this.dataRequest) {
+        this.latchedLost = true;
+        this.dataRequest = false;
+      }
+      this.sectorRegister = this.addressField[0] & 0xFF;
+      this.finish();
+    }
+  }
+
+  private void serviceTrackWait(final long now) {
+    if (now < this.deadline) {
+      return;
+    }
+    if (this.formatter != null && !this.writePrimed) {
+      this.latchedLost = true;
+      this.dataRequest = false;
+      this.finish();
+      return;
+    }
+    this.byteIndex = 0;
+    this.byteLimit = this.bytesPerRevolution();
+    this.nextByteAt = now;
+    this.trackEndAt = now + this.tstatesPerRevolution;
+    if (this.formatter != null) {
+      this.phase = Phase.TRACK_WRITE;
+      this.acceptTrackByte(this.dataRegister);
+      this.dataRequest = true;
+      this.writePrimed = false;
+      this.nextByteAt = now + this.byteTime();
+      return;
+    }
+    this.phase = Phase.TRACK_READ;
+    this.serviceTrackRead(now);
+  }
+
+  private void serviceTrackRead(final long now) {
+    if (now >= this.trackEndAt) {
+      if (this.dataRequest) {
+        this.latchedLost = true;
+      }
+      this.dataRequest = false;
+      this.finish();
+      return;
+    }
+    while (this.byteIndex < this.byteLimit && now >= this.nextByteAt && now < this.trackEndAt) {
+      if (this.dataRequest) {
+        this.latchedLost = true;
+      }
+      this.dataRegister = this.trackByte(this.byteIndex);
+      this.byteIndex++;
+      this.dataRequest = true;
+      this.nextByteAt += this.byteTime();
+    }
+  }
+
+  private void serviceTrackWrite(final long now) {
+    if (now >= this.trackEndAt || this.byteIndex >= this.byteLimit) {
+      if (this.dataRequest) {
+        this.latchedLost = true;
+      }
+      this.dataRequest = false;
+      this.finish();
+      return;
+    }
+    while (this.byteIndex < this.byteLimit && now >= this.nextByteAt && now < this.trackEndAt) {
+      final int value;
+      if (this.dataRequest) {
+        this.latchedLost = true;
+        value = 0;
+      } else {
+        value = this.dataRegister;
+      }
+      this.acceptTrackByte(value);
+      if (this.latchedFault) {
+        this.dataRequest = false;
+        this.finish();
+        return;
+      }
+      this.dataRequest = true;
+      this.writePrimed = false;
+      this.nextByteAt += this.byteTime();
+    }
+  }
+
+  private void acceptTrackByte(final int value) {
+    this.byteIndex++;
+    if (this.formatter == null) {
+      return;
+    }
+    this.formatter.writeByte(value);
+    if (this.formatter.failed()) {
+      this.latchedFault = true;
+    }
+  }
+
+  private void serviceForce() {
+    if (this.forceReady(this.forceBits)) {
+      this.interruptRequest = true;
+      this.phase = Phase.IDLE;
+    }
+  }
+
+  private boolean forceReady(final int bits) {
+    return ((bits & 0x04) != 0 && this.indexEdge)
+        || ((bits & 0x02) != 0 && this.readyFell)
+        || ((bits & 0x01) != 0 && this.readyRose);
+  }
+
+  private void finish() {
+    this.phase = Phase.IDLE;
+    this.motion = Motion.NONE;
+    this.busy = false;
+    this.dataRequest = false;
+    this.writePrimed = false;
+    this.interruptRequest = true;
+  }
+
+  private void clearLatches() {
+    this.latchedLost = false;
+    this.latchedCrc = false;
+    this.latchedSeek = false;
+    this.latchedNotFound = false;
+    this.latchedFault = false;
+  }
+
+  private void applyType1Head() {
+    final boolean load = (this.command & 0x08) != 0;
+    final boolean verify = (this.command & 0x04) != 0;
+    if (!load && !verify) {
+      this.headLoaded = false;
+    } else if (load) {
+      this.headLoaded = true;
+    }
+  }
+
+  private void stepHead(final boolean inward) {
+    final int current = this.head();
+    final int next = inward ? (current + 1) & 0xFF : (current == 0 ? 0 : current - 1);
+    this.headPosition[this.selectedDrive] = next;
+  }
+
+  private Sector locateRecord() {
+    final TrDosDisk media = this.disk.get();
+    if (media == null) {
+      return null;
+    }
+    final Sector sector = media.findSector(this.head(), this.sectorRegister);
+    if (sector == null || sector.getTrackNumber() != this.trackRegister) {
+      return null;
+    }
+    if (this.sideCompare && sector.getSide() != this.sideSelect) {
+      return null;
+    }
+    return sector;
+  }
+
+  private boolean headIdMatches() {
+    final TrDosDisk media = this.disk.get();
+    if (media == null) {
+      return false;
+    }
+    final Sector id = media.findFirstSector(this.head());
+    return id != null && id.getTrackNumber() == this.trackRegister && id.isCrcOk();
+  }
+
+  private Sector nextId(final long now) {
+    final TrDosDisk media = this.disk.get();
+    if (media == null) {
+      return null;
+    }
+    Sector best = null;
+    long bestDelay = Long.MAX_VALUE;
+    for (int index = 1; index <= TrDosDisk.SECTORS_PER_TRACK; index++) {
+      final Sector sector = media.findSector(this.head(), index);
+      if (sector == null) {
+        continue;
+      }
+      final long delay = this.angularDelay(index, now);
+      if (delay < bestDelay) {
+        bestDelay = delay;
+        best = sector;
+      }
+    }
+    return best;
+  }
+
+  private void loadAddress(final Sector sector) {
+    final int sizeCode = this.sizeCode(sector.size());
+    final int crc =
+        this.idCrc(sector.getTrackNumber(), sector.getSide(), sector.getPhysicalIndex(), sizeCode);
+    this.addressField = new int[] {
+        sector.getTrackNumber() & 0xFF,
+        sector.getSide() & 0xFF,
+        sector.getPhysicalIndex() & 0xFF,
+        sizeCode,
+        (crc >>> 8) & 0xFF,
+        crc & 0xFF
+    };
+  }
+
+  private int idCrc(final int track, final int side, final int sector, final int sizeCode) {
+    int crc = 0xFFFF;
+    if (this.mfm) {
+      crc = crcByte(crc, 0xA1);
+      crc = crcByte(crc, 0xA1);
+      crc = crcByte(crc, 0xA1);
+    }
+    crc = crcByte(crc, 0xFE);
+    crc = crcByte(crc, track);
+    crc = crcByte(crc, side);
+    crc = crcByte(crc, sector);
+    return crcByte(crc, sizeCode);
+  }
+
+  private int dataCrc(final Sector sector) {
+    int crc = 0xFFFF;
+    if (this.mfm) {
+      crc = crcByte(crc, 0xA1);
+      crc = crcByte(crc, 0xA1);
+      crc = crcByte(crc, 0xA1);
+    }
+    crc = crcByte(crc, 0xFB);
+    for (int index = 0; index < sector.size(); index++) {
+      crc = crcByte(crc, sector.readByte(index));
+    }
+    return crc;
+  }
+
+  private byte[] buildTrackImage(final TrDosDisk media, final int track) {
+    final TrackBytes image = new TrackBytes();
+    if (this.mfm) {
+      image.repeat(0x4E, 80);
+      image.repeat(0x00, 12);
+      image.repeat(0xC2, 3);
+      image.add(0xFC);
+      image.repeat(0x4E, 50);
+    } else {
+      image.repeat(0xFF, 40);
+      image.repeat(0x00, 6);
+      image.add(0xFC);
+      image.repeat(0xFF, 26);
+    }
+    if (media != null) {
+      for (int index = 1; index <= TrDosDisk.SECTORS_PER_TRACK; index++) {
+        final Sector sector = media.findSector(track, index);
+        if (sector != null) {
+          this.appendSector(image, sector);
+        }
+      }
+    }
+    final int length = this.bytesPerRevolution();
+    final int gap = this.mfm ? 0x4E : 0xFF;
+    while (image.size() < length) {
+      image.add(gap);
+    }
+    return image.toArray(length);
+  }
+
+  private void appendSector(final TrackBytes image, final Sector sector) {
+    final int sizeCode = this.sizeCode(sector.size());
+    final int idCrc =
+        this.idCrc(sector.getTrackNumber(), sector.getSide(), sector.getPhysicalIndex(), sizeCode);
+    final int dataCrc = this.dataCrc(sector);
+    if (this.mfm) {
+      image.repeat(0x00, 12);
+      image.repeat(0xA1, 3);
+      image.add(0xFE);
+      image.add(sector.getTrackNumber());
+      image.add(sector.getSide());
+      image.add(sector.getPhysicalIndex());
+      image.add(sizeCode);
+      image.add(idCrc >>> 8);
+      image.add(idCrc);
+      image.repeat(0x4E, 22);
+      image.repeat(0x00, 12);
+      image.repeat(0xA1, 3);
+      image.add(0xFB);
+      for (int index = 0; index < sector.size(); index++) {
+        image.add(sector.readByte(index));
+      }
+      image.add(dataCrc >>> 8);
+      image.add(dataCrc);
+      image.repeat(0x4E, 54);
+      return;
+    }
+    image.repeat(0x00, 6);
+    image.add(0xFE);
+    image.add(sector.getTrackNumber());
+    image.add(sector.getSide());
+    image.add(sector.getPhysicalIndex());
+    image.add(sizeCode);
+    image.add(idCrc >>> 8);
+    image.add(idCrc);
+    image.repeat(0xFF, 11);
+    image.repeat(0x00, 6);
+    image.add(0xFB);
+    for (int index = 0; index < sector.size(); index++) {
+      image.add(sector.readByte(index));
+    }
+    image.add(dataCrc >>> 8);
+    image.add(dataCrc);
+    image.repeat(0xFF, 27);
+  }
+
+  private int trackByte(final int index) {
+    if (index < 0 || index >= this.trackImage.length) {
+      return this.mfm ? 0x4E : 0xFF;
+    }
+    return this.trackImage[index] & 0xFF;
+  }
+
+  private int sizeCode(final int size) {
+    if (size <= 128) {
+      return 0;
+    }
+    if (size <= 256) {
+      return 1;
+    }
+    if (size <= 512) {
+      return 2;
+    }
+    return 3;
+  }
+
+  private void composeStatus() {
+    if (this.typeOneStatus) {
+      int value = 0;
+      if (this.busy) {
+        value |= STATUS_BUSY;
+      }
+      if (this.indexLevel && this.disk.get() != null) {
+        value |= STATUS_INDEXMARK_DRQ;
+      }
+      if (this.disk.get() != null && this.head() == 0) {
+        value |= STATUS_TR00_DATALOST;
+      }
+      if (this.latchedCrc) {
+        value |= STATUS_CRCERROR;
+      }
+      if (this.latchedSeek) {
+        value |= STATUS_SEEKERROR_NOTFOUNF;
+      }
+      if (this.headLoaded) {
+        value |= STATUS_HEADLOADED_RECTYPE_WRITEFAULT;
+      }
+      if (this.disk.get() != null && this.disk.get().isWriteProtect()) {
+        value |= STATUS_WRITE_PROTECT;
+      }
+      if (this.disk.get() == null) {
+        value |= STATUS_NOT_READY;
+      }
+      this.status = value;
+      return;
+    }
+    int value = 0;
+    if (this.busy) {
+      value |= STATUS_BUSY;
+    }
+    if (this.dataRequest) {
+      value |= STATUS_INDEXMARK_DRQ;
+    }
+    if (this.latchedLost) {
+      value |= STATUS_TR00_DATALOST;
+    }
+    if (this.reportCrc && this.latchedCrc) {
+      value |= STATUS_CRCERROR;
+    }
+    if (this.reportNotFound && this.latchedNotFound) {
+      value |= STATUS_SEEKERROR_NOTFOUNF;
+    }
+    if (this.writeShape && this.reportType && this.latchedFault) {
+      value |= STATUS_HEADLOADED_RECTYPE_WRITEFAULT;
+    }
+    if (this.reportProtect && this.protectedDisk()) {
+      value |= STATUS_WRITE_PROTECT;
+    }
+    if (this.disk.get() == null) {
+      value |= STATUS_NOT_READY;
+    }
+    this.status = value;
+  }
+
+  private void sampleInputs(final long now) {
+    final boolean index =
+        this.disk.get() != null && floorMod(now, this.tstatesPerRevolution) < this.tstatesIndex;
+    this.indexEdge = index && !this.indexLevel;
+    this.indexLevel = index;
+    final boolean ready = this.disk.get() != null;
+    this.readyRose = ready && !this.readyLevel;
+    this.readyFell = !ready && this.readyLevel;
+    this.readyLevel = ready;
+  }
+
+  private boolean protectedDisk() {
+    final TrDosDisk media = this.disk.get();
+    return media != null && media.isWriteProtect();
+  }
+
+  private int head() {
+    return this.headPosition[this.selectedDrive];
+  }
+
+  private long delayUntil(final int sectorIndex, final long now) {
+    // TR-DOS #3FE5 streams a sector during the frame that asked for it. A sector
+    // whose ID has just gone past would otherwise cost almost one full turn.
+    return Math.min(this.angularDelay(sectorIndex, now), this.millis(4));
+  }
+
+  private long angularDelay(final int sectorIndex, final long now) {
+    final long here = floorMod(now, this.tstatesPerRevolution);
+    final long mark =
+        (long) (sectorIndex - 1) * this.tstatesPerRevolution / TrDosDisk.SECTORS_PER_TRACK;
+    return floorMod(mark - here, this.tstatesPerRevolution);
+  }
+
+  private long delayUntilIndex(final long now) {
+    final long here = floorMod(now, this.tstatesPerRevolution);
+    final long until = this.tstatesPerRevolution - here;
+    return until == 0L ? this.tstatesPerRevolution : until;
+  }
+
+  private long stepInterval() {
+    final int millis = switch (this.command & 0x03) {
+      case 0 -> 6;
+      case 1 -> 12;
+      case 2 -> 20;
+      default -> 30;
+    };
+    return this.millis(millis);
+  }
+
+  private long settle() {
+    return this.millis(30);
+  }
+
+  private long engage() {
+    return (this.command & 0x04) != 0 ? this.settle() : 0L;
+  }
+
+  private long byteTime() {
+    final int micros = this.mfm ? 32 : 64;
+    final long ticks = this.tstatesFrame * micros / 20_000L;
+    return Math.max(1L, ticks);
+  }
+
+  private int bytesPerRevolution() {
+    return (int) Math.max(1L, this.tstatesPerRevolution / this.byteTime());
+  }
+
+  private long millis(final int millis) {
+    return Math.max(1L, this.tstatesFrame * millis / 20L);
+  }
+
+  private void touchMotor() {
+    this.motorOffDeadlineNano = System.nanoTime() + MOTOR_ON_NS;
+  }
+
+  private String commandName(final int value) {
+    final String place =
+        "track=" + this.trackRegister + " sector=" + this.sectorRegister + " data=" +
+            this.dataRegister;
+    return switch (value >>> 4) {
+      case 0x0 -> "RESTORE (" + place + ')';
+      case 0x1 -> "SEEK (" + place + ')';
+      case 0x2, 0x3 -> "STEP (" + place + ')';
+      case 0x4, 0x5 -> "STEP_IN (" + place + ')';
+      case 0x6, 0x7 -> "STEP_OUT (" + place + ')';
+      case 0x8, 0x9 -> "RD.SECTOR (" + place + ')';
+      case 0xA, 0xB -> "WR.SECTOR (" + place + ')';
+      case 0xC -> "RD.ADDR (" + place + ')';
+      case 0xE -> "RD.TRACK (" + place + ')';
+      case 0xF -> "WR.TRACK (" + place + ')';
+      case 0xD -> "FRC.INTERRUPT";
+      default -> "UNKNOWN";
+    };
+  }
+
+  private String toBinary(final int value) {
+    final StringBuilder buffer = new StringBuilder(8);
+    int bits = value & 0xFF;
+    for (int index = 0; index < 8; index++) {
+      buffer.append((bits & 0x80) == 0 ? '0' : '1');
+      bits <<= 1;
+    }
+    return buffer.toString();
+  }
+
+  private enum Phase {
+    IDLE,
+    TYPE1_WAIT,
+    TYPE1_VERIFY,
+    READ_SEARCH,
+    READ_DATA,
+    WRITE_SEARCH,
+    WRITE_ARM,
+    WRITE_DATA,
+    ADDRESS_WAIT,
+    ADDRESS_DATA,
+    TRACK_WAIT,
+    TRACK_READ,
+    TRACK_WRITE,
+    FORCE_WAIT
+  }
+
+  private enum Motion {
+    NONE,
+    RESTORE,
+    SEEK,
+    ONCE
+  }
+
+  private static final class TrackBytes {
+    private byte[] data = new byte[256];
+    private int size;
+
+    void add(final int value) {
+      if (this.size == this.data.length) {
+        this.data = Arrays.copyOf(this.data, this.data.length * 2);
+      }
+      this.data[this.size++] = (byte) value;
     }
 
-    protected int writeCrc(final Sector sector, final ByteArrayOutputStream buffer) {
-      buffer.write(0xFE);
-
-      buffer.write(sector.getTrackNumber());
-      buffer.write(sector.getSide());
-      buffer.write(sector.getPhysicalIndex());
-
-      buffer.write(getSectorSizeCode(sector.size()));
-      final int crc = sector.getCrc();
-
-      buffer.write(crc);
-      buffer.write(crc >>> 8);
-      return crc;
+    void repeat(final int value, final int count) {
+      for (int index = 0; index < count; index++) {
+        this.add(value);
+      }
     }
 
-    final boolean writeNextDataByte(final int dataByte) throws IOException {
+    int size() {
+      return this.size;
+    }
+
+    byte[] toArray(final int length) {
+      final byte[] copy = Arrays.copyOf(this.data, Math.min(this.size, length));
+      return copy.length == length ? copy : Arrays.copyOf(copy, length);
+    }
+  }
+
+  private static final class TrackFormatter {
+    private final TrDosDisk media;
+    private final int fallbackTrack;
+    private State state = State.WAIT_ADDRESS;
+    private int trackIndex;
+    private int sectorIndex;
+    private int expected = 256;
+    private int dataIndex;
+    private Sector target;
+    private boolean failed;
+
+    TrackFormatter(final TrDosDisk media, final int fallbackTrack) {
+      this.media = media;
+      this.fallbackTrack = fallbackTrack;
+    }
+
+    void writeByte(final int dataByte) {
+      if (this.failed || this.media == null) {
+        this.failed = true;
+        return;
+      }
       switch (this.state) {
-        case WAIT_ADDRESS: {
+        case WAIT_ADDRESS -> {
           if (dataByte == 0xFE) {
             this.state = State.ADDR_TRACK;
           }
         }
-        break;
-        case ADDR_TRACK: {
+        case ADDR_TRACK -> {
           this.trackIndex = dataByte;
           this.state = State.ADDR_HEAD;
         }
-        break;
-        case ADDR_HEAD: {
-          this.state = State.ADDR_SECTOR;
-        }
-        break;
-        case ADDR_SECTOR: {
+        case ADDR_HEAD -> this.state = State.ADDR_SECTOR;
+        case ADDR_SECTOR -> {
           this.sectorIndex = dataByte;
           this.state = State.ADDR_SIZE;
         }
-        break;
-        case ADDR_SIZE: {
-          this.sectorSize = dataByte;
-          switch (this.sectorSize) {
-            case 0:
-              this.expectedData = 128;
-              break;
-            case 1:
-              this.expectedData = 256;
-              break;
-            case 2:
-              this.expectedData = 512;
-              break;
-            case 3:
-              this.expectedData = 1024;
-              break;
-          }
+        case ADDR_SIZE -> {
+          this.expected = switch (dataByte) {
+            case 0 -> 128;
+            case 1 -> 256;
+            case 2 -> 512;
+            case 3 -> 1024;
+            default -> 256;
+          };
           this.state = State.WAIT_DATA;
         }
-        break;
-        case WAIT_DATA: {
-          if (dataByte == 0xFB) {
+        case WAIT_DATA -> {
+          if (dataByte == 0xFB || dataByte == 0xF8) {
+            this.target = this.media.findSector(this.trackIndex, this.sectorIndex);
+            if (this.target == null) {
+              this.target = this.media.findSector(this.fallbackTrack, this.sectorIndex);
+            }
+            this.dataIndex = 0;
             this.state = State.DATA;
-            this.dataByteIndex = 0;
           }
         }
-        break;
-        case DATA: {
-          final TrDosDisk.Sector sector =
-                  this.disk.findSector(this.trackIndex, this.sectorIndex);
-          if (sector == null) {
-            throw new IOException(
-                    "Can't find sector: " + this.trackIndex + ':' + this.sectorIndex);
+        case DATA -> {
+          if (this.target == null || !this.target.writeByte(this.dataIndex, dataByte)) {
+            this.failed = true;
+            return;
           }
-          if (!sector.writeByte(this.dataByteIndex, dataByte)) {
-            throw new IOException(
-                    "Can't write " + this.dataByteIndex + " byte to sector: " + this.trackIndex + ':' + this.sectorIndex);
-          }
-          this.expectedData--;
-          this.dataByteIndex++;
-          if (this.expectedData == 0) {
+          this.dataIndex++;
+          this.expected--;
+          if (this.expected <= 0) {
             this.state = State.WAIT_ADDRESS;
           }
         }
-        break;
       }
-
-      this.trackBytePosition++;
-      return this.trackBytePosition < this.trackTotalBytes;
     }
 
-    int getSectorSizeCode(final int size) {
-      if (size <= 128) {
-        return 0;
-      }
-      if (size <= 256) {
-        return 1;
-      }
-      if (size <= 512) {
-        return 2;
-      }
-      return 3;
+    boolean failed() {
+      return this.failed;
     }
 
-    abstract void prepareTrackForRead(int trackIndex);
-
-    int readNextTrackData() {
-      return this.trackBytePosition < this.trackTotalBytes
-              ? this.trackReadBuffer[this.trackBytePosition++] : -1;
-    }
-
-    boolean isCompleted() {
-      return this.trackBytePosition >= this.trackTotalBytes;
-    }
-
-    enum State {
+    private enum State {
       WAIT_ADDRESS,
       ADDR_TRACK,
       ADDR_HEAD,
@@ -1044,146 +1372,4 @@ public final class K1818VG93 {
       DATA
     }
   }
-
-  private static class FMTracHelper extends TrackHelper {
-
-    FMTracHelper(final TrDosDisk disk) {
-      super(disk, false);
-    }
-
-    @Override
-    void prepareTrackForRead(final int trackIndex) {
-      Sector sector = this.disk.findFirstSector(trackIndex);
-
-      final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-
-      for (int i = 0; i < 40; i++) {
-        buffer.write(0xFF);
-      }
-      for (int i = 0; i < 40; i++) {
-        buffer.write(0x00);
-      }
-      buffer.write(0xFC);
-      for (int i = 0; i < 26; i++) {
-        buffer.write(0xFF);
-      }
-
-      while (sector != null) {
-        for (int i = 0; i < 6; i++) {
-          buffer.write(0x00);
-        }
-        final int crc = writeCrc(sector, buffer);
-
-        for (int i = 0; i < 11; i++) {
-          buffer.write(0xFF);
-        }
-        for (int i = 0; i < 6; i++) {
-          buffer.write(0x00);
-        }
-
-        buffer.write(0xFB);
-
-        for (int i = 0; i < sector.size(); i++) {
-          buffer.write(sector.readByte(i));
-        }
-
-        buffer.write(crc);
-        buffer.write(crc >>> 8);
-
-        for (int i = 0; i < 27; i++) {
-          buffer.write(0xFF);
-        }
-
-        sector = disk.findNextSector(sector);
-      }
-
-      for (int i = 0; i < 247; i++) {
-        buffer.write(0xFF);
-      }
-
-      this.trackReadBuffer = buffer.toByteArray();
-      this.trackTotalBytes = this.trackReadBuffer.length;
-    }
-
-  }
-
-  private static class MFMTrackHelper extends TrackHelper {
-
-    MFMTrackHelper(final TrDosDisk disk) {
-      super(disk, true);
-    }
-
-    @Override
-    void prepareTrackForRead(final int trackIndex) {
-      Sector sector = this.disk.findFirstSector(trackIndex);
-
-      final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-
-      for (int i = 0; i < 80; i++) {
-        buffer.write(0x4E);
-      }
-
-      for (int i = 0; i < 12; i++) {
-        buffer.write(0x00);
-      }
-
-      for (int i = 0; i < 3; i++) {
-        buffer.write(0xF6);
-      }
-
-      buffer.write(0xFC);
-
-      for (int i = 0; i < 50; i++) {
-        buffer.write(0x4E);
-      }
-
-      while (sector != null) {
-        for (int i = 0; i < 12; i++) {
-          buffer.write(0x00);
-        }
-
-        for (int i = 0; i < 3; i++) {
-          buffer.write(0xF5);
-        }
-
-        final int crc = writeCrc(sector, buffer);
-
-        for (int i = 0; i < 22; i++) {
-          buffer.write(0x4E);
-        }
-
-        for (int i = 0; i < 12; i++) {
-          buffer.write(0x00);
-        }
-
-        for (int i = 0; i < 3; i++) {
-          buffer.write(0xF5);
-        }
-
-        buffer.write(0xFB);
-
-        for (int i = 0; i < sector.size(); i++) {
-          buffer.write(sector.readByte(i));
-        }
-
-        buffer.write(crc);
-        buffer.write(crc >>> 8);
-
-        for (int i = 0; i < 54; i++) {
-          buffer.write(0x4E);
-        }
-
-        sector = disk.findNextSector(sector);
-      }
-
-      for (int i = 0; i < 598; i++) {
-        buffer.write(0x4E);
-      }
-
-      this.trackReadBuffer = buffer.toByteArray();
-      this.trackTotalBytes = this.trackReadBuffer.length;
-    }
-
-  }
-
 }

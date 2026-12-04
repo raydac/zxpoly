@@ -296,7 +296,7 @@ public class TrDosDisk {
     if (sector != null) {
       int toskip = RND.nextInt(SECTORS_PER_TRACK);
       Sector found = sector;
-      while (toskip-- > 0) {
+      while (toskip-- > 0 && found != null) {
         found = findNextSector(found);
       }
       if (found != null) {
@@ -322,7 +322,10 @@ public class TrDosDisk {
   public Sector findNextSector(final Sector sector) {
     final int head = this.headIndex;
     final int track = sector.track;
-    final int sectorIndex = (sector.getPhysicalIndex() + 1) % SECTORS_PER_TRACK;
+    final int sectorIndex = sector.getPhysicalIndex() + 1;
+    if (sectorIndex > SECTORS_PER_TRACK) {
+      return null;
+    }
 
     for (final Sector s : this.sectors) {
       if (s.getSide() == head && s.getTrackNumber() == track &&

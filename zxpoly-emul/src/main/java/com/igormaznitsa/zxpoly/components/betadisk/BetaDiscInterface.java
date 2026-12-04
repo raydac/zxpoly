@@ -78,10 +78,8 @@ public class BetaDiscInterface implements IoDevice {
           return vg93.read(K1818VG93.ADDR_DATA);
         }
         case 0xFF: {
-          final int statusValue = vg93.read(K1818VG93.ADDR_COMMAND_STATE);
-          final boolean busy = (statusValue & K1818VG93.STATUS_BUSY) != 0;
-          final boolean dataRequest = (statusValue & K1818VG93.STATUS_INDEXMARK_DRQ) != 0;
-          return (dataRequest ? 0b0100_0000 : 0) | (busy ? 0 : 0b1000_0000);
+          return (this.vg93.isDataRequest() ? 0b0100_0000 : 0)
+              | (this.vg93.isInterruptRequest() ? 0b1000_0000 : 0);
         }
       }
     }
@@ -118,9 +116,9 @@ public class BetaDiscInterface implements IoDevice {
 
   private void setSystemReg(final int value) {
     this.ffPort = value;
-    this.vg93.setResetIn((this.ffPort & 0b0000_0100) != 0);
     this.vg93.setMFMModulation((this.ffPort & 0b0100_0000) == 0);
-    updateDiskState();
+    this.updateDiskState();
+    this.vg93.setResetIn((this.ffPort & 0b0000_0100) == 0);
   }
 
   public boolean isActive() {
@@ -165,6 +163,8 @@ public class BetaDiscInterface implements IoDevice {
   public void doReset() {
     this.totalTstates = 0L;
     this.vg93.reset();
+    this.vg93.setMFMModulation((this.ffPort & 0b0100_0000) == 0);
+    this.vg93.setResetIn((this.ffPort & 0b0000_0100) == 0);
   }
 
   @Override
