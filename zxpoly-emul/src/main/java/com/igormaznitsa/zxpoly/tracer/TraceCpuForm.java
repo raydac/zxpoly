@@ -1,6 +1,8 @@
 package com.igormaznitsa.zxpoly.tracer;
 
 import static java.lang.Math.clamp;
+import static javax.swing.JOptionPane.WARNING_MESSAGE;
+import static javax.swing.JOptionPane.showMessageDialog;
 
 import com.igormaznitsa.z80.MemoryAccessProvider;
 import com.igormaznitsa.z80.Z80;
@@ -18,6 +20,8 @@ import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.Point;
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.Arrays;
@@ -36,6 +40,7 @@ import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JViewport;
+import javax.swing.ListModel;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 import javax.swing.border.TitledBorder;
@@ -313,6 +318,15 @@ public class TraceCpuForm extends JFrame implements MemoryAccessProvider {
     panel.add(rightField, gbc);
   }
 
+  private static String bit(final FlagBox box) {
+    return box.isSelected() ? "1" : "0";
+  }
+
+  private static String shown(final AbstractHexValueField field) {
+    final String text = field.getText();
+    return text == null ? "" : text.strip();
+  }
+
   private JPanel buildButtons() {
     final JButton memory = new JButton("Memory…");
     memory.addActionListener(event -> this.mainForm.withCpuPaused(() -> {
@@ -326,14 +340,107 @@ public class TraceCpuForm extends JFrame implements MemoryAccessProvider {
       this.refresh();
     });
 
+    final JButton copyState = new JButton("Copy state to clipboard");
+    copyState.addActionListener(event -> {
+      this.mainForm.refreshTracerWhilePaused(this);
+      this.copyStateToClipboard();
+    });
+
     final JButton close = new JButton("Close");
     close.addActionListener(event -> this.dispose());
 
     final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
     buttons.add(memory);
     buttons.add(enableInterrupts);
+    buttons.add(copyState);
     buttons.add(close);
     return buttons;
+  }
+
+  private void copyStateToClipboard() {
+    final StringSelection selection = new StringSelection(this.formatStateAsMarkdown());
+    try {
+      Toolkit.getDefaultToolkit().getSystemClipboard().setContents(selection, null);
+    } catch (final IllegalStateException ex) {
+      showMessageDialog(this, "Clipboard is busy", "Copy CPU state", WARNING_MESSAGE);
+    }
+  }
+
+  private String formatStateAsMarkdown() {
+    final StringBuilder markdown = new StringBuilder(1024);
+    markdown.append("#CPU ").append(this.moduleIndex).append("\n\n");
+    this.appendDisassembly(markdown);
+    this.appendFlags(markdown);
+    this.appendRegisters(markdown);
+    this.appendPointers(markdown);
+    return markdown.toString();
+  }
+
+  private void appendDisassembly(final StringBuilder markdown) {
+    markdown.append("## Disassembly\n\n```\n");
+    final ListModel<String> lines = this.disasmList.getModel();
+    IntStream.range(0, lines.getSize())
+        .forEach(row -> markdown.append(lines.getElementAt(row)).append('\n'));
+    markdown.append("```\n\n");
+  }
+
+  private void appendFlags(final StringBuilder markdown) {
+    markdown.append("## Flags\n\n| |");
+    Arrays.stream(FLAG_NAMES).forEach(name -> markdown.append(' ').append(name).append(" |"));
+    markdown.append("\n| --- |");
+    Arrays.stream(FLAG_NAMES).forEach(name -> markdown.append(" --- |"));
+    markdown.append('\n');
+    this.appendFlagBits(markdown, "F", this.mainFlagBoxes);
+    this.appendFlagBits(markdown, "F'", this.altFlagBoxes);
+    markdown.append("\n| IFF1 | IFF2 | TR-DOS | HALT |\n");
+    markdown.append("| --- | --- | --- | --- |\n| ")
+        .append(bit(this.checkBoxIff1)).append(" | ")
+        .append(bit(this.checkBoxIff2)).append(" | ")
+        .append(bit(this.checkBoxTrDos)).append(" | ")
+        .append(bit(this.checkBoxHalt)).append(" |\n\n");
+  }
+
+  private void appendFlagBits(final StringBuilder markdown, final String name,
+                              final FlagBox[] boxes) {
+    markdown.append("| ").append(name).append(" |");
+    Arrays.stream(boxes).forEach(box -> markdown.append(' ').append(bit(box)).append(" |"));
+    markdown.append('\n');
+  }
+
+  private void appendRegisters(final StringBuilder markdown) {
+    markdown.append("## Registers\n\n| | Main | Alternate |\n| --- | --- | --- |\n");
+    this.appendRegister(markdown, "A", this.fieldRegA, this.fieldAltRegA);
+    this.appendRegister(markdown, "F", this.fieldRegF, this.fieldAltRegF);
+    this.appendRegister(markdown, "B", this.fieldRegB, this.fieldAltRegB);
+    this.appendRegister(markdown, "C", this.fieldRegC, this.fieldAltRegC);
+    this.appendRegister(markdown, "D", this.fieldRegD, this.fieldAltRegD);
+    this.appendRegister(markdown, "E", this.fieldRegE, this.fieldAltRegE);
+    this.appendRegister(markdown, "H", this.fieldRegH, this.fieldAltRegH);
+    this.appendRegister(markdown, "L", this.fieldRegL, this.fieldAltRegL);
+    markdown.append('\n');
+  }
+
+  private void appendRegister(final StringBuilder markdown, final String name,
+                              final AbstractHexValueField main,
+                              final AbstractHexValueField alternate) {
+    markdown.append("| ").append(name)
+        .append(" | ").append(shown(main))
+        .append(" | ").append(shown(alternate))
+        .append(" |\n");
+  }
+
+  private void appendPointers(final StringBuilder markdown) {
+    markdown.append("## Pointers\n\n");
+    markdown.append("| PC | SP | IX | IY | I | R | IM | 7FFD |\n");
+    markdown.append("| --- | --- | --- | --- | --- | --- | --- | --- |\n| ")
+        .append(shown(this.fieldPc)).append(" | ")
+        .append(shown(this.fieldSp)).append(" | ")
+        .append(shown(this.fieldIx)).append(" | ")
+        .append(shown(this.fieldIy)).append(" | ")
+        .append(shown(this.fieldI)).append(" | ")
+        .append(shown(this.fieldR)).append(" | ")
+        .append(shown(this.fieldIm)).append(" | ")
+        .append(shown(this.field7ffd)).append(" |\n");
   }
 
   private void showRegistersAsData() {
@@ -347,7 +454,7 @@ public class TraceCpuForm extends JFrame implements MemoryAccessProvider {
       this.disasmList.setModel(this.disasmModel);
     }
 
-    final int pc = this.module.getCpu().getPC() & 0xFFFF;
+    final int pc = this.module.getCpu().getInstructionAddress();
     final List<Z80Instruction> instructions =
         Z80Disasm.decodeList(this, null, pc, this.visibleDisasmRows());
     int address = pc;

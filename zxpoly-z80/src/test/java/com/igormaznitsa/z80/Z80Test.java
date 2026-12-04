@@ -5928,4 +5928,45 @@ public class Z80Test extends AbstractZ80Test {
     assertEquals(0xFFFD, cpu.getSP());
   }
 
+  @Test
+  public void testInstructionAddressDuringPrefix() {
+    final TestBus bus = new TestBus(0xFF, 0x0100,
+        0x00,
+        0xDD, 0x21, 0x34, 0x12,
+        0xDD, 0xCB, 0x05, 0x06);
+    final Z80 cpu = new Z80(bus);
+    cpu.setRegister(Z80.REG_PC, 0x0100);
+
+    assertFalse(cpu.step(0, Z80.SIGNAL_IN_ALL_INACTIVE));
+    assertEquals(0x0101, cpu.getPC());
+    assertEquals(0x0101, cpu.getInstructionAddress());
+
+    assertTrue(cpu.step(0, Z80.SIGNAL_IN_ALL_INACTIVE));
+    assertEquals(0x0102, cpu.getPC());
+    assertEquals(0x0101, cpu.getInstructionAddress());
+    assertEquals(0xDD, cpu.getPrefixInProcessing());
+
+    assertFalse(cpu.step(0, Z80.SIGNAL_IN_ALL_INACTIVE));
+    assertEquals(0x0105, cpu.getPC());
+    assertEquals(0x0105, cpu.getInstructionAddress());
+
+    assertTrue(cpu.step(0, Z80.SIGNAL_IN_ALL_INACTIVE));
+    assertEquals(0x0106, cpu.getPC());
+    assertEquals(0x0105, cpu.getInstructionAddress());
+
+    assertTrue(cpu.step(0, Z80.SIGNAL_IN_ALL_INACTIVE));
+    assertEquals(0x0107, cpu.getPC());
+    assertEquals(0x0105, cpu.getInstructionAddress());
+    assertEquals(0xDDCB, cpu.getPrefixInProcessing());
+
+    assertTrue(cpu.step(0, Z80.SIGNAL_IN_ALL_INACTIVE));
+    assertEquals(0x0108, cpu.getPC());
+    assertEquals(0x0105, cpu.getInstructionAddress());
+
+    assertFalse(cpu.step(0, Z80.SIGNAL_IN_ALL_INACTIVE));
+    assertEquals(0x0109, cpu.getPC());
+    assertEquals(0x0109, cpu.getInstructionAddress());
+    assertEquals(0, cpu.getPrefixInProcessing());
+  }
+
 }

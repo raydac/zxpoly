@@ -446,6 +446,28 @@ public final class Z80 {
     return this.prefix;
   }
 
+  /**
+   * Address of the instruction {@link #step} has not finished.
+   * Same as {@link #getPC()} when the CPU is between instructions.
+   *
+   * @return instruction address, masked to 16 bits
+   */
+  public int getInstructionAddress() {
+    return (this.regPC - this.bytesFetchedForCurrentInstruction()) & 0xFFFF;
+  }
+
+  private int bytesFetchedForCurrentInstruction() {
+    if (this.prefix == 0) {
+      return 0;
+    }
+    final int prefixBytes = this.prefix > 0xFF ? 2 : 1;
+    return this.hasFetchedIndexedCbDisplacement() ? prefixBytes + 1 : prefixBytes;
+  }
+
+  private boolean hasFetchedIndexedCbDisplacement() {
+    return this.prefix > 0xFF && this.cbDisplacementByte >= 0;
+  }
+
   public int getPrevInSignals() {
     return this.prevInSignals;
   }

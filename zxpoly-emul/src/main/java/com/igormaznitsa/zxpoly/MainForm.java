@@ -1078,6 +1078,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
             final JToggleButton source = (JToggleButton) e.getSource();
             if (source.isSelected()) {
               this.suspendSteps();
+              this.refreshOpenTracers();
             } else {
               this.resumeSteps();
             }
@@ -3769,6 +3770,20 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     this.cpuTracers[index] = tracer;
     this.syncActiveTracerCount();
     this.syncCpuDebugMenu();
+    this.refreshTracerWhilePaused(tracer);
+  }
+
+  public void refreshTracerWhilePaused(final TraceCpuForm tracer) {
+    Objects.requireNonNull(tracer, "tracer");
+    if (this.stepLocker.isHeldByCurrentThread()) {
+      tracer.refresh();
+    }
+  }
+
+  private void refreshOpenTracers() {
+    Arrays.stream(this.cpuTracers)
+        .filter(Objects::nonNull)
+        .forEach(this::refreshTracerWhilePaused);
   }
 
   public void onTracerDeactivated(final TraceCpuForm tracer) {
