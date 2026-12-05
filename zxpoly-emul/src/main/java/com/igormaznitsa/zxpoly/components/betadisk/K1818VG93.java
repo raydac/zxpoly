@@ -97,6 +97,9 @@ public final class K1818VG93 {
   private int sideSelect;
   private int restorePulses;
   private int idleIndexPulses;
+  private int seekTrack;
+  private int seekTarget;
+  private boolean seekInward;
   private int byteIndex;
   private int byteLimit;
   private int forceBits;
@@ -387,10 +390,13 @@ public final class K1818VG93 {
     this.typeOneStatus = true;
     this.applyType1Head();
     this.motion = Motion.SEEK;
-    if (this.trackRegister == this.dataRegister) {
+    this.seekTrack = this.trackRegister;
+    this.seekTarget = this.dataRegister;
+    if (this.seekTrack == this.seekTarget) {
       this.beginVerifyOrFinish(now);
       return;
     }
+    this.seekInward = this.seekTrack < this.seekTarget;
     this.armMotion(now);
   }
 
@@ -563,15 +569,15 @@ public final class K1818VG93 {
   }
 
   private void pulseSeek(final long now) {
-    if (this.trackRegister == this.dataRegister) {
+    if (this.seekTrack == this.seekTarget) {
       this.beginVerifyOrFinish(now);
       return;
     }
-    final boolean inward = this.trackRegister < this.dataRegister;
-    this.directionInward = inward;
-    this.stepHead(inward);
-    this.trackRegister = (this.trackRegister + (inward ? 1 : -1)) & 0xFF;
-    if (this.trackRegister == this.dataRegister) {
+    this.directionInward = this.seekInward;
+    this.stepHead(this.seekInward);
+    this.seekTrack = (this.seekTrack + (this.seekInward ? 1 : -1)) & 0xFF;
+    this.trackRegister = this.seekTrack;
+    if (this.seekTrack == this.seekTarget) {
       this.beginVerifyOrFinish(now);
       return;
     }

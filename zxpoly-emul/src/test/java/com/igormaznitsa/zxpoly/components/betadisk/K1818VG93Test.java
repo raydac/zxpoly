@@ -102,6 +102,33 @@ public class K1818VG93Test extends TestCase {
   }
 
   @Test
+  public void testTrackRegisterChangesWhileSeekIsBusy() {
+    final TrDosDisk disk = this.disk();
+    this.fill(disk, 12, 1, index -> 0x50 + (index & 0x0F));
+    final K1818VG93 controller = this.controller(disk);
+    for (int step = 0; step < 11; step++) {
+      this.runCommand(controller, 0x50);
+    }
+    controller.write(ADDR_DATA, 12);
+
+    this.command(controller, 0x18);
+    controller.step(this.time);
+    controller.write(ADDR_TRACK, 12);
+    this.advance(controller, this.millis(80));
+
+    assertEquals(12, controller.physicalCylinder());
+    assertEquals(12, controller.read(ADDR_TRACK));
+
+    controller.write(ADDR_SECTOR, 1);
+    this.command(controller, 0x80);
+    final List<Integer> bytes = this.readBytes(controller, 16, this.millis(40));
+
+    assertEquals(16, bytes.size());
+    assertEquals(0x50, bytes.get(0).intValue());
+    assertEquals(0x51, bytes.get(1).intValue());
+  }
+
+  @Test
   public void testStepInAndStepOutMoveOppositeWays() {
     final K1818VG93 controller = this.controller(this.disk());
 
