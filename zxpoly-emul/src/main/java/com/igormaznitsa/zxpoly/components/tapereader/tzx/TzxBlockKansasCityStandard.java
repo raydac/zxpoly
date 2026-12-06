@@ -3,7 +3,6 @@ package com.igormaznitsa.zxpoly.components.tapereader.tzx;
 import com.igormaznitsa.jbbp.io.JBBPBitInputStream;
 import com.igormaznitsa.jbbp.io.JBBPBitOrder;
 import com.igormaznitsa.jbbp.io.JBBPBitOutputStream;
-
 import java.io.IOException;
 
 public class TzxBlockKansasCityStandard extends AbstractTzxSoundDataBlock {

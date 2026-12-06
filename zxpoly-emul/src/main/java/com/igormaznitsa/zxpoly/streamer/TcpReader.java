@@ -12,12 +12,12 @@ public class TcpReader extends AbstractTcpSingleThreadServer {
   private final TcpReaderDataProcessor[] processors;
 
   public TcpReader(
-          final String id,
-          final int maxChunkSize,
-          final int bufferSize,
-          final InetAddress address,
-          final int port,
-          final TcpReaderDataProcessor... processors
+      final String id,
+      final int maxChunkSize,
+      final int bufferSize,
+      final InetAddress address,
+      final int port,
+      final TcpReaderDataProcessor... processors
   ) {
     super(id, bufferSize, address, port);
     this.processors = processors.clone();

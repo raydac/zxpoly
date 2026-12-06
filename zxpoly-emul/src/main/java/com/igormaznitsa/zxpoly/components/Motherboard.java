@@ -114,7 +114,9 @@ public final class Motherboard implements ZxPolyConstants {
     final List<IoDevice> ioDevices = new ArrayList<>();
 
     for (int i = 0; i < NUMBER_OF_MODULES; i++) {
-      this.modules[i] = new ZxPolyModule(timingProfile, this, Objects.requireNonNull(rom, "ROM must not be null"), i);
+      this.modules[i] =
+          new ZxPolyModule(timingProfile, this, Objects.requireNonNull(rom, "ROM must not be null"),
+              i);
       ioDevices.add(this.modules[i]);
     }
 
@@ -129,7 +131,7 @@ public final class Motherboard implements ZxPolyConstants {
 
     this.beeper =
         new Beeper(timingProfile, lowPassFilter, useAcbSoundScheme, enableCovoxFb, useTurboSound,
-        tryConsumeLessSystemResources);
+            tryConsumeLessSystemResources);
     if (rom.isTrdosPresented()) {
       LOGGER.info("TR-DOS presented in ROM, creating BetaDiskInterface");
       this.betaDisk = new BetaDiscInterface(this.timingProfile, this);
@@ -166,11 +168,11 @@ public final class Motherboard implements ZxPolyConstants {
 
     this.ioDevices = ioDevices.toArray(new IoDevice[0]);
     this.ioDevicesPreStep = Arrays.stream(this.ioDevices)
-            .filter(x -> (x.getNotificationFlags() & IoDevice.NOTIFICATION_PRESTEP) != 0)
-            .toArray(IoDevice[]::new);
+        .filter(x -> (x.getNotificationFlags() & IoDevice.NOTIFICATION_PRESTEP) != 0)
+        .toArray(IoDevice[]::new);
     this.ioDevicesPostStep = Arrays.stream(this.ioDevices)
-            .filter(x -> (x.getNotificationFlags() & IoDevice.NOTIFICATION_POSTSTEP) != 0)
-            .toArray(IoDevice[]::new);
+        .filter(x -> (x.getNotificationFlags() & IoDevice.NOTIFICATION_POSTSTEP) != 0)
+        .toArray(IoDevice[]::new);
 
     final Random rnd = new Random();
     for (int i = 0; i < this.ram.length; i++) {
@@ -380,7 +382,8 @@ public final class Motherboard implements ZxPolyConstants {
       if (this.statisticCounter <= 0) {
         for (int i = 0; i < 4; i++) {
           this.cpuLoad[i] = min(1.0f, (float) (this.modules[i].getActiveMCyclesBetweenInt()
-                  / NUMBER_OF_INT_BETWEEN_STATISTIC_UPDATE) / (float) (this.timingProfile.tstatesFrame));
+              / NUMBER_OF_INT_BETWEEN_STATISTIC_UPDATE) /
+              (float) (this.timingProfile.tstatesFrame));
         }
         this.statisticCounter = NUMBER_OF_INT_BETWEEN_STATISTIC_UPDATE;
         resetStatisticsAtModules = true;
@@ -425,40 +428,56 @@ public final class Motherboard implements ZxPolyConstants {
 
           switch (tiStates & 0x3) {
             case 0: {
-              zx0halt = modules[0].step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
+              zx0halt = modules[0].step(currentMode, signalReset, intTriggered, commonNmi,
+                  resetStatisticsAtModules);
               if (localResetForAllModules) {
                 return result;
               }
-              zx3halt = modules[3].step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
-              zx2halt = modules[2].step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
-              zx1halt = modules[1].step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
+              zx3halt = modules[3].step(currentMode, signalReset, intTriggered, commonNmi,
+                  resetStatisticsAtModules);
+              zx2halt = modules[2].step(currentMode, signalReset, intTriggered, commonNmi,
+                  resetStatisticsAtModules);
+              zx1halt = modules[1].step(currentMode, signalReset, intTriggered, commonNmi,
+                  resetStatisticsAtModules);
             }
             break;
             case 1: {
-              zx1halt = modules[1].step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
-              zx2halt = modules[2].step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
-              zx0halt = modules[0].step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
+              zx1halt = modules[1].step(currentMode, signalReset, intTriggered, commonNmi,
+                  resetStatisticsAtModules);
+              zx2halt = modules[2].step(currentMode, signalReset, intTriggered, commonNmi,
+                  resetStatisticsAtModules);
+              zx0halt = modules[0].step(currentMode, signalReset, intTriggered, commonNmi,
+                  resetStatisticsAtModules);
               if (this.localResetForAllModules) {
                 return result;
               }
-              zx3halt = modules[3].step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
+              zx3halt = modules[3].step(currentMode, signalReset, intTriggered, commonNmi,
+                  resetStatisticsAtModules);
             }
             break;
             case 2: {
-              zx3halt = modules[3].step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
-              zx0halt = modules[0].step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
+              zx3halt = modules[3].step(currentMode, signalReset, intTriggered, commonNmi,
+                  resetStatisticsAtModules);
+              zx0halt = modules[0].step(currentMode, signalReset, intTriggered, commonNmi,
+                  resetStatisticsAtModules);
               if (this.localResetForAllModules) {
                 return result;
               }
-              zx1halt = modules[1].step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
-              zx2halt = modules[2].step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
+              zx1halt = modules[1].step(currentMode, signalReset, intTriggered, commonNmi,
+                  resetStatisticsAtModules);
+              zx2halt = modules[2].step(currentMode, signalReset, intTriggered, commonNmi,
+                  resetStatisticsAtModules);
             }
             break;
             case 3: {
-              zx2halt = modules[2].step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
-              zx3halt = modules[3].step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
-              zx1halt = modules[1].step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
-              zx0halt = modules[0].step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
+              zx2halt = modules[2].step(currentMode, signalReset, intTriggered, commonNmi,
+                  resetStatisticsAtModules);
+              zx3halt = modules[3].step(currentMode, signalReset, intTriggered, commonNmi,
+                  resetStatisticsAtModules);
+              zx1halt = modules[1].step(currentMode, signalReset, intTriggered, commonNmi,
+                  resetStatisticsAtModules);
+              zx0halt = modules[0].step(currentMode, signalReset, intTriggered, commonNmi,
+                  resetStatisticsAtModules);
               if (this.localResetForAllModules) {
                 return result;
               }
@@ -487,7 +506,8 @@ public final class Motherboard implements ZxPolyConstants {
         break;
         case ZX128:
         case SPEC256: {
-          modules[0].step(currentMode, signalReset, intTriggered, commonNmi, resetStatisticsAtModules);
+          modules[0].step(currentMode, signalReset, intTriggered, commonNmi,
+              resetStatisticsAtModules);
         }
         break;
         default:
@@ -502,7 +522,8 @@ public final class Motherboard implements ZxPolyConstants {
       final int levelSpeaker = this.audioLevels[((feValue >> 4) & 1) == 0 ? 0 : 15];
       final int levelTapeIn = this.audioLevels[this.keyboard.isTapeIn() ? 6 : 0];
 
-      final int mixedLevels = Math.min(this.audioLevels[15], levelSpeaker + levelTapeIn + levelTapeOut);
+      final int mixedLevels =
+          Math.min(this.audioLevels[15], levelSpeaker + levelTapeIn + levelTapeOut);
 
       this.beeper.setChannelValue(CHANNEL_BEEPER, mixedLevels);
 
@@ -536,7 +557,7 @@ public final class Motherboard implements ZxPolyConstants {
 
           for (int i = 1; i < 4; i++) {
             if (m1ExeByte != modules[i].getCpu().getLastM1InstructionByte() ||
-                    exeByte != modules[i].getCpu().getLastInstructionByte()) {
+                exeByte != modules[i].getCpu().getLastInstructionByte()) {
               result |= TRIGGER_DIFF_EXE_CODE;
               this.triggers = this.triggers & ~TRIGGER_DIFF_EXE_CODE;
               break;
@@ -632,10 +653,10 @@ public final class Motherboard implements ZxPolyConstants {
 
     for (int i = 1; result && i < 4; i++) {
       result = pc == this.modules[i].getCpu().getRegister(Z80.REG_PC)
-              && sp == this.modules[i].getCpu().getRegister(Z80.REG_SP)
-              && im == this.modules[i].getCpu().getIM()
-              && iff1 == this.modules[i].getCpu().isIFF1()
-              && iff2 == this.modules[i].getCpu().isIFF2();
+          && sp == this.modules[i].getCpu().getRegister(Z80.REG_SP)
+          && im == this.modules[i].getCpu().getIM()
+          && iff1 == this.modules[i].getCpu().isIFF1()
+          && iff2 == this.modules[i].getCpu().isIFF2();
 
     }
     return result;
@@ -655,7 +676,8 @@ public final class Motherboard implements ZxPolyConstants {
             }
           } else {
             final ZxPolyModule targetModule = this.modules[mappedCpu];
-            this._writeRam(targetModule.ramOffset2HeapAddress(targetModule.read7FFD(), port), value);
+            this._writeRam(targetModule.ramOffset2HeapAddress(targetModule.read7FFD(), port),
+                value);
             targetModule.prepareLocalNmi();
           }
         }
@@ -688,7 +710,8 @@ public final class Motherboard implements ZxPolyConstants {
 
     if (this.getBoardMode() == BoardMode.ZXPOLY && module.isMaster() && mappedCPU != 0) {
       final ZxPolyModule destinationModule = this.modules[mappedCPU];
-      result = this._readRam(destinationModule.ramOffset2HeapAddress(destinationModule.read7FFD(), port));
+      result = this._readRam(
+          destinationModule.ramOffset2HeapAddress(destinationModule.read7FFD(), port));
       destinationModule.prepareLocalInt();
     } else {
       IoDevice firstDetectedActiveDevice = null;
@@ -706,9 +729,9 @@ public final class Motherboard implements ZxPolyConstants {
           result |= data;
           if (prevResult != result) {
             LOGGER.log(Level.WARNING,
-                    "Detected IO collision during read: " + firstDetectedActiveDevice + ", "
-                            + device.getName() + " port #"
-                            + Integer.toHexString(port).toUpperCase(Locale.ENGLISH));
+                "Detected IO collision during read: " + firstDetectedActiveDevice + ", "
+                    + device.getName() + " port #"
+                    + Integer.toHexString(port).toUpperCase(Locale.ENGLISH));
           }
         }
       }

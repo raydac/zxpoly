@@ -62,7 +62,7 @@ public class Info {
 
   public JBBPOut save(final JBBPOut context) throws IOException {
     context.Byte(name.length()).Byte(name).Short(this.type)
-            .Int(this.startAddress, this.length, this.offset).Int(this.extra.length).Byte(this.extra);
+        .Int(this.startAddress, this.length, this.offset).Int(this.extra.length).Byte(this.extra);
     return context;
   }
 

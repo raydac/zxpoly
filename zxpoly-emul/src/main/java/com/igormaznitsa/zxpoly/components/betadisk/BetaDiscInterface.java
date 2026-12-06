@@ -44,6 +44,10 @@ public class BetaDiscInterface implements IoDevice {
     this.vg93 = new K1818VG93(timingProfile, LOGGER);
   }
 
+  static int systemStatus(final boolean dataRequest, final boolean interruptRequest) {
+    return 0x3F | (dataRequest ? 0x40 : 0) | (interruptRequest ? 0x80 : 0);
+  }
+
   public TrDosDisk getDiskInDrive(final int driveIndex) {
     return this.diskDrives.get(driveIndex);
   }
@@ -60,10 +64,6 @@ public class BetaDiscInterface implements IoDevice {
       disk.setHeadIndex((this.ffPort >> 4) ^ 1);
     }
     this.vg93.activateDisk(driveIndex, disk);
-  }
-
-  static int systemStatus(final boolean dataRequest, final boolean interruptRequest) {
-    return 0x3F | (dataRequest ? 0x40 : 0) | (interruptRequest ? 0x80 : 0);
   }
 
   @Override
@@ -131,7 +131,8 @@ public class BetaDiscInterface implements IoDevice {
   }
 
   @Override
-  public void preStep(final int frameTiStates, final boolean signalReset, final boolean tstatesIntReached,
+  public void preStep(final int frameTiStates, final boolean signalReset,
+                      final boolean tstatesIntReached,
                       boolean wallclockInt) {
     if (signalReset) {
       doReset();

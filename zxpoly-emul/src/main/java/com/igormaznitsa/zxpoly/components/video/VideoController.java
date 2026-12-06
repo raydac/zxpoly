@@ -162,6 +162,9 @@ public final class VideoController extends JComponent
   private final int[] filterPresentRgb;
   private final BorderWidth borderWidth;
   private final boolean virtualKeyboardUndecorated;
+  private final UlaPlusContainer ulaPlus;
+  private final Lock lockWorkImage = new ReentrantLock();
+  private final Lock lockOutputImage = new ReentrantLock();
   private volatile int currentVideoMode = VIDEOMODE_ZXPOLY_256x192_FLASH_MASK;
   private Dimension size = new Dimension(SCREEN_WIDTH, SCREEN_HEIGHT);
   private volatile float zoom = 1.0f;
@@ -186,8 +189,6 @@ public final class VideoController extends JComponent
   private int cachedWindowBorderRgb = Integer.MIN_VALUE;
   private Color cachedWindowBorderColor = Color.BLACK;
   private Rectangle lastVirtualKeyboardWindowPosition = null;
-
-  private final UlaPlusContainer ulaPlus;
 
   public VideoController(
       final BorderWidth borderWidth,
@@ -563,10 +564,6 @@ public final class VideoController extends JComponent
         }
       }
     }
-  }
-
-  public UlaPlusContainer getUlaPlus() {
-    return this.ulaPlus;
   }
 
   private static void fillDataBufferForZxPolyVideoMode(
@@ -1133,12 +1130,12 @@ public final class VideoController extends JComponent
     gfxBackOverFF = flag;
   }
 
-  public static void setGfxPaper00InkFF(final boolean flag) {
-    gfxPaper00InkFF = flag;
-  }
-
   public static boolean isGfxPaper00InkFF() {
     return gfxPaper00InkFF;
+  }
+
+  public static void setGfxPaper00InkFF(final boolean flag) {
+    gfxPaper00InkFF = flag;
   }
 
   public static void setGfxHideSameInkPaper(final boolean flag) {
@@ -1178,6 +1175,29 @@ public final class VideoController extends JComponent
 
     Arrays.fill(data, dest, frame, color);
     Arrays.fill(data, 0, dest + clamped - frame, color);
+  }
+
+  static float zoomToFit(
+      final int areaWidth,
+      final int areaHeight,
+      final int contentWidth,
+      final int contentHeight) {
+    final float widthZoom = steppedZoom(areaWidth * (1.0f - SCALE_STEP), contentWidth);
+    final float heightZoom = steppedZoom(areaHeight, contentHeight);
+
+    return Math.clamp(Math.min(widthZoom, heightZoom), SCALE_MIN, SCALE_MAX);
+  }
+
+  private static float steppedZoom(final float available, final int contentSize) {
+    if (contentSize <= 0 || available <= 0.0f) {
+      return 0.0f;
+    }
+
+    return (int) ((available / contentSize) / SCALE_STEP) * SCALE_STEP;
+  }
+
+  public UlaPlusContainer getUlaPlus() {
+    return this.ulaPlus;
   }
 
   public TvFilterChain getTvFilterChain() {
@@ -1399,9 +1419,6 @@ public final class VideoController extends JComponent
     this.getParent().revalidate();
     this.getParent().repaint();
   }
-
-  private final Lock lockWorkImage = new ReentrantLock();
-  private final Lock lockOutputImage = new ReentrantLock();
 
   public void copyWorkScreenToOutputScreen(final int x, final int y, final int width,
                                            final int height) {
@@ -1630,9 +1647,6 @@ public final class VideoController extends JComponent
         blit.imageHeight(),
         null);
     g2.setClip(previousClip);
-  }
-
-  private record PaperLocation(int x, int y) {
   }
 
   public int[] findCurrentPalette() {
@@ -2130,25 +2144,6 @@ public final class VideoController extends JComponent
     return this.getName();
   }
 
-  static float zoomToFit(
-      final int areaWidth,
-      final int areaHeight,
-      final int contentWidth,
-      final int contentHeight) {
-    final float widthZoom = steppedZoom(areaWidth * (1.0f - SCALE_STEP), contentWidth);
-    final float heightZoom = steppedZoom(areaHeight, contentHeight);
-
-    return Math.clamp(Math.min(widthZoom, heightZoom), SCALE_MIN, SCALE_MAX);
-  }
-
-  private static float steppedZoom(final float available, final int contentSize) {
-    if (contentSize <= 0 || available <= 0.0f) {
-      return 0.0f;
-    }
-
-    return (int) ((available / contentSize) / SCALE_STEP) * SCALE_STEP;
-  }
-
   public void zoomForSize(final Rectangle rectangle) {
     Objects.requireNonNull(rectangle, "rectangle must not be null");
 
@@ -2242,5 +2237,8 @@ public final class VideoController extends JComponent
   @FunctionalInterface
   public interface LineRenderModeFunction {
     int apply(int[] buffer, int offset, int color);
+  }
+
+  private record PaperLocation(int x, int y) {
   }
 }

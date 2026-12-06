@@ -18,9 +18,8 @@
 package com.igormaznitsa.zxpoly.ui;
 
 import com.igormaznitsa.zxpoly.components.tapereader.TapeSource;
-
-import javax.swing.*;
-import java.awt.*;
+import java.awt.Font;
+import javax.swing.ListSelectionModel;
 
 @SuppressWarnings("unchecked")
 public class SelectTapPosDialog extends javax.swing.JDialog {
@@ -61,11 +60,13 @@ public class SelectTapPosDialog extends javax.swing.JDialog {
 
     setDefaultCloseOperation(javax.swing.WindowConstants.DISPOSE_ON_CLOSE);
 
-    buttonCancel.setIcon(new javax.swing.ImageIcon(getClass().getResource("/com/igormaznitsa/zxpoly/icons/cancel.png"))); // NOI18N
+    buttonCancel.setIcon(new javax.swing.ImageIcon(
+        getClass().getResource("/com/igormaznitsa/zxpoly/icons/cancel.png"))); // NOI18N
     buttonCancel.setText("Cancel");
     buttonCancel.addActionListener(this::buttonCancelActionPerformed);
 
-    buttonOk.setIcon(new javax.swing.ImageIcon(getClass().getResource("/com/igormaznitsa/zxpoly/icons/ok.png"))); // NOI18N
+    buttonOk.setIcon(new javax.swing.ImageIcon(
+        getClass().getResource("/com/igormaznitsa/zxpoly/icons/ok.png"))); // NOI18N
     buttonOk.setText("Ok");
     buttonOk.addActionListener(this::buttonOkActionPerformed);
 
@@ -91,31 +92,33 @@ public class SelectTapPosDialog extends javax.swing.JDialog {
     javax.swing.GroupLayout layout = new javax.swing.GroupLayout(getContentPane());
     getContentPane().setLayout(layout);
     layout.setHorizontalGroup(
-            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(layout.createSequentialGroup()
-                            .addContainerGap()
-                            .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
-                                            .addGap(0, 202, Short.MAX_VALUE)
-                                            .addComponent(buttonOk)
-                                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                                            .addComponent(buttonCancel))
-                                    .addComponent(jScrollPane1))
-                            .addContainerGap())
+        layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(layout.createSequentialGroup()
+                .addContainerGap()
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(javax.swing.GroupLayout.Alignment.TRAILING,
+                        layout.createSequentialGroup()
+                            .addGap(0, 202, Short.MAX_VALUE)
+                            .addComponent(buttonOk)
+                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                            .addComponent(buttonCancel))
+                    .addComponent(jScrollPane1))
+                .addContainerGap())
     );
 
     layout.linkSize(javax.swing.SwingConstants.HORIZONTAL, buttonCancel, buttonOk);
 
     layout.setVerticalGroup(
-            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
-                            .addContainerGap()
-                            .addComponent(jScrollPane1, javax.swing.GroupLayout.DEFAULT_SIZE, 254, Short.MAX_VALUE)
-                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                            .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                                    .addComponent(buttonCancel)
-                                    .addComponent(buttonOk))
-                            .addContainerGap())
+        layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
+                .addContainerGap()
+                .addComponent(jScrollPane1, javax.swing.GroupLayout.DEFAULT_SIZE, 254,
+                    Short.MAX_VALUE)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(buttonCancel)
+                    .addComponent(buttonOk))
+                .addContainerGap())
     );
 
     pack();
@@ -125,17 +128,20 @@ public class SelectTapPosDialog extends javax.swing.JDialog {
     return this.selectedIndex;
   }
 
-  private void buttonCancelActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_buttonCancelActionPerformed
+  private void buttonCancelActionPerformed(
+      java.awt.event.ActionEvent evt) {//GEN-FIRST:event_buttonCancelActionPerformed
     this.selectedIndex = -1;
     setVisible(false);
   }//GEN-LAST:event_buttonCancelActionPerformed
 
-  private void buttonOkActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_buttonOkActionPerformed
+  private void buttonOkActionPerformed(
+      java.awt.event.ActionEvent evt) {//GEN-FIRST:event_buttonOkActionPerformed
     this.selectedIndex = this.tapBlockList.getSelectedIndex();
     setVisible(false);
   }//GEN-LAST:event_buttonOkActionPerformed
 
-  private void tapBlockListMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_tapBlockListMouseClicked
+  private void tapBlockListMouseClicked(
+      java.awt.event.MouseEvent evt) {//GEN-FIRST:event_tapBlockListMouseClicked
     if (evt.getClickCount() > 1) {
       final int index = this.tapBlockList.locationToIndex(evt.getPoint());
       if (index >= 0) {

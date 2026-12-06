@@ -25,8 +25,8 @@ import javax.swing.JFormattedTextField;
 public abstract class AbstractHexValueField extends JFormattedTextField {
 
   protected static final String ALLOWED_CHARS = "0123456789abcdefABCDEF";
-  protected int intValue;
   private final Color stableForeground;
+  protected int intValue;
   private Color changeColor = Color.RED;
 
   public AbstractHexValueField() {

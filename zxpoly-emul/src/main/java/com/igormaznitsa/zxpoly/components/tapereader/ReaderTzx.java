@@ -37,19 +37,21 @@ public class ReaderTzx implements TapeSource<TzxWavRenderer.RenderResult.NamedOf
   private final AtomicInteger blockIndex = new AtomicInteger(0);
   private final TapeContext tapeContext;
   private final TzxWavRenderer.DataType SIGNAL_STOP_TAPE = TzxWavRenderer.DataType.STOP_TAPE;
-  private final TzxWavRenderer.DataType SIGNAL_STOP_TAPE_IF_ZX48 = TzxWavRenderer.DataType.STOP_TAPE_IF_ZX48;
+  private final TzxWavRenderer.DataType SIGNAL_STOP_TAPE_IF_ZX48 =
+      TzxWavRenderer.DataType.STOP_TAPE_IF_ZX48;
+  private final Lock syncObject = new ReentrantLock();
   private volatile boolean playing;
   private volatile float bias = 0.01f;
-  private final Lock syncObject = new ReentrantLock();
 
-  public ReaderTzx(final TapeContext context, final TimingProfile timingProfile, final String name, final InputStream tap) throws IOException {
+  public ReaderTzx(final TapeContext context, final TimingProfile timingProfile, final String name,
+                   final InputStream tap) throws IOException {
     this.tapeContext = context;
     this.timingProfile = timingProfile;
     this.name = name;
     this.tzxFile = new TzxFile(tap);
 
     this.tzxFile.getBlockList()
-            .forEach(x -> LOGGER.info("Found block: " + x.getClass().getSimpleName()));
+        .forEach(x -> LOGGER.info("Found block: " + x.getClass().getSimpleName()));
 
     final long startTime = System.nanoTime();
     this.renderedWav = this.renderAsWav();
@@ -57,7 +59,9 @@ public class ReaderTzx implements TapeSource<TzxWavRenderer.RenderResult.NamedOf
     LOGGER.info(String.format("TZX to WAV conversion took %d ms, size %d bytes",
         TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startTime),
         this.renderedWav.getWavData().length));
-    this.inMemoryWavFile = new InMemoryWavFile(new ByteArraySeekableContainer(this.renderedWav.getWavData()), timingProfile.tstatesFrame * 50L);
+    this.inMemoryWavFile =
+        new InMemoryWavFile(new ByteArraySeekableContainer(this.renderedWav.getWavData()),
+            timingProfile.tstatesFrame * 50L);
   }
 
   @Override
@@ -117,7 +121,8 @@ public class ReaderTzx implements TapeSource<TzxWavRenderer.RenderResult.NamedOf
   }
 
   private void fireActionListeners(final int id, final String command) {
-    SwingUtilities.invokeLater(() -> this.actionListeners.forEach(x -> x.actionPerformed(new ActionEvent(this, id, command))));
+    SwingUtilities.invokeLater(() -> this.actionListeners.forEach(
+        x -> x.actionPerformed(new ActionEvent(this, id, command))));
   }
 
   @Override

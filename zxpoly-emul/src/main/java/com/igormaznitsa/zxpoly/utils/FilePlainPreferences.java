@@ -37,10 +37,8 @@ public final class FilePlainPreferences extends Preferences {
   private final List<PreferenceChangeListener> preferenceChangeListeners =
       new CopyOnWriteArrayList<>();
   private final List<NodeChangeListener> nodeChangeListeners = new CopyOnWriteArrayList<>();
-
-  private volatile boolean changed;
-
   private final Lock locker = new ReentrantLock();
+  private volatile boolean changed;
 
   public FilePlainPreferences(final String name, final File file, final boolean create)
       throws IOException {

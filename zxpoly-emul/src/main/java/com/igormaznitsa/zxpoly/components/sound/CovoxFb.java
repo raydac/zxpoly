@@ -34,7 +34,8 @@ public final class CovoxFb implements IoDevice {
   }
 
   @Override
-  public void preStep(int frameTiStates, boolean signalReset, boolean tstatesIntReached, boolean wallclockInt) {
+  public void preStep(int frameTiStates, boolean signalReset, boolean tstatesIntReached,
+                      boolean wallclockInt) {
 
   }
 

@@ -71,7 +71,8 @@ final class ReaderTap implements ListModel<ReaderTap.TapBlock>, TapeSource<Reade
   private int controlChecksum;
   private State state = State.STOPPED;
 
-  public ReaderTap(final TapeContext tapeContext, final String name, final InputStream tap) throws IOException {
+  public ReaderTap(final TapeContext tapeContext, final String name, final InputStream tap)
+      throws IOException {
     this.tapeContext = tapeContext;
     this.name = name;
     final TapFormatParser tapParser =
@@ -634,7 +635,8 @@ final class ReaderTap implements ListModel<ReaderTap.TapBlock>, TapeSource<Reade
           if (this.data.length < 11) {
             this.name = "<NONSTANDARD HEADER LENGTH>";
           } else {
-            this.name = SpectrumUtils.fromZxString(new String(this.data, 1, 10, StandardCharsets.ISO_8859_1));
+            this.name = SpectrumUtils.fromZxString(
+                new String(this.data, 1, 10, StandardCharsets.ISO_8859_1));
           }
           final String type = switch (this.data[0]) {
             case 0 -> "BAS";

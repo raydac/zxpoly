@@ -19,6 +19,22 @@ public abstract class AbstractMonochromeOldTvFilter extends TvFilterOldTv {
     return Math.min(Math.round(r * 0.4047f + g * 0.5913f + b * 0.2537f), 255);
   }
 
+  private static int smearedLuma(
+      final int red,
+      final int green,
+      final int blue,
+      final int previous
+  ) {
+    return (rgb2y(red, green, blue) * 3 + previous) >> 2;
+  }
+
+  private static int gapLuma(final int[] beam, final int x, final int width) {
+    final int left = x == 0 ? beam[0] : beam[x - 1];
+    final int right = x == width - 1 ? beam[x] : beam[x + 1];
+    final int spot = (left + (beam[x] << 1) + right) >> 2;
+    return CrtScanGap.scale(spot, spot, CrtScanGap.PHOSPHOR_FULL);
+  }
+
   @Override
   public int[] makePalette() {
     final int[] result = new int[256];
@@ -44,22 +60,6 @@ public abstract class AbstractMonochromeOldTvFilter extends TvFilterOldTv {
   }
 
   protected abstract int y2rgb(final int y);
-
-  private static int smearedLuma(
-      final int red,
-      final int green,
-      final int blue,
-      final int previous
-  ) {
-    return (rgb2y(red, green, blue) * 3 + previous) >> 2;
-  }
-
-  private static int gapLuma(final int[] beam, final int x, final int width) {
-    final int left = x == 0 ? beam[0] : beam[x - 1];
-    final int right = x == width - 1 ? beam[x] : beam[x + 1];
-    final int spot = (left + (beam[x] << 1) + right) >> 2;
-    return CrtScanGap.scale(spot, spot, CrtScanGap.PHOSPHOR_FULL);
-  }
 
   @Override
   public final BufferedImage apply(
@@ -174,8 +174,8 @@ public abstract class AbstractMonochromeOldTvFilter extends TvFilterOldTv {
   public Color applyBorderColor(final Color borderColor) {
     final int rgb = borderColor.getRGB();
     final int index = (((rgb >> 16) & 0xFF) == 0 ? 0 : 0b100)
-            | (((rgb >> 8) & 0xFF) == 0 ? 0 : 0b010)
-            | ((rgb & 0xFF) == 0 ? 0 : 0b001);
+        | (((rgb >> 8) & 0xFF) == 0 ? 0 : 0b010)
+        | ((rgb & 0xFF) == 0 ? 0 : 0b001);
     return this.borderColors[index];
   }
 }

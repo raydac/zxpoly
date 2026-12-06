@@ -40,10 +40,9 @@ import java.util.Locale;
 
 public class TRDPlugin extends AbstractFilePlugin {
 
-  private static final String DESCRIPTION = "TR-Dos disk image";
-
   public static final JBBPParser CATALOG_PARSER = JBBPParser.prepare(
       "byte [8] name; ubyte type; <ushort start; <ushort length; ubyte sectors; ubyte firstSector; ubyte track;");
+  private static final String DESCRIPTION = "TR-Dos disk image";
 
   public TRDPlugin() {
     super();
@@ -112,8 +111,9 @@ public class TRDPlugin extends AbstractFilePlugin {
         throw new IllegalStateException("Can't skip needed byte number [" + toskip + ']');
       }
       return new ReadResult(
-              new ZXPolyData(new Info(info.name, info.type, info.start, info.length, offsetToFile, true),
-                      this, inStream.readByteArray(info.sectors << 8)), null);
+          new ZXPolyData(
+              new Info(info.name, info.type, info.start, info.length, offsetToFile, true),
+              this, inStream.readByteArray(info.sectors << 8)), null);
 
     } finally {
       JBBPUtils.closeQuietly(inStream);
@@ -141,8 +141,9 @@ public class TRDPlugin extends AbstractFilePlugin {
     final char type = data.getInfo().getType();
 
     final FileNameDialog fileNameDialog =
-            new FileNameDialog(this.spriteCorrectorMainFrame, "TRD file " + file.getName(), null, zxFileName,
-                    new char[]{type, type, type, type});
+        new FileNameDialog(this.spriteCorrectorMainFrame, "TRD file " + file.getName(), null,
+            zxFileName,
+            new char[] {type, type, type, type});
     fileNameDialog.setVisible(true);
     if (fileNameDialog.approved()) {
       this.writeTrd(file, data, List.of(fileNameDialog.getZxName()),

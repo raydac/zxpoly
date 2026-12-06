@@ -4,9 +4,7 @@ import com.igormaznitsa.zxpspritecorrector.components.EditorComponent;
 import com.igormaznitsa.zxpspritecorrector.components.ZXPolyData;
 import com.igormaznitsa.zxpspritecorrector.files.Info;
 import com.igormaznitsa.zxpspritecorrector.files.SessionData;
-
-import javax.swing.filechooser.FileFilter;
-import java.awt.*;
+import java.awt.Rectangle;
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.File;
@@ -14,6 +12,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
+import javax.swing.filechooser.FileFilter;
 
 public class LegacySZEPlugin extends AbstractFilePlugin {
 
@@ -60,8 +59,10 @@ public class LegacySZEPlugin extends AbstractFilePlugin {
   }
 
   @Override
-  public ReadResult readFrom(final String name, final byte[] dataArray, final int index) throws IOException {
-    try (final DataInputStream inStream = new DataInputStream(new ByteArrayInputStream(dataArray))) {
+  public ReadResult readFrom(final String name, final byte[] dataArray, final int index)
+      throws IOException {
+    try (
+        final DataInputStream inStream = new DataInputStream(new ByteArrayInputStream(dataArray))) {
       if (!"ZXEC".equals(inStream.readUTF())) {
         throw new IOException("Wrong file format");
       }
@@ -121,8 +122,8 @@ public class LegacySZEPlugin extends AbstractFilePlugin {
       inStream.readFully(hobetaData);
 
       final Info info =
-              new Info(new String(hobetaName, StandardCharsets.US_ASCII), (char) (hobetaType & 0xFF),
-                      hobetaStartAddress, hobetaLength, 0, true);
+          new Info(new String(hobetaName, StandardCharsets.US_ASCII), (char) (hobetaType & 0xFF),
+              hobetaStartAddress, hobetaLength, 0, true);
 
       final byte[][] decodedZxPolyPlanes = new byte[4][hobetaData.length];
       for (int a = 0; a < hobetaData.length; a++) {

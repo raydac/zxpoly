@@ -1,8 +1,7 @@
 package com.igormaznitsa.zxpoly.components.video.tvfilters;
 
 import com.igormaznitsa.zxpoly.components.video.VideoController;
-
-import java.awt.*;
+import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.util.Arrays;
@@ -15,9 +14,9 @@ public final class TvFilterGrayscale implements TvFilter {
 
   static {
     GRAYSCALE_BORDER_COLORS = Stream.of(VideoController.PALETTE_ZXPOLY_COLORS)
-            .limit(8)
-            .map(TvFilterGrayscale::color2gray)
-            .toArray(Color[]::new);
+        .limit(8)
+        .map(TvFilterGrayscale::color2gray)
+        .toArray(Color[]::new);
   }
 
   private TvFilterGrayscale() {
@@ -54,12 +53,12 @@ public final class TvFilterGrayscale implements TvFilter {
 
   @Override
   public byte[] apply(
-          boolean forceCopy,
-          byte[] rgbArray512x384,
-          int argbBorderColor
+      boolean forceCopy,
+      byte[] rgbArray512x384,
+      int argbBorderColor
   ) {
     final byte[] result =
-            forceCopy ? Arrays.copyOf(rgbArray512x384, rgbArray512x384.length) : rgbArray512x384;
+        forceCopy ? Arrays.copyOf(rgbArray512x384, rgbArray512x384.length) : rgbArray512x384;
     int index = result.length;
     while (--index > 0) {
       int base = index;
@@ -80,17 +79,17 @@ public final class TvFilterGrayscale implements TvFilter {
   public Color applyBorderColor(final Color borderColor) {
     final int rgb = borderColor.getRGB();
     final int index = (((rgb >>> 16) & 0xFF) == 0 ? 0 : 4)
-            | (((rgb >>> 8) & 0xFF) == 0 ? 0 : 2)
-            | ((rgb & 0xFF) == 0 ? 0 : 1);
+        | (((rgb >>> 8) & 0xFF) == 0 ? 0 : 2)
+        | ((rgb & 0xFF) == 0 ? 0 : 1);
     return GRAYSCALE_BORDER_COLORS[index];
   }
 
   @Override
   public BufferedImage apply(
-          final BufferedImage srcImageArgb512x384,
-          float zoom,
-          final int argbBorder,
-          final boolean firstInChain
+      final BufferedImage srcImageArgb512x384,
+      float zoom,
+      final int argbBorder,
+      final boolean firstInChain
   ) {
     final int[] src = ((DataBufferInt) srcImageArgb512x384.getRaster().getDataBuffer()).getData();
 

@@ -50,23 +50,24 @@ public class HttpProcessor {
   private final AtomicReference<FemtoHttpServer> httpServerRef = new AtomicReference<>();
   private final AtomicReference<TcpReader> tcpReaderRef = new AtomicReference<>();
   private final Consumer<HttpProcessor> stopConsumer;
-  private final ExecutorService executorService = new ThreadPoolExecutor(3, 10, 5, TimeUnit.SECONDS, new LinkedBlockingQueue<>(5), r -> {
-    final Thread thread = Thread.ofVirtual()
-        .name("zxpoly-http-stream-" + System.nanoTime())
-        .unstarted(r);
-    thread.setDaemon(true);
-    return thread;
-  });
+  private final ExecutorService executorService =
+      new ThreadPoolExecutor(3, 10, 5, TimeUnit.SECONDS, new LinkedBlockingQueue<>(5), r -> {
+        final Thread thread = Thread.ofVirtual()
+            .name("zxpoly-http-stream-" + System.nanoTime())
+            .unstarted(r);
+        thread.setDaemon(true);
+        return thread;
+      });
   private final List<ThreadDataBuffer> threadDataBuffers = new CopyOnWriteArrayList<>();
   private volatile boolean stopped;
 
   public HttpProcessor(
-          final String mime,
-          final InetAddress addressIn,
-          final int portIn,
-          final InetAddress addressOut,
-          final int portOut,
-          final Consumer<HttpProcessor> stopConsumer
+      final String mime,
+      final InetAddress addressIn,
+      final int portIn,
+      final InetAddress addressOut,
+      final int portOut,
+      final Consumer<HttpProcessor> stopConsumer
   ) {
     this.mime = mime;
     this.tcpReaderAddress = addressIn;
@@ -79,9 +80,10 @@ public class HttpProcessor {
   public static String makeAcceptKey(final String key) {
     try {
       return Base64.getEncoder()
-              .encodeToString(
-                      MessageDigest.getInstance("SHA-1")
-                              .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes(StandardCharsets.UTF_8)));
+          .encodeToString(
+              MessageDigest.getInstance("SHA-1")
+                  .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes(
+                      StandardCharsets.UTF_8)));
     } catch (NoSuchAlgorithmException ex) {
       throw new Error("Can't find SHA-1 provider");
     }
@@ -94,7 +96,8 @@ public class HttpProcessor {
 
   private void startTcpServer() {
     final TcpReader newReader =
-            new TcpReader("tcp-reader", 0x10000, 10, InetAddress.getLoopbackAddress(), 0, (source, data) -> {
+        new TcpReader("tcp-reader", 0x10000, 10, InetAddress.getLoopbackAddress(), 0,
+            (source, data) -> {
               HttpProcessor.this.threadDataBuffers.forEach(b -> b.offer(data));
               return false;
             });
@@ -115,7 +118,8 @@ public class HttpProcessor {
   }
 
   private void startHttpServer() throws IOException {
-    final FemtoHttpServer server = new FemtoHttpServer(this.executorService, new InetSocketAddress(this.httpServerAddress, this.httpServerPort), 3);
+    final FemtoHttpServer server = new FemtoHttpServer(this.executorService,
+        new InetSocketAddress(this.httpServerAddress, this.httpServerPort), 3);
     if (this.httpServerRef.compareAndSet(null, server)) {
       server.createContext("/" + STREAM_RESOURCE, this::handleStreamData);
       server.createContext("/" + WS_STREAM_RESOURCE, this::handleWsStreamData);
@@ -137,7 +141,7 @@ public class HttpProcessor {
     final FemtoHttpServer server = this.httpServerRef.get();
     final InetSocketAddress address = server == null ? null : server.getAddress();
     return address == null ? "none" :
-            address.getAddress().getHostAddress() + ":" + address.getPort();
+        address.getAddress().getHostAddress() + ":" + address.getPort();
   }
 
   private void handleStaticResource(final FemtoHttpServer.HttpExchange exchange) {
@@ -186,10 +190,10 @@ public class HttpProcessor {
               .replace("${version.major}", Integer.toString(Version.VERSION_MAJOR))
               .replace("${version.minor}", Integer.toString(Version.VERSION_MINOR))
               .replace("${version.build}", Integer.toString(Version.VERSION_BUILD))
-                  .replace("${video.link}", linkToVideoStream)
-                  .replace("${wsvideo.link}", linkToWsVideoStream)
-                  .replace("${playlist.link}", linkToPlaylist)
-                  .replace("${video.mime}", this.mime);
+              .replace("${video.link}", linkToVideoStream)
+              .replace("${wsvideo.link}", linkToWsVideoStream)
+              .replace("${playlist.link}", linkToPlaylist)
+              .replace("${video.mime}", this.mime);
           data = text.getBytes(StandardCharsets.UTF_8);
         }
         exchange.sendResponseHeaders(HttpStatus.SC_OK, data.length);
@@ -210,13 +214,15 @@ public class HttpProcessor {
       if ("get".equalsIgnoreCase(exchange.getRequestMethod())) {
         final Optional<String> connection = exchange.getRequestHeaders().getFirst("Connection");
         final Optional<String> upgrade = exchange.getRequestHeaders().getFirst("Upgrade");
-        final Optional<String> webSocketKey = exchange.getRequestHeaders().getFirst("Sec-WebSocket-Key");
-        final Optional<String> webSocketProtocol = exchange.getRequestHeaders().getFirst("Sec-WebSocket-Protocol");
+        final Optional<String> webSocketKey =
+            exchange.getRequestHeaders().getFirst("Sec-WebSocket-Key");
+        final Optional<String> webSocketProtocol =
+            exchange.getRequestHeaders().getFirst("Sec-WebSocket-Protocol");
 
         if (connection.isEmpty()
-                || !connection.get().toLowerCase(Locale.ENGLISH).contains("upgrade")
+            || !connection.get().toLowerCase(Locale.ENGLISH).contains("upgrade")
             || upgrade.isEmpty()
-                || !upgrade.get().equalsIgnoreCase("WebSocket")
+            || !upgrade.get().equalsIgnoreCase("WebSocket")
             || webSocketKey.isEmpty()) {
           exchange.sendResponseHeaders(HttpStatus.SC_BAD_REQUEST, -1L);
         } else {
@@ -226,9 +232,11 @@ public class HttpProcessor {
           exchange.getResponseHeaders().add("Sec-WebSocket-Version", 13);
           exchange.getResponseHeaders().add("Origin", "http://" + this.getHttpAddress());
           exchange.getResponseHeaders().add("Access-Control-Allow-Origin ", "*");
-          exchange.getResponseHeaders().add("Sec-WebSocket-Accept", makeAcceptKey(webSocketKey.get()));
+          exchange.getResponseHeaders()
+              .add("Sec-WebSocket-Accept", makeAcceptKey(webSocketKey.get()));
 
-          webSocketProtocol.ifPresent(x -> exchange.getResponseHeaders().add("Sec-WebSocket-Protocol", x));
+          webSocketProtocol.ifPresent(
+              x -> exchange.getResponseHeaders().add("Sec-WebSocket-Protocol", x));
 
           exchange.sendResponseHeaders(101, -1L);
 
@@ -237,12 +245,13 @@ public class HttpProcessor {
 
           final AtomicBoolean wsChannelActive = new AtomicBoolean(true);
 
-          final WebSocketStreamWrapper wrapper = new WebSocketStreamWrapper(new WebSocketStreamWrapper.WsSignalReceiver() {
-            @Override
-            public void onClose(final WebSocketStreamWrapper source, final byte[] data) {
-              wsChannelActive.set(false);
-            }
-          }, inputStream, outputStream);
+          final WebSocketStreamWrapper wrapper =
+              new WebSocketStreamWrapper(new WebSocketStreamWrapper.WsSignalReceiver() {
+                @Override
+                public void onClose(final WebSocketStreamWrapper source, final byte[] data) {
+                  wsChannelActive.set(false);
+                }
+              }, inputStream, outputStream);
           wrapper.start();
 
           while (!Thread.currentThread().isInterrupted() && wsChannelActive.get()) {
@@ -315,7 +324,9 @@ public class HttpProcessor {
         exchange.close();
       }
     } else {
-      LOGGER.warning("Incoming unsupported " + exchange.getRequestMethod() + " request for video stream: " + exchange.getRequestURI());
+      LOGGER.warning(
+          "Incoming unsupported " + exchange.getRequestMethod() + " request for video stream: " +
+              exchange.getRequestURI());
       try {
         exchange.sendResponseHeaders(HttpStatus.SC_METHOD_NOT_ALLOWED, -1L);
       } catch (Exception ex) {
@@ -366,13 +377,16 @@ public class HttpProcessor {
 
     private final Lock writeLock = new ReentrantLock();
 
-    public WebSocketStreamWrapper(final WebSocketStreamWrapper.WsSignalReceiver receiver, final InputStream inputStream, final OutputStream outputStream) {
+    public WebSocketStreamWrapper(final WebSocketStreamWrapper.WsSignalReceiver receiver,
+                                  final InputStream inputStream, final OutputStream outputStream) {
       this.receiver = Objects.requireNonNull(receiver);
       this.inputStream = inputStream;
       this.outputStream = outputStream;
     }
 
-    static void writeWebSocketFrame(final OutputStream stream, final int opCode, final OptionalInt frameMask, final byte[] data) throws IOException {
+    static void writeWebSocketFrame(final OutputStream stream, final int opCode,
+                                    final OptionalInt frameMask, final byte[] data)
+        throws IOException {
       stream.write(0x80 | (opCode & 0xF));
 
       final int maskBit;
@@ -418,18 +432,22 @@ public class HttpProcessor {
       stream.flush();
     }
 
-    private static long readPayloadLengthBytes(final InputStream in, final int bytes) throws IOException {
+    private static long readPayloadLengthBytes(final InputStream in, final int bytes)
+        throws IOException {
       long result = 0L;
       int count = bytes;
       while (--count > 0) {
         final int next = in.read();
-        if (next < 0) throw new EOFException();
+        if (next < 0) {
+          throw new EOFException();
+        }
         result |= (long) next << (8 * count);
       }
       return result;
     }
 
-    private static void writePayloadLength(final OutputStream out, final long length) throws IOException {
+    private static void writePayloadLength(final OutputStream out, final long length)
+        throws IOException {
       if (length < 0x10000) {
         out.write((byte) (length >>> 8));
         out.write((byte) length);
@@ -470,11 +488,13 @@ public class HttpProcessor {
       return OptionalInt.of(result);
     }
 
-    public void writeFrame(final int opCode, final boolean masked, final byte[] data) throws IOException {
+    public void writeFrame(final int opCode, final boolean masked, final byte[] data)
+        throws IOException {
       this.assertStarted();
       this.writeLock.lock();
       try {
-        writeWebSocketFrame(this.outputStream, opCode, masked ? this.generateMask() : OptionalInt.empty(), data);
+        writeWebSocketFrame(this.outputStream, opCode,
+            masked ? this.generateMask() : OptionalInt.empty(), data);
       } finally {
         this.writeLock.unlock();
       }
@@ -501,7 +521,9 @@ public class HttpProcessor {
               opcode |= maskOpcode & 0xF;
 
               final int maskPayloadLen = this.inputStream.read();
-              if (maskPayloadLen < 0) throw new EOFException();
+              if (maskPayloadLen < 0) {
+                throw new EOFException();
+              }
 
               final boolean mask = (maskPayloadLen & 0x80) != 0;
               long payloadLen = maskPayloadLen & 0x7F;

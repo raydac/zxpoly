@@ -25,8 +25,10 @@ public final class DskContainer {
   private final int maxSectorSize;
 
   public DskContainer(final byte[] data) throws IOException {
-    final boolean standardDsk = JBBPUtils.arrayStartsWith(data, "MV - CPCEMU ".getBytes(StandardCharsets.US_ASCII));
-    final boolean extendedDsk = JBBPUtils.arrayStartsWith(data, "EXTENDED CPC DSK ".getBytes(StandardCharsets.US_ASCII));
+    final boolean standardDsk =
+        JBBPUtils.arrayStartsWith(data, "MV - CPCEMU ".getBytes(StandardCharsets.US_ASCII));
+    final boolean extendedDsk =
+        JBBPUtils.arrayStartsWith(data, "EXTENDED CPC DSK ".getBytes(StandardCharsets.US_ASCII));
     if (data.length < 0x100 || !(standardDsk || extendedDsk)) {
       throw new RuntimeException("Not SCL file");
     }
@@ -59,9 +61,9 @@ public final class DskContainer {
     this.tracks = unmodifiableList(foundTracks);
 
     this.maxSectorSize = this.tracks.stream()
-            .flatMap(x -> x.sectors.stream())
-            .mapToInt(x -> x.data.length)
-            .max().orElse(0);
+        .flatMap(x -> x.sectors.stream())
+        .mapToInt(x -> x.data.length)
+        .max().orElse(0);
   }
 
   private static int getSectorSizeIndexAsByteLength(final int sectorSizeIndex) {
@@ -102,12 +104,13 @@ public final class DskContainer {
 
   @Override
   public String toString() {
-    return String.format("DskContainer[extended=%s,sides=%d,tracksPerSide=%d,tracks=%d,maxSector=%d]",
-            this.extended,
-            this.sides,
-            this.tracksPerSide,
-            this.tracks.size(),
-            this.maxSectorSize
+    return String.format(
+        "DskContainer[extended=%s,sides=%d,tracksPerSide=%d,tracks=%d,maxSector=%d]",
+        this.extended,
+        this.sides,
+        this.tracksPerSide,
+        this.tracks.size(),
+        this.maxSectorSize
     );
   }
 
@@ -187,15 +190,22 @@ public final class DskContainer {
 
     private final List<Sector> sectors;
 
-    private Track(final boolean extended, final int trackSize, final JBBPBitInputStream in) throws IOException {
+    private Track(final boolean extended, final int trackSize, final JBBPBitInputStream in)
+        throws IOException {
       final long trackStartOffset = in.getCounter();
-      if (!JBBPUtils.arrayStartsWith(in.readByteArray(12), "Track-Info\r\n".getBytes(StandardCharsets.US_ASCII))) {
-        throw new IOException("Can't find expected header of track at #" + Long.toHexString(trackStartOffset).toLowerCase(Locale.ENGLISH));
+      if (!JBBPUtils.arrayStartsWith(in.readByteArray(12),
+          "Track-Info\r\n".getBytes(StandardCharsets.US_ASCII))) {
+        throw new IOException("Can't find expected header of track at #" +
+            Long.toHexString(trackStartOffset).toLowerCase(Locale.ENGLISH));
       }
-      if (in.skip(4) != 4) throw new IOException("Can't skip 4 bytes");
+      if (in.skip(4) != 4) {
+        throw new IOException("Can't skip 4 bytes");
+      }
       this.trackNumber = in.readByte();
       this.sideNumber = in.readByte();
-      if (in.skip(2) != 2) throw new IOException("Can't skip 2 bytes");
+      if (in.skip(2) != 2) {
+        throw new IOException("Can't skip 2 bytes");
+      }
       this.sectorSize = in.readByte();
 
       final int numberOfSectors = in.readByte();
@@ -217,7 +227,9 @@ public final class DskContainer {
         if (skip < 0L) {
           throw new IOException("Unexpected track size");
         }
-        if (in.skip(skip) != skip) throw new IOException("Can't skip bytes till end of track");
+        if (in.skip(skip) != skip) {
+          throw new IOException("Can't skip bytes till end of track");
+        }
       }
     }
 

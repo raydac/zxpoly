@@ -48,7 +48,9 @@ public class TzxWavRenderer {
 
   private static String extractNameFromTapHeader(final boolean turbo, final byte[] data) {
     final byte[] name = new byte[10];
-    if (data.length < 12) return "<UNKNOWN>";
+    if (data.length < 12) {
+      return "<UNKNOWN>";
+    }
     System.arraycopy(data, turbo ? 1 : 2, name, 0, name.length);
 
     final StringBuilder result = new StringBuilder();
@@ -364,22 +366,22 @@ public class TzxWavRenderer {
   }
 
   private boolean writeTapData(
-          final List<RenderResult.NamedOffsets> namedOffsets,
-          final boolean nextSignalLevel,
-          final DataStream outputStream,
-          final int lenPilotTone,
-          final int lenPilotPulse,
-          final int lenSync1pulse,
-          final int lenSync2pulse,
-          final int lenZeroBitPulse,
-          final int lenOneBitPulse,
-          final int bitsInLastByte,
-          final Duration pauseAfterBlock,
-          final byte[] tapeData,
-          final DataType pilotType,
-          final DataType sync1Type,
-          final DataType sync2Type,
-          final DataType dataType
+      final List<RenderResult.NamedOffsets> namedOffsets,
+      final boolean nextSignalLevel,
+      final DataStream outputStream,
+      final int lenPilotTone,
+      final int lenPilotPulse,
+      final int lenSync1pulse,
+      final int lenSync2pulse,
+      final int lenZeroBitPulse,
+      final int lenOneBitPulse,
+      final int bitsInLastByte,
+      final Duration pauseAfterBlock,
+      final byte[] tapeData,
+      final DataType pilotType,
+      final DataType sync1Type,
+      final DataType sync2Type,
+      final DataType dataType
   ) throws IOException {
 
     boolean nextLevel = nextSignalLevel;
@@ -417,7 +419,9 @@ public class TzxWavRenderer {
     }
 
     if (!pauseAfterBlock.isZero()) {
-      namedOffsets.add(new RenderResult.NamedOffsets("...pause... [" + pauseAfterBlock.toMillis() + " ms]", WAV_HEADER_LENGTH + outputStream.getCounter()));
+      namedOffsets.add(
+          new RenderResult.NamedOffsets("...pause... [" + pauseAfterBlock.toMillis() + " ms]",
+              WAV_HEADER_LENGTH + outputStream.getCounter()));
       nextLevel = writePause(nextLevel, outputStream, pauseAfterBlock, DataType.PAUSE);
     }
 
@@ -446,11 +450,11 @@ public class TzxWavRenderer {
   }
 
   private boolean writeDirectRecording(
-          final DataStream outputStream,
-          final int ticksPerSample,
-          final int bitsInLastByte,
-          final Duration pauseAfterBlock,
-          final byte[] data
+      final DataStream outputStream,
+      final int ticksPerSample,
+      final int bitsInLastByte,
+      final Duration pauseAfterBlock,
+      final byte[] data
   ) throws IOException {
 
     boolean nextLevel = false;
@@ -475,7 +479,8 @@ public class TzxWavRenderer {
     return nextLevel;
   }
 
-  private boolean writePause(final boolean nextLevel, final DataStream outputStream, final Duration delay, final DataType dataType) throws IOException {
+  private boolean writePause(final boolean nextLevel, final DataStream outputStream,
+                             final Duration delay, final DataType dataType) throws IOException {
     if (nextLevel) {
       writeSignalLevel(outputStream, PULSELEN_SYNC3, true, DataType.SYNC3);
     }
@@ -484,7 +489,8 @@ public class TzxWavRenderer {
     return true;
   }
 
-  private void writeSignalLevel(final DataStream outputStream, final int pulseTicks, final boolean level, final DataType dataType) throws IOException {
+  private void writeSignalLevel(final DataStream outputStream, final int pulseTicks,
+                                final boolean level, final DataType dataType) throws IOException {
     final int signal = level ? SIGNAL_HI : SIGNAL_LOW;
 
     long samples = (long) (0.5d + pulseTicks * this.tstatesPerSample);
@@ -568,22 +574,22 @@ public class TzxWavRenderer {
       this.completedControl = out.Byte(controlArray).End().toByteArray();
 
       this.completedWav = JBBPOut.BeginBin(wavArray.length + WAV_HEADER_LENGTH).
-              ByteOrder(JBBPByteOrder.LITTLE_ENDIAN).
-              Byte("RIFF").
-              Int(wavArray.length + 40).
-              Byte("WAVE").
-              Byte("fmt ").
-              Int(16). // Size
-                      Short(1). // Audio format
-                      Short(1). // Num channels
-                      Int(this.freq.getFreq()).// Sample rate
-                      Int(this.freq.getFreq()). // Byte rate
-                      Short(1). // Block align
-                      Short(8). // Bits per sample
-                      Byte("data").
-              Int(wavArray.length).
-              Byte(wavArray).
-              End().toByteArray();
+          ByteOrder(JBBPByteOrder.LITTLE_ENDIAN).
+          Byte("RIFF").
+          Int(wavArray.length + 40).
+          Byte("WAVE").
+          Byte("fmt ").
+          Int(16). // Size
+              Short(1). // Audio format
+              Short(1). // Num channels
+              Int(this.freq.getFreq()).// Sample rate
+              Int(this.freq.getFreq()). // Byte rate
+              Short(1). // Block align
+              Short(8). // Bits per sample
+              Byte("data").
+          Int(wavArray.length).
+          Byte(wavArray).
+          End().toByteArray();
     }
 
     void write(final int wavData, final DataType type) throws IOException {

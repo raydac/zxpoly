@@ -41,10 +41,12 @@ public final class CpuLoadIndicator extends JPanel {
   private final Dimension indicatorSize;
   private final BufferedImage buffer;
   private final Graphics2D bufferGraphics;
+  private final Lock lockBufgerGraphics = new ReentrantLock();
   private Color gridColor;
   private int lastY;
 
-  public CpuLoadIndicator(final int width, final int height, final int gridStep, final String text, final Color foreground, final Color background, final Color grid) {
+  public CpuLoadIndicator(final int width, final int height, final int gridStep, final String text,
+                          final Color foreground, final Color background, final Color grid) {
     super();
     this.gridStep = Math.max(gridStep, 6);
 
@@ -66,14 +68,13 @@ public final class CpuLoadIndicator extends JPanel {
     this.buffer = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
     this.bufferGraphics = buffer.createGraphics();
     this.bufferGraphics.setStroke(STROKE_INDICATOR);
-    this.bufferGraphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+    this.bufferGraphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+        RenderingHints.VALUE_ANTIALIAS_OFF);
 
     updateForState(0);
 
     clear();
   }
-
-  private final Lock lockBufgerGraphics = new ReentrantLock();
 
   @Override
   public void setBackground(final Color color) {

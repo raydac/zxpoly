@@ -67,7 +67,7 @@ public class FormatZXP extends Snapshot {
       snapshot.getREG_IY()[cpu] = (short) z80.getRegister(Z80.REG_IY);
 
       snapshot.getREG_IR()[cpu] =
-              (short) ((z80.getRegister(Z80.REG_I) << 8) | z80.getRegister(Z80.REG_R));
+          (short) ((z80.getRegister(Z80.REG_I) << 8) | z80.getRegister(Z80.REG_R));
 
       snapshot.getIFF()[cpu] = z80.isIFF1();
       snapshot.getIFF2()[cpu] = z80.isIFF2();
@@ -131,8 +131,8 @@ public class FormatZXP extends Snapshot {
       z80.setIM(snapshot.getREG_IM()[cpu]);
 
       module.fillPortByValues(snapshot.getModulePorts(cpu)[0], snapshot.getModulePorts(cpu)[1],
-              snapshot.getModulePorts(cpu)[2], snapshot.getModulePorts(cpu)[3],
-              snapshot.getModulePorts(cpu)[4]);
+          snapshot.getModulePorts(cpu)[2], snapshot.getModulePorts(cpu)[3],
+          snapshot.getModulePorts(cpu)[4]);
 
       final ZXPParser.PAGES memory = snapshot.getPAGES()[cpu];
 
@@ -153,7 +153,7 @@ public class FormatZXP extends Snapshot {
   @Override
   public boolean accept(final File f) {
     return f != null &&
-            (f.isDirectory() || f.getName().toLowerCase(Locale.ENGLISH).endsWith(".zxp"));
+        (f.isDirectory() || f.getName().toLowerCase(Locale.ENGLISH).endsWith(".zxp"));
   }
 
   @Override

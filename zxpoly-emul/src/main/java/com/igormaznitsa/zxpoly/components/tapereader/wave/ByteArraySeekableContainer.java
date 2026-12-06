@@ -34,7 +34,9 @@ public class ByteArraySeekableContainer implements SeekableContainer {
   public int readUnsignedShort() throws IOException {
     int ch1 = this.read();
     int ch2 = this.read();
-    if ((ch1 | ch2) < 0) throw new EOFException();
+    if ((ch1 | ch2) < 0) {
+      throw new EOFException();
+    }
     return (ch1 << 8) | ch2;
   }
 
@@ -42,7 +44,9 @@ public class ByteArraySeekableContainer implements SeekableContainer {
   public void readFully(final byte[] wavData) throws IOException {
     for (int i = 0; i < wavData.length; i++) {
       final int value = this.read();
-      if (value < 0) throw new EOFException();
+      if (value < 0) {
+        throw new EOFException();
+      }
       wavData[i] = (byte) value;
     }
   }
@@ -53,7 +57,9 @@ public class ByteArraySeekableContainer implements SeekableContainer {
     final int ch2 = this.read();
     final int ch3 = this.read();
     final int ch4 = this.read();
-    if ((ch1 | ch2 | ch3 | ch4) < 0) throw new EOFException();
+    if ((ch1 | ch2 | ch3 | ch4) < 0) {
+      throw new EOFException();
+    }
     return (ch1 << 24) | (ch2 << 16) | (ch3 << 8) | ch4;
   }
 

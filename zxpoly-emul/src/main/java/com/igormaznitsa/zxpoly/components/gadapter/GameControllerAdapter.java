@@ -41,6 +41,14 @@ public abstract class GameControllerAdapter implements Runnable {
             () -> device.getComponent(XInput.LEFT_THUMB_Y).map(InputComponent::getData).orElse(0f));
   }
 
+  /**
+   * Linux evdev device ids are paths such as {@code /dev/input/eventN}. input4j's Linux plugin does not yet refresh
+   * on hot-unplug, so polling keeps hitting a dead fd and logs SEVERE on every {@code read} until this thread stops.
+   */
+  private static boolean isLinuxEvdevDevicePath(final String deviceId) {
+    return deviceId != null && deviceId.startsWith("/dev/input/event");
+  }
+
   public final InputDevice getInputDevice() {
     return this.inputDevice;
   }
@@ -84,14 +92,6 @@ public abstract class GameControllerAdapter implements Runnable {
       throw new Error("Detected attempt to restart already started controller!");
     }
     thread.start();
-  }
-
-  /**
-   * Linux evdev device ids are paths such as {@code /dev/input/eventN}. input4j's Linux plugin does not yet refresh
-   * on hot-unplug, so polling keeps hitting a dead fd and logs SEVERE on every {@code read} until this thread stops.
-   */
-  private static boolean isLinuxEvdevDevicePath(final String deviceId) {
-    return deviceId != null && deviceId.startsWith("/dev/input/event");
   }
 
   private void clearEmulatedOutputs() {

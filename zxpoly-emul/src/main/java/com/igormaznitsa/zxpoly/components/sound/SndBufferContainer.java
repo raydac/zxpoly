@@ -18,13 +18,13 @@ final class SndBufferContainer {
 
   public static final int BUFFERS_NUMBER = 5;
   static final AudioFormat AUDIO_FORMAT = new AudioFormat(
-          PCM_SIGNED,
-          SND_FREQ,
-          SAMPLE_SIZE_BITS,
-          CHANNELS_NUM,
-          FRAME_SIZE,
-          SND_FREQ,
-          false
+      PCM_SIGNED,
+      SND_FREQ,
+      SAMPLE_SIZE_BITS,
+      CHANNELS_NUM,
+      FRAME_SIZE,
+      SND_FREQ,
+      false
   );
   private static final int SAMPLES_PER_INT = SND_FREQ / 50;
   public static final int SND_BUFFER_SIZE = SAMPLES_PER_INT * FRAME_SIZE;

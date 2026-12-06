@@ -152,7 +152,8 @@ public class FormatZ80 extends Snapshot {
   }
 
   @Override
-  public void loadFromArray(final File srcFile, final Motherboard board, final VideoController vc, final byte[] array) throws IOException {
+  public void loadFromArray(final File srcFile, final Motherboard board, final VideoController vc,
+                            final byte[] array) throws IOException {
     if (array.length < 30) {
       throw new IOException("File is too short one to be Z80 snapshot");
     }
@@ -191,11 +192,13 @@ public class FormatZ80 extends Snapshot {
     // check hardware mode
     switch (version) {
       case VERSION_1: {
-        LOGGER.info("Z80 snapshot v1 " + (snapshot.getFLAGS().getCOMPRESSED() == 0 ? "" : "(compressed)"));
+        LOGGER.info(
+            "Z80 snapshot v1 " + (snapshot.getFLAGS().getCOMPRESSED() == 0 ? "" : "(compressed)"));
       }
       break;
       case VERSION_2: {
-        LOGGER.info("Z80 snapshot v2" + (snapshot.getFLAGS().getCOMPRESSED() == 0 ? "" : "(compressed)"));
+        LOGGER.info(
+            "Z80 snapshot v2" + (snapshot.getFLAGS().getCOMPRESSED() == 0 ? "" : "(compressed)"));
         switch (snapshot.getMODE()) {
           case 0:
           case 1:
@@ -209,7 +212,8 @@ public class FormatZ80 extends Snapshot {
       break;
       case VERSION_3A:
       case VERSION_3B: {
-        LOGGER.info("Z80 snapshot v3" + (version == VERSION_3A ? "A" : "B") + (snapshot.getFLAGS().getCOMPRESSED() == 0 ? "" : "(compressed)"));
+        LOGGER.info("Z80 snapshot v3" + (version == VERSION_3A ? "A" : "B") +
+            (snapshot.getFLAGS().getCOMPRESSED() == 0 ? "" : "(compressed)"));
         switch (snapshot.getMODE()) {
           case 0:
             LOGGER.info("Mode 48k");
@@ -279,7 +283,9 @@ public class FormatZ80 extends Snapshot {
     final ZxPolyModule module = board.getModules()[0];
 
     if (version == VERSION_1) {
-      ((Z80V1Parser) snapshot).setDATA(snapshot.getFLAGS().getCOMPRESSED() == 0 ? snapshot.getDATA() : Bank.decodeRLE(snapshot.getDATA(), 0, snapshot.getDATA().length));
+      ((Z80V1Parser) snapshot).setDATA(
+          snapshot.getFLAGS().getCOMPRESSED() == 0 ? snapshot.getDATA() :
+              Bank.decodeRLE(snapshot.getDATA(), 0, snapshot.getDATA().length));
       for (int i = 0; i < snapshot.getDATA().length; i++) {
         module.writeMemory(cpu, 0, i + PAGE_SIZE, snapshot.getDATA()[i]);
       }
@@ -333,7 +339,8 @@ public class FormatZ80 extends Snapshot {
 
   @Override
   public boolean accept(final File f) {
-    return f != null && (f.isDirectory() || f.getName().toLowerCase(Locale.ENGLISH).endsWith(".z80"));
+    return f != null &&
+        (f.isDirectory() || f.getName().toLowerCase(Locale.ENGLISH).endsWith(".z80"));
   }
 
   @Override

@@ -15,7 +15,8 @@ public final class InMemoryWavFile {
   private final long wavDataStartOffset;
   private final double tstatesPerBlock;
 
-  public InMemoryWavFile(final SeekableContainer seekableContainer, final long tstatesPerSecond) throws IOException {
+  public InMemoryWavFile(final SeekableContainer seekableContainer, final long tstatesPerSecond)
+      throws IOException {
     final long fileSize = seekableContainer.length();
 
     if (!is("RIFF", readChunkId(seekableContainer))) {
@@ -50,9 +51,9 @@ public final class InMemoryWavFile {
     }
 
     if (this.bitsPerSample != 8 && this.bitsPerSample != 16 && this.bitsPerSample != 24 &&
-            this.bitsPerSample != 32) {
+        this.bitsPerSample != 32) {
       throw new IOException(
-              "Unsupported bit sample size: " + this.bitsPerSample);
+          "Unsupported bit sample size: " + this.bitsPerSample);
     }
 
     if (!posToChunk(seekableContainer, "data", startSubChunksPos, fileSize)) {
@@ -96,17 +97,17 @@ public final class InMemoryWavFile {
 
   private static boolean is(final String text, final int value) {
     final int textAsInt = ((text.charAt(0) & 0xFF) << 24)
-            | ((text.charAt(1) & 0xFF) << 16)
-            | ((text.charAt(2) & 0xFF) << 8)
-            | (text.charAt(3) & 0xFF);
+        | ((text.charAt(1) & 0xFF) << 16)
+        | ((text.charAt(2) & 0xFF) << 8)
+        | (text.charAt(3) & 0xFF);
     return textAsInt == value;
   }
 
   private static boolean posToChunk(
-          final SeekableContainer file,
-          final String chunkName,
-          final long from,
-          final long length
+      final SeekableContainer file,
+      final String chunkName,
+      final long from,
+      final long length
   ) throws IOException {
     file.seek(from);
     while (file.getFilePointer() < length) {
@@ -171,7 +172,7 @@ public final class InMemoryWavFile {
 
   public float readAtPosition(final long tstatePosition) {
     long blockPosition =
-            Math.round(this.tstatesPerBlock * tstatePosition) * this.blockAlign;
+        Math.round(this.tstatesPerBlock * tstatePosition) * this.blockAlign;
 
     if (this.numChannels == 1) {
       return switch (this.bitsPerSample) {

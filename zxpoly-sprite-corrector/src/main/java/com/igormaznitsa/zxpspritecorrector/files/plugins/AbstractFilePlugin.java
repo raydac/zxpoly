@@ -106,8 +106,9 @@ public abstract class AbstractFilePlugin extends FileFilter {
   protected boolean saveDataToFile(final File file, final byte[] data) throws IOException {
     if (file.isFile()) {
       switch (JOptionPane
-              .showConfirmDialog(this.spriteCorrectorMainFrame, "Overwrite file '" + file.getAbsolutePath() + "'?",
-                      "Overwrite file", JOptionPane.YES_NO_CANCEL_OPTION)) {
+          .showConfirmDialog(this.spriteCorrectorMainFrame,
+              "Overwrite file '" + file.getAbsolutePath() + "'?",
+              "Overwrite file", JOptionPane.YES_NO_CANCEL_OPTION)) {
         case JOptionPane.NO_OPTION:
           return true;
         case JOptionPane.CANCEL_OPTION:

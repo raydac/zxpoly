@@ -26,11 +26,13 @@ public class ReaderWav implements TapeSource {
   private final AtomicBoolean playing = new AtomicBoolean();
   private volatile float bias = 0.5f;
 
-  public ReaderWav(final TapeContext tapeContext, final TimingProfile timingProfile, final String name, final File file) throws IOException {
+  public ReaderWav(final TapeContext tapeContext, final TimingProfile timingProfile,
+                   final String name, final File file) throws IOException {
     this.tapeContext = tapeContext;
     this.timingProfile = timingProfile;
     this.name = name;
-    try (final FileSeekableContainer container = new FileSeekableContainer(new RandomAccessFile(file, "r"))) {
+    try (final FileSeekableContainer container = new FileSeekableContainer(
+        new RandomAccessFile(file, "r"))) {
       this.wavFile = new InMemoryWavFile(container, timingProfile.tstatesFrame * 50L);
     }
   }
@@ -83,7 +85,8 @@ public class ReaderWav implements TapeSource {
   }
 
   private void fireActionListeners(final int id, final String command) {
-    SwingUtilities.invokeLater(() -> this.actionListeners.forEach(x -> x.actionPerformed(new ActionEvent(this, id, command))));
+    SwingUtilities.invokeLater(() -> this.actionListeners.forEach(
+        x -> x.actionPerformed(new ActionEvent(this, id, command))));
   }
 
   @Override

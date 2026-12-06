@@ -25,10 +25,10 @@ public abstract class AbstractTcpSingleThreadServer {
   private volatile boolean stopped;
 
   public AbstractTcpSingleThreadServer(
-          final String id,
-          final int bufferSize,
-          final InetAddress address,
-          final int port
+      final String id,
+      final int bufferSize,
+      final InetAddress address,
+      final int port
   ) {
     this.id = id;
     this.buffer = new ArrayBlockingQueue<>(bufferSize);
@@ -79,7 +79,7 @@ public abstract class AbstractTcpSingleThreadServer {
   public String getServerAddress() {
     final ServerSocket serverSocket = this.serverSocket.get();
     return serverSocket == null ? "none" :
-            serverSocket.getInetAddress().getHostAddress() + ':' + serverSocket.getLocalPort();
+        serverSocket.getInetAddress().getHostAddress() + ':' + serverSocket.getLocalPort();
   }
 
   private void doWork() {

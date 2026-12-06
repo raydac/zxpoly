@@ -19,13 +19,13 @@ public final class Zx128Ay8910 implements IoDevice, AyBasedSoundDevice {
   }
 
   @Override
-  public void setAyAddress(final int address) {
-    this.ay8910.writeAddress(address);
+  public int getAyAddress() {
+    return this.ay8910.readAddress();
   }
 
   @Override
-  public int getAyAddress() {
-    return this.ay8910.readAddress();
+  public void setAyAddress(final int address) {
+    this.ay8910.writeAddress(address);
   }
 
   @Override

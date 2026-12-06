@@ -14,7 +14,7 @@ import javax.sound.sampled.SourceDataLine;
 public final class ZxStreamingSoundPort extends SourceSoundPort implements SourceDataLine {
 
   private static final int SAMPLES_PER_INT =
-          (Math.round(AUDIO_FORMAT.getSampleRate()) * 2 * 2) / 50;
+      (Math.round(AUDIO_FORMAT.getSampleRate()) * 2 * 2) / 50;
   private final AudioFormat audioFormat;
   private final TcpWriter soundWriter;
 

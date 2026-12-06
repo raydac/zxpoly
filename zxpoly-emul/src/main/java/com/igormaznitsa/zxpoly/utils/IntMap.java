@@ -1,8 +1,8 @@
 package com.igormaznitsa.zxpoly.utils;
 
-import java.util.OptionalInt;
-
 import static java.util.Arrays.copyOf;
+
+import java.util.OptionalInt;
 
 public final class IntMap {
 
@@ -19,7 +19,7 @@ public final class IntMap {
 
     long[] kvPair = this.baskets[basketIndex];
     if (kvPair == null) {
-      kvPair = new long[]{(longKey << 32) | ((long) value & 0xFFFF_FFFFL)};
+      kvPair = new long[] {(longKey << 32) | ((long) value & 0xFFFF_FFFFL)};
       this.baskets[basketIndex] = kvPair;
     } else {
       boolean found = false;

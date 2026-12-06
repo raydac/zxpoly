@@ -47,85 +47,85 @@ import javax.swing.SwingUtilities;
 public final class KeyboardKempstonAndTapeIn implements IoDevice {
 
   public static final long ZXKEY_CS =
-          0b00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000001L;
+      0b00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000001L;
   public static final long ZXKEY_Z =
-          0b00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000010L;
+      0b00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000010L;
   public static final long ZXKEY_X =
-          0b00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000100L;
+      0b00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000100L;
   public static final long ZXKEY_C =
-          0b00000000_00000000_00000000_00000000_00000000_00000000_00000000_00001000L;
+      0b00000000_00000000_00000000_00000000_00000000_00000000_00000000_00001000L;
   public static final long ZXKEY_V =
-          0b00000000_00000000_00000000_00000000_00000000_00000000_00000000_00010000L;
+      0b00000000_00000000_00000000_00000000_00000000_00000000_00000000_00010000L;
   public static final long ZXKEY_A =
-          0b00000000_00000000_00000000_00000000_00000000_00000000_00000001_00000000L;
+      0b00000000_00000000_00000000_00000000_00000000_00000000_00000001_00000000L;
   public static final long ZXKEY_S =
-          0b00000000_00000000_00000000_00000000_00000000_00000000_00000010_00000000L;
+      0b00000000_00000000_00000000_00000000_00000000_00000000_00000010_00000000L;
   public static final long ZXKEY_D =
-          0b00000000_00000000_00000000_00000000_00000000_00000000_00000100_00000000L;
+      0b00000000_00000000_00000000_00000000_00000000_00000000_00000100_00000000L;
   public static final long ZXKEY_F =
-          0b00000000_00000000_00000000_00000000_00000000_00000000_00001000_00000000L;
+      0b00000000_00000000_00000000_00000000_00000000_00000000_00001000_00000000L;
   public static final long ZXKEY_G =
-          0b00000000_00000000_00000000_00000000_00000000_00000000_00010000_00000000L;
+      0b00000000_00000000_00000000_00000000_00000000_00000000_00010000_00000000L;
   public static final long ZXKEY_Q =
-          0b00000000_00000000_00000000_00000000_00000000_00000001_00000000_00000000L;
+      0b00000000_00000000_00000000_00000000_00000000_00000001_00000000_00000000L;
   public static final long ZXKEY_W =
-          0b00000000_00000000_00000000_00000000_00000000_00000010_00000000_00000000L;
+      0b00000000_00000000_00000000_00000000_00000000_00000010_00000000_00000000L;
   public static final long ZXKEY_E =
-          0b00000000_00000000_00000000_00000000_00000000_00000100_00000000_00000000L;
+      0b00000000_00000000_00000000_00000000_00000000_00000100_00000000_00000000L;
   public static final long ZXKEY_R =
-          0b00000000_00000000_00000000_00000000_00000000_00001000_00000000_00000000L;
+      0b00000000_00000000_00000000_00000000_00000000_00001000_00000000_00000000L;
   public static final long ZXKEY_T =
-          0b00000000_00000000_00000000_00000000_00000000_00010000_00000000_00000000L;
+      0b00000000_00000000_00000000_00000000_00000000_00010000_00000000_00000000L;
   public static final long ZXKEY_1 =
-          0b00000000_00000000_00000000_00000000_00000001_00000000_00000000_00000000L;
+      0b00000000_00000000_00000000_00000000_00000001_00000000_00000000_00000000L;
   public static final long ZXKEY_2 =
-          0b00000000_00000000_00000000_00000000_00000010_00000000_00000000_00000000L;
+      0b00000000_00000000_00000000_00000000_00000010_00000000_00000000_00000000L;
   public static final long ZXKEY_3 =
-          0b00000000_00000000_00000000_00000000_00000100_00000000_00000000_00000000L;
+      0b00000000_00000000_00000000_00000000_00000100_00000000_00000000_00000000L;
   public static final long ZXKEY_4 =
-          0b00000000_00000000_00000000_00000000_00001000_00000000_00000000_00000000L;
+      0b00000000_00000000_00000000_00000000_00001000_00000000_00000000_00000000L;
   public static final long ZXKEY_5 =
-          0b00000000_00000000_00000000_00000000_00010000_00000000_00000000_00000000L;
+      0b00000000_00000000_00000000_00000000_00010000_00000000_00000000_00000000L;
   public static final long ZXKEY_0 =
-          0b00000000_00000000_00000000_00000001_00000000_00000000_00000000_00000000L;
+      0b00000000_00000000_00000000_00000001_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_9 =
-          0b00000000_00000000_00000000_00000010_00000000_00000000_00000000_00000000L;
+      0b00000000_00000000_00000000_00000010_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_8 =
-          0b00000000_00000000_00000000_00000100_00000000_00000000_00000000_00000000L;
+      0b00000000_00000000_00000000_00000100_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_7 =
-          0b00000000_00000000_00000000_00001000_00000000_00000000_00000000_00000000L;
+      0b00000000_00000000_00000000_00001000_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_6 =
-          0b00000000_00000000_00000000_00010000_00000000_00000000_00000000_00000000L;
+      0b00000000_00000000_00000000_00010000_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_P =
-          0b00000000_00000000_00000001_00000000_00000000_00000000_00000000_00000000L;
+      0b00000000_00000000_00000001_00000000_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_O =
-          0b00000000_00000000_00000010_00000000_00000000_00000000_00000000_00000000L;
+      0b00000000_00000000_00000010_00000000_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_I =
-          0b00000000_00000000_00000100_00000000_00000000_00000000_00000000_00000000L;
+      0b00000000_00000000_00000100_00000000_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_U =
-          0b00000000_00000000_00001000_00000000_00000000_00000000_00000000_00000000L;
+      0b00000000_00000000_00001000_00000000_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_Y =
-          0b00000000_00000000_00010000_00000000_00000000_00000000_00000000_00000000L;
+      0b00000000_00000000_00010000_00000000_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_EN =
-          0b00000000_00000001_00000000_00000000_00000000_00000000_00000000_00000000L;
+      0b00000000_00000001_00000000_00000000_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_L =
-          0b00000000_00000010_00000000_00000000_00000000_00000000_00000000_00000000L;
+      0b00000000_00000010_00000000_00000000_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_K =
-          0b00000000_00000100_00000000_00000000_00000000_00000000_00000000_00000000L;
+      0b00000000_00000100_00000000_00000000_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_J =
-          0b00000000_00001000_00000000_00000000_00000000_00000000_00000000_00000000L;
+      0b00000000_00001000_00000000_00000000_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_H =
-          0b00000000_00010000_00000000_00000000_00000000_00000000_00000000_00000000L;
+      0b00000000_00010000_00000000_00000000_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_SP =
-          0b00000001_00000000_00000000_00000000_00000000_00000000_00000000_00000000L;
+      0b00000001_00000000_00000000_00000000_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_SS =
-          0b00000010_00000000_00000000_00000000_00000000_00000000_00000000_00000000L;
+      0b00000010_00000000_00000000_00000000_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_M =
-          0b00000100_00000000_00000000_00000000_00000000_00000000_00000000_00000000L;
+      0b00000100_00000000_00000000_00000000_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_N =
-          0b00001000_00000000_00000000_00000000_00000000_00000000_00000000_00000000L;
+      0b00001000_00000000_00000000_00000000_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_B =
-          0b00010000_00000000_00000000_00000000_00000000_00000000_00000000_00000000L;
+      0b00010000_00000000_00000000_00000000_00000000_00000000_00000000_00000000L;
   public static final long ZXKEY_NONE =
       0b00011111_00011111_00011111_00011111_00011111_00011111_00011111_00011111L;
   private static final Logger LOGGER = Logger.getLogger(KeyboardKempstonAndTapeIn.class.getName());
@@ -143,14 +143,8 @@ public final class KeyboardKempstonAndTapeIn implements IoDevice {
   private final AtomicReference<TapeSource> tap = new AtomicReference<>();
   private final CopyOnWriteArrayList<InputDevice> detectedControllers =
       new CopyOnWriteArrayList<>();
-  private volatile InputDevicePlugin inputHost;
-  /**
-   * Used to rebuild input4j after Linux evdev hot-plug (same path, new kernel fd).
-   */
-  private volatile Frame gameControllerHostFrame;
-  private volatile long nextLinuxInputHotplugRecycleNano = Long.MIN_VALUE;
   private final List<GameControllerAdapter> activeGameControllerAdapters =
-          new CopyOnWriteArrayList<>();
+      new CopyOnWriteArrayList<>();
   private final int cursorJoystickVkLeft;
   private final boolean kempstonMouseAllowed;
   private final int kempstonVkLeft;
@@ -162,9 +156,17 @@ public final class KeyboardKempstonAndTapeIn implements IoDevice {
   private final int cursorJoystickVkUp;
   private final int cursorJoystickVkDown;
   private final int cursorJoystickVkFire;
-  private final long cursorCsMask = AppOptions.getInstance().getAutoCsForCursorKeys() ? ZXKEY_CS : 0L;
+  private final long cursorCsMask =
+      AppOptions.getInstance().getAutoCsForCursorKeys() ? ZXKEY_CS : 0L;
   private final TimingProfile timingProfile;
-  private final List<TapeStateChangeListener> tapeStateChangeListeners = new CopyOnWriteArrayList<>();
+  private final List<TapeStateChangeListener> tapeStateChangeListeners =
+      new CopyOnWriteArrayList<>();
+  private volatile InputDevicePlugin inputHost;
+  /**
+   * Used to rebuild input4j after Linux evdev hot-plug (same path, new kernel fd).
+   */
+  private volatile Frame gameControllerHostFrame;
+  private volatile long nextLinuxInputHotplugRecycleNano = Long.MIN_VALUE;
   private volatile long keyboardLines = ZXKEY_NONE;
   private volatile long bufferKeyboardLines = 0L;
   private volatile int kempstonSignals = 0;
@@ -172,7 +174,8 @@ public final class KeyboardKempstonAndTapeIn implements IoDevice {
   private volatile boolean onlyJoystickEvents = false;
   private volatile boolean activatedKempstonJoystick = true;
 
-  public KeyboardKempstonAndTapeIn(final TimingProfile timingProfile, final Motherboard board, final boolean kempstonMouseAllowed) {
+  public KeyboardKempstonAndTapeIn(final TimingProfile timingProfile, final Motherboard board,
+                                   final boolean kempstonMouseAllowed) {
     this.timingProfile = timingProfile;
     this.board = board;
     this.kempstonMouseAllowed = kempstonMouseAllowed;
@@ -455,7 +458,9 @@ public final class KeyboardKempstonAndTapeIn implements IoDevice {
   private int readKeyboardAndTap(final int scanLinePort, final TapeSource tapeFileReader) {
     int result = 0xFF;
     result &= getKbdValueForLines((scanLinePort >>> 8) & 0xFF);
-    if (this.isTapeIn()) result ^= MIC_BIT;
+    if (this.isTapeIn()) {
+      result ^= MIC_BIT;
+    }
     return result | 0b101_00000;
   }
 
@@ -514,7 +519,8 @@ public final class KeyboardKempstonAndTapeIn implements IoDevice {
   }
 
   @Override
-  public void preStep(final int frameTiStates, final boolean signalReset, final boolean tstatesIntReached,
+  public void preStep(final int frameTiStates, final boolean signalReset,
+                      final boolean tstatesIntReached,
                       boolean wallclockInt) {
     if (signalReset) {
       doReset();
@@ -541,7 +547,8 @@ public final class KeyboardKempstonAndTapeIn implements IoDevice {
     if (SwingUtilities.isEventDispatchThread()) {
       this.tapeStateChangeListeners.forEach(x -> x.onTapeStateChanged(this));
     } else {
-      SwingUtilities.invokeLater(() -> this.tapeStateChangeListeners.forEach(x -> x.onTapeStateChanged(this)));
+      SwingUtilities.invokeLater(
+          () -> this.tapeStateChangeListeners.forEach(x -> x.onTapeStateChanged(this)));
     }
   }
 
@@ -873,42 +880,42 @@ public final class KeyboardKempstonAndTapeIn implements IoDevice {
   public void doKempstonCenterX() {
     int state = this.kempstonSignals;
     state = state
-            & ~(KeyboardKempstonAndTapeIn.KEMPSTON_RIGHT | KeyboardKempstonAndTapeIn.KEMPSTON_LEFT);
+        & ~(KeyboardKempstonAndTapeIn.KEMPSTON_RIGHT | KeyboardKempstonAndTapeIn.KEMPSTON_LEFT);
     this.kempstonSignals = state;
   }
 
   public void doKempstonCenterY() {
     int state = this.kempstonSignals;
     state =
-            state & ~(KeyboardKempstonAndTapeIn.KEMPSTON_UP | KeyboardKempstonAndTapeIn.KEMPSTON_DOWN);
+        state & ~(KeyboardKempstonAndTapeIn.KEMPSTON_UP | KeyboardKempstonAndTapeIn.KEMPSTON_DOWN);
     this.kempstonSignals = state;
   }
 
   public void doKempstonLeft() {
     int state = this.kempstonSignals;
     state = KeyboardKempstonAndTapeIn.KEMPSTON_LEFT |
-            (state & ~KeyboardKempstonAndTapeIn.KEMPSTON_RIGHT);
+        (state & ~KeyboardKempstonAndTapeIn.KEMPSTON_RIGHT);
     this.kempstonSignals = state;
   }
 
   public void doKempstonUp() {
     int state = this.kempstonSignals;
     state =
-            KeyboardKempstonAndTapeIn.KEMPSTON_UP | (state & ~KeyboardKempstonAndTapeIn.KEMPSTON_DOWN);
+        KeyboardKempstonAndTapeIn.KEMPSTON_UP | (state & ~KeyboardKempstonAndTapeIn.KEMPSTON_DOWN);
     this.kempstonSignals = state;
   }
 
   public void doKempstonRight() {
     int state = this.kempstonSignals;
     state = KeyboardKempstonAndTapeIn.KEMPSTON_RIGHT |
-            (state & ~KeyboardKempstonAndTapeIn.KEMPSTON_LEFT);
+        (state & ~KeyboardKempstonAndTapeIn.KEMPSTON_LEFT);
     this.kempstonSignals = state;
   }
 
   public void doKempstonDown() {
     int state = this.kempstonSignals;
     state =
-            KeyboardKempstonAndTapeIn.KEMPSTON_DOWN | (state & ~KeyboardKempstonAndTapeIn.KEMPSTON_UP);
+        KeyboardKempstonAndTapeIn.KEMPSTON_DOWN | (state & ~KeyboardKempstonAndTapeIn.KEMPSTON_UP);
     this.kempstonSignals = state;
   }
 

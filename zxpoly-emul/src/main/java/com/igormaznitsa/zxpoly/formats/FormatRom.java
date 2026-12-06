@@ -70,7 +70,7 @@ public class FormatRom extends Snapshot {
   @Override
   public boolean accept(final File f) {
     return f != null
-            && (f.isDirectory() || f.getName().toLowerCase(Locale.ENGLISH).endsWith(".rom"));
+        && (f.isDirectory() || f.getName().toLowerCase(Locale.ENGLISH).endsWith(".rom"));
   }
 
   @Override

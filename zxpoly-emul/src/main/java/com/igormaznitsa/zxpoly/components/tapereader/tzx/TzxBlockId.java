@@ -1,7 +1,6 @@
 package com.igormaznitsa.zxpoly.components.tapereader.tzx;
 
 import com.igormaznitsa.jbbp.io.JBBPBitInputStream;
-
 import java.io.IOException;
 import java.util.Locale;
 
@@ -48,7 +47,8 @@ public enum TzxBlockId {
     this.readFunction = readFunction;
   }
 
-  public static AbstractTzxBlock readNextBlock(final JBBPBitInputStream inputStream) throws IOException {
+  public static AbstractTzxBlock readNextBlock(final JBBPBitInputStream inputStream)
+      throws IOException {
     final int id = inputStream.readByte();
     TzxBlockId block = UNKNOWN;
     for (final TzxBlockId b : values()) {
@@ -58,7 +58,8 @@ public enum TzxBlockId {
       }
     }
     if (block == UNKNOWN) {
-      throw new IOException("Unsupported block id: 0x" + Integer.toHexString(id).toUpperCase(Locale.ENGLISH));
+      throw new IOException(
+          "Unsupported block id: 0x" + Integer.toHexString(id).toUpperCase(Locale.ENGLISH));
     }
     return block.getReadFunction().read(inputStream);
   }

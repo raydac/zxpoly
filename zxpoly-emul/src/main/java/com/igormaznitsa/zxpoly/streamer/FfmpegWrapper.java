@@ -19,11 +19,11 @@ public class FfmpegWrapper {
   private final AtomicReference<Process> process = new AtomicReference<>();
 
   public FfmpegWrapper(
-          final String ffmpegPath,
-          final int frameRate,
-          final String srcVideo,
-          final String srcAudio,
-          final String dstResult
+      final String ffmpegPath,
+      final int frameRate,
+      final String srcVideo,
+      final String srcAudio,
+      final String dstResult
   ) {
     this.ffmpegPath = ffmpegPath;
     this.frameRate = frameRate;

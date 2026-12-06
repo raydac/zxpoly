@@ -3,7 +3,6 @@ package com.igormaznitsa.zxpoly.components.tapereader.tzx;
 import com.igormaznitsa.jbbp.io.JBBPBitInputStream;
 import com.igormaznitsa.jbbp.io.JBBPBitOutputStream;
 import com.igormaznitsa.jbbp.io.JBBPByteOrder;
-
 import java.io.IOException;
 
 public class TzxBlockCallSequence extends AbstractTzxFlowManagementBlock {

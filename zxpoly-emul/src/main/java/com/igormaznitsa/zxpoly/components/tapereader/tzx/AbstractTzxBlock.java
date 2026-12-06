@@ -19,7 +19,8 @@ public abstract class AbstractTzxBlock {
     return (len0 << 16) | (len1 << 8) | len2;
   }
 
-  protected static void writeThreeByteValue(final JBBPBitOutputStream outputStream, final int value) throws IOException {
+  protected static void writeThreeByteValue(final JBBPBitOutputStream outputStream, final int value)
+      throws IOException {
     final int len2 = (value >> 16) & 0xFF;
     final int len1 = (value >> 8) & 0xFF;
     final int len0 = value & 0xFF;
@@ -28,7 +29,8 @@ public abstract class AbstractTzxBlock {
     outputStream.write(len2);
   }
 
-  protected static void writeWord(final JBBPBitOutputStream outputStream, final int value) throws IOException {
+  protected static void writeWord(final JBBPBitOutputStream outputStream, final int value)
+      throws IOException {
     outputStream.writeShort(value, JBBPByteOrder.LITTLE_ENDIAN);
   }
 
@@ -36,7 +38,8 @@ public abstract class AbstractTzxBlock {
     return inputStream.readUnsignedShort(JBBPByteOrder.LITTLE_ENDIAN);
   }
 
-  protected static int[] readWordArray(final JBBPBitInputStream inputStream, final int size) throws IOException {
+  protected static int[] readWordArray(final JBBPBitInputStream inputStream, final int size)
+      throws IOException {
     final int[] result = new int[size];
     for (int i = 0; i < size; i++) {
       result[i] = inputStream.readUnsignedShort(JBBPByteOrder.LITTLE_ENDIAN);
@@ -44,7 +47,8 @@ public abstract class AbstractTzxBlock {
     return result;
   }
 
-  protected static void writeWordArray(final JBBPBitOutputStream outputStream, final int[] array) throws IOException {
+  protected static void writeWordArray(final JBBPBitOutputStream outputStream, final int[] array)
+      throws IOException {
     for (int j : array) {
       writeWord(outputStream, j);
     }
@@ -54,7 +58,8 @@ public abstract class AbstractTzxBlock {
     return (long) inputStream.readInt(JBBPByteOrder.LITTLE_ENDIAN) & 0xFFFFFFFFL;
   }
 
-  protected static void writeDWord(final JBBPBitOutputStream outputStream, final long value) throws IOException {
+  protected static void writeDWord(final JBBPBitOutputStream outputStream, final long value)
+      throws IOException {
     outputStream.writeInt((int) value, JBBPByteOrder.LITTLE_ENDIAN);
   }
 

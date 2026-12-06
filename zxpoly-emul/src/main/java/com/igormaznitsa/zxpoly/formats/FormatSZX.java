@@ -386,20 +386,6 @@ public class FormatSZX extends Snapshot {
       this.blocks = Collections.unmodifiableList(foundBlocks);
     }
 
-    public void write(final OutputStream os) throws IOException {
-      final SzxOutputStream outputStream = new SzxOutputStream(os);
-
-      outputStream.writeDWord(this.magic);
-      outputStream.write(this.majorVersion);
-      outputStream.write(this.minorVersion);
-      outputStream.write(this.machineId);
-      outputStream.write(this.flags);
-
-      for (final SzxBlock block : this.blocks) {
-        block.write(outputStream);
-      }
-    }
-
     private static String asString(final int dword) {
       char d = (char) ((dword >>> 24) & 0xFF);
       char c = (char) ((dword >>> 16) & 0xFF);
@@ -414,6 +400,20 @@ public class FormatSZX extends Snapshot {
 
     private static int makeDword(final char a, final char b, final char c, final char d) {
       return ((d & 0xFF) << 24) | ((c & 0xFF) << 16) | ((b & 0xFF) << 8) | (a & 0xFF);
+    }
+
+    public void write(final OutputStream os) throws IOException {
+      final SzxOutputStream outputStream = new SzxOutputStream(os);
+
+      outputStream.writeDWord(this.magic);
+      outputStream.write(this.majorVersion);
+      outputStream.write(this.minorVersion);
+      outputStream.write(this.machineId);
+      outputStream.write(this.flags);
+
+      for (final SzxBlock block : this.blocks) {
+        block.write(outputStream);
+      }
     }
 
     @Override
@@ -489,11 +489,9 @@ public class FormatSZX extends Snapshot {
       public static final int ID_ZXSTZXPRINTER = makeDword('Z', 'X', 'P', 'R');
       public static final int ID_ZXSTZ80REGS = makeDword('Z', '8', '0', 'R');
       public static final int ID_ZXSTPALETTE = makeDword('P', 'L', 'T', 'T');
-
+      public static final SzxBlock FAKE = new SzxBlock(0, new byte[0]);
       private final int id;
       private final byte[] data;
-
-      public static final SzxBlock FAKE = new SzxBlock(0, new byte[0]);
       private final BlockWriter bodyWriter;
 
       SzxBlock(final int id, final BlockWriter bodyWriter) {
@@ -533,6 +531,21 @@ public class FormatSZX extends Snapshot {
         }
       }
 
+      public static byte[] decompress(final byte[] data) {
+        try (final DeflateCompressorInputStream in = new DeflateCompressorInputStream(
+            new ByteArrayInputStream(data))) {
+          final ByteArrayOutputStream out = new ByteArrayOutputStream(data.length << 1);
+          final byte[] buffer = new byte[1024];
+          int n;
+          while (-1 != (n = in.read(buffer))) {
+            out.write(buffer, 0, n);
+          }
+          return out.toByteArray();
+        } catch (IOException ex) {
+          throw new RuntimeException(ex);
+        }
+      }
+
       public void write(final SzxOutputStream outputStream) throws IOException {
         if (this == FAKE) {
           return;
@@ -558,33 +571,18 @@ public class FormatSZX extends Snapshot {
         consumer.accept(this, new SzxInputStream(new ByteArrayInputStream(this.data)));
       }
 
-      public static byte[] decompress(final byte[] data) {
-        try (final DeflateCompressorInputStream in = new DeflateCompressorInputStream(
-            new ByteArrayInputStream(data))) {
-          final ByteArrayOutputStream out = new ByteArrayOutputStream(data.length << 1);
-          final byte[] buffer = new byte[1024];
-          int n;
-          while (-1 != (n = in.read(buffer))) {
-            out.write(buffer, 0, n);
-          }
-          return out.toByteArray();
-        } catch (IOException ex) {
-          throw new RuntimeException(ex);
-        }
-      }
-
       public int getId() {
         return this.id;
-      }
-
-      @FunctionalInterface
-      public interface BlockWriter {
-        void write(SzxBlock block, SzxOutputStream stream) throws IOException;
       }
 
       @Override
       public String toString() {
         return "SzxBlock(id=" + asString(this.id) + ",size=" + this.data.length + ')';
+      }
+
+      @FunctionalInterface
+      public interface BlockWriter {
+        void write(SzxBlock block, SzxOutputStream stream) throws IOException;
       }
     }
 

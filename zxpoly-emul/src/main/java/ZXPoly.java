@@ -46,62 +46,48 @@ import picocli.CommandLine;
 )
 public class ZXPoly implements Runnable {
 
-  public static final class PicoCliVersion implements CommandLine.IVersionProvider {
-    @Override
-    public String[] getVersion() {
-      return new String[] {Version.APPLICATION_VERSION};
-    }
-  }
-
   @CommandLine.Option(
       names = {"-r", "--rom"},
       defaultValue = CommandLine.Option.NULL_VALUE,
       description = "bootstrap ROM as a single file"
   )
   private String romFile = null;
-
   @CommandLine.Option(
       names = {"--preferences-file"},
       defaultValue = CommandLine.Option.NULL_VALUE,
       description = "file to keep preferences"
   )
   private File preferencesFile = null;
-
   @CommandLine.Option(
       names = {"--undecorated"},
       description = "make main window undecorated",
       defaultValue = CommandLine.Option.NULL_VALUE
   )
   private Boolean undecorated = null;
-
   @CommandLine.Option(
       names = {"--sound"},
       defaultValue = CommandLine.Option.NULL_VALUE,
       description = "activate sound"
   )
   private Boolean activateSound = null;
-
   @CommandLine.Option(
       names = {"--sound-acb"},
       defaultValue = CommandLine.Option.NULL_VALUE,
       description = "use ACB channel order sound"
   )
   private Boolean forceAcbSound = null;
-
   @CommandLine.Option(
       names = {"--try-less-resources"},
       defaultValue = CommandLine.Option.NULL_VALUE,
       description = "try use less system resources"
   )
   private Boolean tryLessResourcess = null;
-
   @CommandLine.Option(
       names = {"--sync-repaint"},
       defaultValue = CommandLine.Option.NULL_VALUE,
       description = "use sync repaint mechanism, can be slow"
   )
   private Boolean syncRepaint = null;
-
   @CommandLine.Option(
       names = {"--bounds"},
       description = "define main frame bounds as X,Y,W,H or W,H",
@@ -109,7 +95,6 @@ public class ZXPoly implements Runnable {
       converter = Bounds.class
   )
   private Bounds bounds = null;
-
   @CommandLine.Option(
       names = {"--keyboard-bounds"},
       description = "define keyboard bounds as X,Y,W,H or W,H",
@@ -117,7 +102,6 @@ public class ZXPoly implements Runnable {
       converter = Bounds.class
   )
   private Bounds keyboardBounds = null;
-
   @CommandLine.Option(
       names = {"--indicators"},
       description = "show indicator panel",
@@ -125,7 +109,6 @@ public class ZXPoly implements Runnable {
       arity = "1"
   )
   private Boolean showIndicators = null;
-
   @CommandLine.Option(
       names = {"--main-menu"},
       description = "show main menu",
@@ -133,7 +116,6 @@ public class ZXPoly implements Runnable {
       arity = "1"
   )
   private Boolean showMainMenu = null;
-
   @CommandLine.Option(
       names = {"--covox-fb"},
       description = "use FB port for Covox",
@@ -141,7 +123,6 @@ public class ZXPoly implements Runnable {
       arity = "1"
   )
   private Boolean covoxFb = null;
-
   @CommandLine.Option(
       names = {"--turbo-sound"},
       description = "turn on support of turbo sound",
@@ -149,7 +130,6 @@ public class ZXPoly implements Runnable {
       arity = "1"
   )
   private Boolean turboSound = null;
-
   @CommandLine.Option(
       names = {"--kempston-mouse"},
       description = "allow kempston mouse",
@@ -157,7 +137,6 @@ public class ZXPoly implements Runnable {
       arity = "1"
   )
   private Boolean allowKempstonMouse = null;
-
   @CommandLine.Option(
       names = {"--attribute-port-ff"},
       description = "turn on support for attribute port FF",
@@ -165,7 +144,6 @@ public class ZXPoly implements Runnable {
       arity = "1"
   )
   private Boolean attributePortFf = null;
-
   @CommandLine.Option(
       names = {"--ula-plus"},
       description = "turn on support for Ula Plus",
@@ -173,7 +151,6 @@ public class ZXPoly implements Runnable {
       arity = "1"
   )
   private Boolean ulaPlus = null;
-
   @CommandLine.Option(
       names = {"--interlace-scan"},
       description = "turn on interlacing",
@@ -181,63 +158,54 @@ public class ZXPoly implements Runnable {
       arity = "1"
   )
   private Boolean interlaceScan = null;
-
   @CommandLine.Option(
       names = {"-i", "--icon"},
       description = "application icon file",
       defaultValue = CommandLine.Option.NULL_VALUE
   )
   private String applicationIconFilePath = null;
-
   @CommandLine.Option(
       names = {"-l", "--look-and-feel"},
       defaultValue = CommandLine.Option.NULL_VALUE,
       description = "look and feel class canonical name"
   )
   private String lookAndFeelClass = null;
-
   @CommandLine.Option(
       names = {"-q", "--app-title"},
       defaultValue = CommandLine.Option.NULL_VALUE,
       description = "application title"
   )
   private String title = null;
-
   @CommandLine.Option(
       names = {"-b", "--border"},
       defaultValue = CommandLine.Option.NULL_VALUE,
       description = "border width, Valid values: ${COMPLETION-CANDIDATES}"
   )
   private BorderWidth borderWidth = null;
-
   @CommandLine.Option(
       names = {"-t", "--timing"},
       defaultValue = CommandLine.Option.NULL_VALUE,
       description = "timing profile, Valid values: ${COMPLETION-CANDIDATES}"
   )
   private TimingProfile timingProfile = null;
-
   @CommandLine.Option(
       names = {"-k", "--keyboard"},
       defaultValue = CommandLine.Option.NULL_VALUE,
       description = "virtual keyboard look, Valid values: ${COMPLETION-CANDIDATES}"
   )
   private VirtualKeyboardLook virtualKeyboardLook = null;
-
   @CommandLine.Option(
       names = {"--board-mode"},
       defaultValue = CommandLine.Option.NULL_VALUE,
       description = "motherboard mode, Valid values: ${COMPLETION-CANDIDATES}"
   )
   private BoardMode boardMode = null;
-
   @CommandLine.Option(
       names = {"--volume-profile"},
       defaultValue = CommandLine.Option.NULL_VALUE,
       description = "sound volume profile, Valid values: ${COMPLETION-CANDIDATES}"
   )
   private VolumeProfile volumeProfile = null;
-
   @CommandLine.Option(
       names = {"-s", "--snapshot"},
       defaultValue = CommandLine.Option.NULL_VALUE,
@@ -380,5 +348,12 @@ public class ZXPoly implements Runnable {
       }
       form.setVisible(true);
     });
+  }
+
+  public static final class PicoCliVersion implements CommandLine.IVersionProvider {
+    @Override
+    public String[] getVersion() {
+      return new String[] {Version.APPLICATION_VERSION};
+    }
   }
 }

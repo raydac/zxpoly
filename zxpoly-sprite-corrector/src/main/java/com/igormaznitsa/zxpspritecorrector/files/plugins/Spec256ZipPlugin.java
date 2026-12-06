@@ -54,8 +54,6 @@ import org.apache.commons.io.FilenameUtils;
 
 public class Spec256ZipPlugin extends AbstractFilePlugin {
 
-  private static final String DESCRIPTION = "Spec256 container";
-
   public static final int[] ARGB_PALETTE_ZXPOLY = new int[] {
       0xFF000000,
       0xFF0000A0,
@@ -73,7 +71,7 @@ public class Spec256ZipPlugin extends AbstractFilePlugin {
       0xFF00FFFF,
       0xFFFFFF00,
       0xFFFFFFFF};
-
+  private static final String DESCRIPTION = "Spec256 container";
   private static final int[] PALETTE_ARGB_SPEC256 = readSpec256RawPalette();
   private static final byte[] MAP_ZXPOLY2SPEC256INDEX = makePaletteMap(PALETTE_ARGB_SPEC256);
 
@@ -202,9 +200,9 @@ public class Spec256ZipPlugin extends AbstractFilePlugin {
         bankBytes[i] = (baseData & bitMask) == 0 ? 0 : (byte) 0xFF;
       } else {
         final int zxPolyColorIndex = ((cpu3 & bitMask) == 0 ? 0 : 0x08)
-                | ((cpu0 & bitMask) == 0 ? 0 : 0x04)
-                | ((cpu1 & bitMask) == 0 ? 0 : 0x02)
-                | ((cpu2 & bitMask) == 0 ? 0 : 0x01);
+            | ((cpu0 & bitMask) == 0 ? 0 : 0x04)
+            | ((cpu1 & bitMask) == 0 ? 0 : 0x02)
+            | ((cpu2 & bitMask) == 0 ? 0 : 0x01);
 
         if (zxPolyColorIndex == 0) {
           bankBytes[i] = 0;
@@ -264,7 +262,8 @@ public class Spec256ZipPlugin extends AbstractFilePlugin {
   }
 
   @Override
-  public ReadResult readFrom(final String name, final byte[] data, final int index) throws IOException {
+  public ReadResult readFrom(final String name, final byte[] data, final int index)
+      throws IOException {
     throw new IOException("Reading is unsupported");
   }
 
@@ -407,12 +406,12 @@ public class Spec256ZipPlugin extends AbstractFilePlugin {
 
       for (int offsetInPage = 0; offsetInPage < PAGE_SIZE; offsetInPage++) {
         result.Byte(makeSpec256Data(
-                cpuData0[offsetInPage],
-                cpuData1[offsetInPage],
-                cpuData2[offsetInPage],
-                cpuData3[offsetInPage],
-                baseData[offsetInPage],
-                pageMask[offsetInPage]));
+            cpuData0[offsetInPage],
+            cpuData1[offsetInPage],
+            cpuData2[offsetInPage],
+            cpuData3[offsetInPage],
+            baseData[offsetInPage],
+            pageMask[offsetInPage]));
       }
     }
 

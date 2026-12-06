@@ -49,7 +49,8 @@ public class TzxBlockGeneralizedData extends AbstractTzxSoundDataBlock {
     if (this.totalNumberOfSymbolsInPilotSyncBlock > 0) {
       this.pilotAndSyncDefTable = new SymDefRecord[(int) this.numberOfPilotSyncSymbolsInAbcTable];
       for (int i = 0; i < this.pilotAndSyncDefTable.length; i++) {
-        this.pilotAndSyncDefTable[i] = new SymDefRecord(this.maximumNumberOfPulsesPerPilotSyncSymbol, inputStream);
+        this.pilotAndSyncDefTable[i] =
+            new SymDefRecord(this.maximumNumberOfPulsesPerPilotSyncSymbol, inputStream);
       }
       this.pilotAndSyncDataStream = new PrleRecord[(int) this.totalNumberOfSymbolsInPilotSyncBlock];
       for (int i = 0; i < this.pilotAndSyncDataStream.length; i++) {
@@ -63,11 +64,14 @@ public class TzxBlockGeneralizedData extends AbstractTzxSoundDataBlock {
     if (this.totalNumberOfSymbolsInDataStream > 0) {
       this.dataSymbolsDefTable = new SymDefRecord[numberOfDataSymbolsInAbcTable];
       for (int i = 0; i < this.dataSymbolsDefTable.length; i++) {
-        this.dataSymbolsDefTable[i] = new SymDefRecord(maximumNumberOfPulsesPerDataSymbol, inputStream);
+        this.dataSymbolsDefTable[i] =
+            new SymDefRecord(maximumNumberOfPulsesPerDataSymbol, inputStream);
       }
 
-      final int bitsPerDataSymbol = Utils.minimalRequiredBitsFor(this.numberOfDataSymbolsInAbcTable - 1);
-      final int expectedDataLength = (int) ((bitsPerDataSymbol * this.totalNumberOfSymbolsInDataStream) + 7) / 8;
+      final int bitsPerDataSymbol =
+          Utils.minimalRequiredBitsFor(this.numberOfDataSymbolsInAbcTable - 1);
+      final int expectedDataLength =
+          (int) ((bitsPerDataSymbol * this.totalNumberOfSymbolsInDataStream) + 7) / 8;
 
       this.dataStream = inputStream.readByteArray(expectedDataLength);
     } else {
@@ -85,7 +89,8 @@ public class TzxBlockGeneralizedData extends AbstractTzxSoundDataBlock {
 
     writeDWord(outputStream, this.totalNumberOfSymbolsInPilotSyncBlock);
     outputStream.write(this.maximumNumberOfPulsesPerPilotSyncSymbol);
-    outputStream.write(this.numberOfPilotSyncSymbolsInAbcTable == 256 ? 0 : this.numberOfPilotSyncSymbolsInAbcTable);
+    outputStream.write(this.numberOfPilotSyncSymbolsInAbcTable == 256 ? 0 :
+        this.numberOfPilotSyncSymbolsInAbcTable);
 
     writeDWord(outputStream, totalNumberOfSymbolsInDataStream);
     outputStream.write(maximumNumberOfPulsesPerDataSymbol);
@@ -166,25 +171,29 @@ public class TzxBlockGeneralizedData extends AbstractTzxSoundDataBlock {
     return this.dataStream == null ? new byte[0] : this.dataStream;
   }
 
-  public boolean decodeRecordsAsPulses(final boolean nextPulseLevel, final PulseWriter pulseWriter) throws IOException {
+  public boolean decodeRecordsAsPulses(final boolean nextPulseLevel, final PulseWriter pulseWriter)
+      throws IOException {
     boolean pulseLevel = nextPulseLevel;
 
     if (this.totalNumberOfSymbolsInPilotSyncBlock > 0) {
       for (final PrleRecord record : this.pilotAndSyncDataStream) {
         for (int i = 0; i < record.numberOfRepetitions; i++) {
-          pulseLevel = this.pilotAndSyncDefTable[record.symbol].decodeRecordsAsPulses(pulseLevel, pulseWriter);
+          pulseLevel = this.pilotAndSyncDefTable[record.symbol].decodeRecordsAsPulses(pulseLevel,
+              pulseWriter);
         }
       }
     }
 
     if (this.totalNumberOfSymbolsInDataStream > 0) {
-      final JBBPBitNumber charBits = JBBPBitNumber.decode(minimalRequiredBitsFor(this.numberOfDataSymbolsInAbcTable - 1));
+      final JBBPBitNumber charBits =
+          JBBPBitNumber.decode(minimalRequiredBitsFor(this.numberOfDataSymbolsInAbcTable - 1));
       final JBBPBitInputStream inputStream =
           new JBBPBitInputStream(new ByteArrayInputStream(this.dataStream), JBBPBitOrder.MSB0,
               false);
 
       for (int i = 0; i < this.totalNumberOfSymbolsInDataStream; i++) {
-        final int symbolIndex = reverseBitsInByte(charBits, (byte) inputStream.readBits(charBits)) & 0xFF;
+        final int symbolIndex =
+            reverseBitsInByte(charBits, (byte) inputStream.readBits(charBits)) & 0xFF;
         final SymDefRecord pulseRecord = this.dataSymbolsDefTable[symbolIndex];
         pulseLevel = pulseRecord.decodeRecordsAsPulses(pulseLevel, pulseWriter);
       }
@@ -233,7 +242,8 @@ public class TzxBlockGeneralizedData extends AbstractTzxSoundDataBlock {
       return this.symbolFlags & 3;
     }
 
-    private boolean decodeRecordsAsPulses(final boolean nextPulseLevel, final PulseWriter pulseWriter) throws IOException {
+    private boolean decodeRecordsAsPulses(final boolean nextPulseLevel,
+                                          final PulseWriter pulseWriter) throws IOException {
       boolean pulseLevel = nextPulseLevel;
       switch (this.getPolarity()) {
         case POLARITY_OPPOSITE:

@@ -21,7 +21,6 @@ import com.igormaznitsa.zxpspritecorrector.components.ZXPolyData;
 import com.igormaznitsa.zxpspritecorrector.files.FileNameDialog;
 import com.igormaznitsa.zxpspritecorrector.files.Info;
 import com.igormaznitsa.zxpspritecorrector.files.SessionData;
-
 import java.io.File;
 import java.io.IOException;
 import java.util.List;
@@ -61,10 +60,11 @@ public class SCRPlugin extends AbstractFilePlugin {
   }
 
   @Override
-  public ReadResult readFrom(final String name, final byte[] dataArray, final int index) throws IOException {
+  public ReadResult readFrom(final String name, final byte[] dataArray, final int index)
+      throws IOException {
     return new ReadResult(
-            new ZXPolyData(new Info(name, '$', 16384, dataArray.length, 0, true), this, dataArray),
-            null);
+        new ZXPolyData(new Info(name, '$', 16384, dataArray.length, 0, true), this, dataArray),
+        null);
   }
 
   @Override
@@ -75,8 +75,8 @@ public class SCRPlugin extends AbstractFilePlugin {
       final Object... extraData
   ) throws IOException {
     final FileNameDialog dialog =
-            new FileNameDialog(this.spriteCorrectorMainFrame, "Base file name is " + file.getName(),
-                    FileNameDialog.makeFileNames(file.getName()), null, null);
+        new FileNameDialog(this.spriteCorrectorMainFrame, "Base file name is " + file.getName(),
+            FileNameDialog.makeFileNames(file.getName()), null, null);
     dialog.setVisible(true);
     if (dialog.approved()) {
       final String[] fileNames = dialog.getFileName();

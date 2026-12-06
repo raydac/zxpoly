@@ -48,7 +48,8 @@ public class FormatSNA extends Snapshot {
   }
 
   @Override
-  public void loadFromArray(final File srcFile, final Motherboard board, final VideoController vc, final byte[] array) throws IOException {
+  public void loadFromArray(final File srcFile, final Motherboard board, final VideoController vc,
+                            final byte[] array) throws IOException {
     final SNAParser parser =
         new SNAParser().read(new JBBPBitInputStream(new ByteArrayInputStream(array), false));
     final boolean sna128 = array.length > 49179;
@@ -88,7 +89,7 @@ public class FormatSNA extends Snapshot {
     final int pcReg;
 
     if (sna128) {
-      final int[] bankIndex = new int[]{0, 1, 2, 3, 4, 5, 6, 7};
+      final int[] bankIndex = new int[] {0, 1, 2, 3, 4, 5, 6, 7};
       bankIndex[2] = -1;
       bankIndex[5] = -1;
       bankIndex[parser.getEXTENDEDDATA().getPORT7FFD() & 7] = -1;
@@ -96,7 +97,7 @@ public class FormatSNA extends Snapshot {
       module.writeHeapPage(5, Arrays.copyOfRange(parser.ramdump, 0, 0x4000));
       module.writeHeapPage(2, Arrays.copyOfRange(parser.ramdump, 0x4000, 0x8000));
       module.writeHeapPage(parser.getEXTENDEDDATA().getPORT7FFD() & 7,
-              Arrays.copyOfRange(parser.ramdump, 0x8000, 0xC000));
+          Arrays.copyOfRange(parser.ramdump, 0x8000, 0xC000));
 
       pcReg = parser.getEXTENDEDDATA().getREGPC();
 
@@ -112,7 +113,7 @@ public class FormatSNA extends Snapshot {
           continue;
         }
         module.writeHeapPage(bankIndex[i],
-                parser.getEXTENDEDDATA().getEXTRABANK()[extraBankIndex++].getDATA());
+            parser.getEXTENDEDDATA().getEXTRABANK()[extraBankIndex++].getDATA());
       }
 
     } else {
@@ -170,7 +171,7 @@ public class FormatSNA extends Snapshot {
 
     final byte[] lowRam = new byte[49179];
 
-    final int[] bankIndex = new int[]{0, 1, 2, 3, 4, 5, 6, 7};
+    final int[] bankIndex = new int[] {0, 1, 2, 3, 4, 5, 6, 7};
     bankIndex[2] = -1;
     bankIndex[5] = -1;
     bankIndex[topPageIndex] = -1;
@@ -204,7 +205,8 @@ public class FormatSNA extends Snapshot {
 
       final int totalExtraBanks = (int) IntStream.of(bankIndex).filter(x -> x >= 0).count();
 
-      final SNAParser.EXTENDEDDATA.EXTRABANK[] extraBank = parser.getEXTENDEDDATA().makeEXTRABANK(totalExtraBanks);
+      final SNAParser.EXTENDEDDATA.EXTRABANK[] extraBank =
+          parser.getEXTENDEDDATA().makeEXTRABANK(totalExtraBanks);
 
       for (int i = 0; i < extraBank.length; i++) {
         extraBank[i] = new SNAParser.EXTENDEDDATA.EXTRABANK(parser);
@@ -233,7 +235,8 @@ public class FormatSNA extends Snapshot {
 
   @Override
   public boolean accept(final File f) {
-    return f != null && (f.isDirectory() || f.getName().toLowerCase(Locale.ENGLISH).endsWith(".sna"));
+    return f != null &&
+        (f.isDirectory() || f.getName().toLowerCase(Locale.ENGLISH).endsWith(".sna"));
   }
 
   @Override

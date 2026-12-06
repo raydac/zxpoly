@@ -2,7 +2,6 @@ package com.igormaznitsa.zxpoly.components.tapereader.tzx;
 
 import com.igormaznitsa.jbbp.io.JBBPBitInputStream;
 import com.igormaznitsa.jbbp.io.JBBPBitOutputStream;
-
 import java.io.IOException;
 
 public class TzxBlockPureTone extends AbstractTzxSoundDataBlock {

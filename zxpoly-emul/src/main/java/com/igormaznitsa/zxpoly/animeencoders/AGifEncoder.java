@@ -19,13 +19,12 @@ package com.igormaznitsa.zxpoly.animeencoders;
 
 import com.igormaznitsa.zxpoly.MainForm;
 import com.igormaznitsa.zxpoly.components.video.VideoController;
-import org.apache.commons.io.IOUtils;
-
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.time.Duration;
+import org.apache.commons.io.IOUtils;
 
 
 public final class AGifEncoder implements AnimationEncoder {
@@ -35,11 +34,15 @@ public final class AGifEncoder implements AnimationEncoder {
 
   private final OutputStream outputStream;
 
-  public AGifEncoder(final File targetFile, final int[] globalRgbPalette, final int frameRate, final boolean makeLoop) throws IOException {
-    this.gifEncoder = new AdaptedAnimatedGifEncoder(VideoController.SCREEN_WIDTH, VideoController.SCREEN_HEIGHT, globalRgbPalette);
+  public AGifEncoder(final File targetFile, final int[] globalRgbPalette, final int frameRate,
+                     final boolean makeLoop) throws IOException {
+    this.gifEncoder =
+        new AdaptedAnimatedGifEncoder(VideoController.SCREEN_WIDTH, VideoController.SCREEN_HEIGHT,
+            globalRgbPalette);
     this.intsBetweenFrames =
-            (int) (1000L / MainForm.TIMER_INT_DELAY_MILLISECONDS.toMillis()) / frameRate;
-    this.gifEncoder.setDelay(Duration.ofMillis(this.intsBetweenFrames * MainForm.TIMER_INT_DELAY_MILLISECONDS.toMillis()));
+        (int) (1000L / MainForm.TIMER_INT_DELAY_MILLISECONDS.toMillis()) / frameRate;
+    this.gifEncoder.setDelay(Duration.ofMillis(
+        this.intsBetweenFrames * MainForm.TIMER_INT_DELAY_MILLISECONDS.toMillis()));
     this.outputStream = new FileOutputStream(targetFile);
     gifEncoder.setRepeat(makeLoop ? 0 : 1);
     gifEncoder.start(this.outputStream);

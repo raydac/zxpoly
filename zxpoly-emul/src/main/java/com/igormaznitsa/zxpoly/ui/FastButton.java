@@ -12,14 +12,22 @@ public enum FastButton {
   RESET(true, "Reset", "Reset device", "fb_reset.png", null, JButton.class),
   MAGIC(true, "Magic button", "Force NMI signal", "fb_magic.png", null, JButton.class),
   SCREENSHOT(true, "Screenshot", "Save screenshot", "fb_screenshot.png", null, JButton.class),
-  SOUND_ON_OFF(true, "Sound On/Off", "Activate/mute sound engine", "fb_sound_off.png", "fb_sound_on.png", JToggleButton.class),
-  TAPE_PLAY_STOP(true, "Tape PLAY/STOP", "Tape Play/Stop", "fb_tape.png", null, JToggleButton.class),
-  WRITE_WAV(true, "Start/stop record WAV", "Start/Stop writing emulated sound as WAV file", "wav_start.png", "wav_stop.png", JToggleButton.class),
-  TURBO_MODE(true, "Turbo mode", "Stop delay emulation for CPU", "fb_turbomode.png", null, JToggleButton.class),
-  ZX_KEYBOARD_OFF(true, "ZX-Keyboard Off", "Stop emulation of ZX keyboard events with PC keyboard", "fb_zxkbd_disable.png", null, JToggleButton.class),
-  VIRTUAL_KEYBOARD(false, "Virtual keyboard", "Show virtual keyboard", "vkbd.png", null, JToggleButton.class),
-  START_PAUSE(false, "Play/pause emulation", "Play/Pause emulation", "emul_pause.png", "emul_play.png", JToggleButton.class);
+  SOUND_ON_OFF(true, "Sound On/Off", "Activate/mute sound engine", "fb_sound_off.png",
+      "fb_sound_on.png", JToggleButton.class),
+  TAPE_PLAY_STOP(true, "Tape PLAY/STOP", "Tape Play/Stop", "fb_tape.png", null,
+      JToggleButton.class),
+  WRITE_WAV(true, "Start/stop record WAV", "Start/Stop writing emulated sound as WAV file",
+      "wav_start.png", "wav_stop.png", JToggleButton.class),
+  TURBO_MODE(true, "Turbo mode", "Stop delay emulation for CPU", "fb_turbomode.png", null,
+      JToggleButton.class),
+  ZX_KEYBOARD_OFF(true, "ZX-Keyboard Off", "Stop emulation of ZX keyboard events with PC keyboard",
+      "fb_zxkbd_disable.png", null, JToggleButton.class),
+  VIRTUAL_KEYBOARD(false, "Virtual keyboard", "Show virtual keyboard", "vkbd.png", null,
+      JToggleButton.class),
+  START_PAUSE(false, "Play/pause emulation", "Play/Pause emulation", "emul_pause.png",
+      "emul_play.png", JToggleButton.class);
 
+  public static final List<FastButton> VALUES = Arrays.asList(FastButton.values());
   private final String title;
   private final Class<? extends AbstractButton> buttonClass;
   private final ImageIcon icon;
@@ -27,9 +35,8 @@ public enum FastButton {
   private final String toolTip;
   private final boolean optional;
 
-  public static final List<FastButton> VALUES = Arrays.asList(FastButton.values());
-
-  FastButton(final boolean optional, final String title, final String toolTip, final String icon, final String iconSelected, final Class<? extends AbstractButton> buttonClass) {
+  FastButton(final boolean optional, final String title, final String toolTip, final String icon,
+             final String iconSelected, final Class<? extends AbstractButton> buttonClass) {
     this.optional = optional;
     if (icon != null) {
       this.icon = new ImageIcon(Utils.loadIcon(icon));
@@ -49,9 +56,13 @@ public enum FastButton {
   }
 
   public static FastButton findForComponentName(final String componentName) {
-    if (componentName == null) return null;
+    if (componentName == null) {
+      return null;
+    }
     for (final FastButton b : values()) {
-      if (b.getComponentName().equals(componentName)) return b;
+      if (b.getComponentName().equals(componentName)) {
+        return b;
+      }
     }
     return null;
   }

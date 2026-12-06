@@ -1,7 +1,6 @@
 package com.igormaznitsa.zxpoly.components.tapereader.tzx;
 
 import com.igormaznitsa.jbbp.io.JBBPBitInputStream;
-
 import java.io.IOException;
 
 public class TzxBlockLoopEnd extends AbstractTzxFlowManagementBlock {

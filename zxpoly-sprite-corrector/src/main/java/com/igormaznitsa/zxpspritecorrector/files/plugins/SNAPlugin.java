@@ -27,14 +27,13 @@ import com.igormaznitsa.jbbp.mapper.JBBPMapper;
 import com.igormaznitsa.zxpspritecorrector.components.ZXPolyData;
 import com.igormaznitsa.zxpspritecorrector.files.Info;
 import com.igormaznitsa.zxpspritecorrector.files.SessionData;
-
-import javax.swing.filechooser.FileFilter;
 import java.io.File;
 import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
 import java.util.logging.Logger;
 import java.util.stream.IntStream;
+import javax.swing.filechooser.FileFilter;
 
 public final class SNAPlugin extends AbstractFilePlugin {
 
@@ -43,12 +42,12 @@ public final class SNAPlugin extends AbstractFilePlugin {
   private static final String DESCRIPTION = "SNA snapshot";
 
   private final JBBPParser SNA_PARSER = JBBPParser.prepare(
-          "ubyte regI;"
-                  + "<ushort altRegHL;"
-                  + "<ushort altRegDE;"
-                  + "<ushort altRegBC;"
-                  + "<ushort altRegAF;"
-                  + "<ushort regHL;"
+      "ubyte regI;"
+          + "<ushort altRegHL;"
+          + "<ushort altRegDE;"
+          + "<ushort altRegBC;"
+          + "<ushort altRegAF;"
+          + "<ushort regHL;"
           + "<ushort regDE;"
           + "<ushort regBC;"
           + "<ushort regIY;"
@@ -128,7 +127,8 @@ public final class SNAPlugin extends AbstractFilePlugin {
   }
 
   @Override
-  public ReadResult readFrom(final String name, final byte[] array, final int index) throws IOException {
+  public ReadResult readFrom(final String name, final byte[] array, final int index)
+      throws IOException {
     final boolean sna128;
 
     switch (array.length) {
@@ -224,8 +224,8 @@ public final class SNAPlugin extends AbstractFilePlugin {
 
           .End().toByteArray();
       return new ReadResult(new ZXPolyData(
-              new Info(name, 'C', snaFile.extendedData.regPC, data.length, 0, true, extra),
-              new Z80InZXPOutPlugin(), data), null);
+          new Info(name, 'C', snaFile.extendedData.regPC, data.length, 0, true, extra),
+          new Z80InZXPOutPlugin(), data), null);
     } else {
       LOGGER.info("SNA48 DETECTED");
 
@@ -276,8 +276,8 @@ public final class SNAPlugin extends AbstractFilePlugin {
           .Bits(JBBPBitNumber.BITS_2, 0)
           .End().toByteArray();
       return new ReadResult(
-              new ZXPolyData(new Info(name, 'C', startAddress, dataLength, 0, true, extra),
-                      new Z80InZXPOutPlugin(), data), null);
+          new ZXPolyData(new Info(name, 'C', startAddress, dataLength, 0, true, extra),
+              new Z80InZXPOutPlugin(), data), null);
     }
   }
 

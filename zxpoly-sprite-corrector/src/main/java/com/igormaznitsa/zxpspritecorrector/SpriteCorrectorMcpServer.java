@@ -22,14 +22,14 @@ import com.igormaznitsa.zxpspritecorrector.components.EditorComponent.ZXGraphics
 import com.igormaznitsa.zxpspritecorrector.components.EditorComponent.ZXPolyPatch;
 import com.igormaznitsa.zxpspritecorrector.components.ZXPolyData;
 import com.igormaznitsa.zxpspritecorrector.files.Info;
+import com.igormaznitsa.zxpspritecorrector.files.McpExportOptions;
 import com.igormaznitsa.zxpspritecorrector.files.SessionData;
 import com.igormaznitsa.zxpspritecorrector.files.Spec256ConfigEditorPanel;
 import com.igormaznitsa.zxpspritecorrector.files.plugins.AbstractFilePlugin;
-import com.igormaznitsa.zxpspritecorrector.files.McpExportOptions;
+import com.igormaznitsa.zxpspritecorrector.files.plugins.SCLPlugin;
 import com.igormaznitsa.zxpspritecorrector.files.plugins.SCRPlugin;
 import com.igormaznitsa.zxpspritecorrector.files.plugins.SZEPlugin;
 import com.igormaznitsa.zxpspritecorrector.files.plugins.Spec256ZipPlugin;
-import com.igormaznitsa.zxpspritecorrector.files.plugins.SCLPlugin;
 import com.igormaznitsa.zxpspritecorrector.files.plugins.TAPPlugin;
 import com.igormaznitsa.zxpspritecorrector.files.plugins.TRDPlugin;
 import com.igormaznitsa.zxpspritecorrector.files.plugins.Z80InZXPOutPlugin;
@@ -44,16 +44,24 @@ import io.modelcontextprotocol.spec.McpSchema.ImageContent;
 import io.modelcontextprotocol.spec.McpSchema.ServerCapabilities;
 import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
-import java.lang.reflect.InvocationTargetException;
-import java.nio.charset.StandardCharsets;
+import java.awt.Image;
+import java.awt.Rectangle;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.util.Base64;
+import java.lang.reflect.InvocationTargetException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -63,16 +71,6 @@ import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
-import java.awt.Rectangle;
-import java.awt.Image;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
-import java.io.File;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import javax.imageio.ImageIO;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
@@ -80,6 +78,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 import org.apache.commons.io.FilenameUtils;
 
@@ -157,7 +156,8 @@ public final class SpriteCorrectorMcpServer {
   private static final Map<String, Object> PAINT_SCHEMA = Map.of(
       "type", "object",
       "properties", Map.ofEntries(
-          Map.entry("tool", Map.of("type", "string", "enum", List.of("pencil", "eraser", "colorizer"))),
+          Map.entry("tool",
+              Map.of("type", "string", "enum", List.of("pencil", "eraser", "colorizer"))),
           Map.entry("x", Map.of("type", "integer", "minimum", 0)),
           Map.entry("y", Map.of("type", "integer", "minimum", 0)),
           Map.entry("width", Map.of("type", "integer", "minimum", 1, "maximum", 64)),
@@ -275,27 +275,33 @@ public final class SpriteCorrectorMcpServer {
         .serverInfo("zxpoly-sprite-corrector", Version.APPLICATION_VERSION)
         .capabilities(ServerCapabilities.builder().tools(false).build())
         .toolCall(Tool.builder("inspect_document", EMPTY_SCHEMA)
-                .description("Describe the currently loaded sprite-corrector memory block and its addressing limits.")
+                .description(
+                    "Describe the currently loaded sprite-corrector memory block and its addressing limits.")
                 .build(),
             (exchange, request) -> tools.handle(() -> tools.inspectDocument()))
         .toolCall(Tool.builder("read_memory", MEMORY_SCHEMA)
-                .description("Read base bytes, edit masks, and four effective ZX-Poly CPU planes by block offset.")
+                .description(
+                    "Read base bytes, edit masks, and four effective ZX-Poly CPU planes by block offset.")
                 .build(),
             (exchange, request) -> tools.handle(() -> tools.readMemory(request)))
         .toolCall(Tool.builder("inspect_pixels", PIXELS_SCHEMA)
-                .description("Read base and ZX-Poly pixel maps using the editor's current display mapping.")
+                .description(
+                    "Read base and ZX-Poly pixel maps using the editor's current display mapping.")
                 .build(),
             (exchange, request) -> tools.handle(() -> tools.inspectPixels(request)))
         .toolCall(Tool.builder("inspect_screen_attributes", SCREEN_ATTRIBUTES_SCHEMA)
-                .description("Read decoded ZX Spectrum 32x24 screen attribute cells and their logical addresses.")
+                .description(
+                    "Read decoded ZX Spectrum 32x24 screen attribute cells and their logical addresses.")
                 .build(),
             (exchange, request) -> tools.handle(() -> tools.inspectScreenAttributes(request)))
         .toolCall(Tool.builder("propose_memory_patch", PROPOSE_PATCH_SCHEMA)
-                .description("Prepare up to 64 byte edits against a document revision without changing the document.")
+                .description(
+                    "Prepare up to 64 byte edits against a document revision without changing the document.")
                 .build(),
             (exchange, request) -> tools.handle(() -> tools.proposePatch(request)))
         .toolCall(Tool.builder("apply_memory_patch", APPLY_PATCH_SCHEMA)
-                .description("Ask the user to confirm a prepared patch, then apply it as one undoable edit.")
+                .description(
+                    "Ask the user to confirm a prepared patch, then apply it as one undoable edit.")
                 .build(),
             (exchange, request) -> tools.handle(() -> tools.applyPatch(request)))
         .toolCall(Tool.builder("inspect_editor_tools", EMPTY_SCHEMA)
@@ -303,7 +309,8 @@ public final class SpriteCorrectorMcpServer {
                 .build(),
             (exchange, request) -> tools.handle(tools::inspectEditorTools))
         .toolCall(Tool.builder("paint_pixels", PAINT_SCHEMA)
-                .description("Apply the Pencil, Eraser, or Colorizer over a bounded pixel rectangle as one edit.")
+                .description(
+                    "Apply the Pencil, Eraser, or Colorizer over a bounded pixel rectangle as one edit.")
                 .build(),
             (exchange, request) -> tools.handle(() -> tools.paintPixels(request)))
         .toolCall(Tool.builder("set_view_settings", VIEW_SCHEMA)
@@ -311,7 +318,8 @@ public final class SpriteCorrectorMcpServer {
                 .build(),
             (exchange, request) -> tools.handle(() -> tools.setViewSettings(request)))
         .toolCall(Tool.builder("perform_document_action", DOCUMENT_ACTION_SCHEMA)
-                .description("Run undo/redo, clear, copy-base-to-planes, or clear-selection. Destructive actions require confirm=true.")
+                .description(
+                    "Run undo/redo, clear, copy-base-to-planes, or clear-selection. Destructive actions require confirm=true.")
                 .build(),
             (exchange, request) -> tools.handle(() -> tools.performDocumentAction(request)))
         .toolCall(Tool.builder("select_area", SELECT_AREA_SCHEMA)
@@ -323,7 +331,8 @@ public final class SpriteCorrectorMcpServer {
                 .build(),
             (exchange, request) -> tools.handle(() -> tools.copySelection(request)))
         .toolCall(Tool.builder("paste_image", PASTE_IMAGE_SCHEMA)
-                .description("Stamp a supplied PNG at pixel coordinates; transparent pixels are preserved.")
+                .description(
+                    "Stamp a supplied PNG at pixel coordinates; transparent pixels are preserved.")
                 .build(),
             (exchange, request) -> tools.handle(() -> tools.pasteImage(request)))
         .toolCall(Tool.builder("list_file_formats", EMPTY_SCHEMA)
@@ -331,7 +340,8 @@ public final class SpriteCorrectorMcpServer {
                 .build(),
             (exchange, request) -> tools.handle(tools::listFileFormats))
         .toolCall(Tool.builder("open_document", OPEN_DOCUMENT_SCHEMA)
-                .description("Import a document from an explicit path and plugin UID; replacing an open document requires confirmReplace=true.")
+                .description(
+                    "Import a document from an explicit path and plugin UID; replacing an open document requires confirmReplace=true.")
                 .build(),
             (exchange, request) -> tools.handle(() -> tools.openDocument(request)))
         .toolCall(Tool.builder("create_document", CREATE_DOCUMENT_SCHEMA)
@@ -343,10 +353,114 @@ public final class SpriteCorrectorMcpServer {
                 .build(),
             (exchange, request) -> tools.handle(() -> tools.saveProject(request)))
         .toolCall(Tool.builder("run_editor_script", SCRIPT_SCHEMA)
-                .description("Run a bounded Sprite Corrector DSL script and return the resulting editable view as a PNG image.")
+                .description(
+                    "Run a bounded Sprite Corrector DSL script and return the resulting editable view as a PNG image.")
                 .build(),
             (exchange, request) -> tools.executeScript(request))
         .build();
+  }
+
+  static int logicalAddressToOffset(final int address, final int startAddress,
+                                    final int dataLength) {
+    if (address < 0 || address > 0xFFFF) {
+      throw new IllegalArgumentException("address must be a 16-bit logical address");
+    }
+    if (startAddress < 0 || startAddress > 0xFFFF
+        || dataLength < 1 || dataLength > 0x10000 - startAddress) {
+      throw new IllegalStateException(
+          "The open document has no valid 16-bit logical address range");
+    }
+    final int offset = address - startAddress;
+    if (offset < 0 || offset >= dataLength) {
+      throw new IllegalArgumentException("Address " + formatLogicalAddress(address)
+          + " is outside the open document range " + formatLogicalAddress(startAddress) + ".."
+          + formatLogicalAddress(startAddress + dataLength - 1));
+    }
+    return offset;
+  }
+
+  static Integer logicalAddressBase(final AbstractFilePlugin plugin, final Info info,
+                                    final int dataLength) {
+    if (plugin instanceof Z80InZXPOutPlugin) {
+      return dataLength == 3 * Z80InZXPOutPlugin.PAGE_SIZE ? 0x4000 : null;
+    }
+
+    final int startAddress = info.getStartAddress();
+    return startAddress >= 0 && startAddress <= 0xFFFF
+        && dataLength > 0 && dataLength <= 0x10000 - startAddress ? startAddress : null;
+  }
+
+  private static Integer logicalAddressBase(final ZXPolyData data) {
+    return logicalAddressBase(data.getPlugin(), data.getInfo(), data.length());
+  }
+
+  static int screenAttributeInkIndex(final int attribute) {
+    return ((attribute & 0x40) == 0 ? 0 : 0x08) | (attribute & 0x07);
+  }
+
+  static int screenAttributePaperIndex(final int attribute) {
+    return ((attribute & 0x40) == 0 ? 0 : 0x08) | ((attribute >>> 3) & 0x07);
+  }
+
+  private static String revision(final ZXPolyData data) {
+    try {
+      final MessageDigest digest = MessageDigest.getInstance("SHA-256");
+      final Info info = data.getInfo();
+      final byte[] name = info.getName().getBytes(StandardCharsets.UTF_8);
+      final byte[] extra = info.getExtra();
+      updateInt(digest, name.length);
+      digest.update(name);
+      updateInt(digest, info.getType());
+      updateInt(digest, info.getStartAddress());
+      updateInt(digest, info.getOffset());
+      updateInt(digest, extra.length);
+      digest.update(extra);
+      updateInt(digest, data.length());
+
+      for (int offset = 0; offset < data.length(); offset++) {
+        digest.update((byte) data.getBaseData(offset));
+        digest.update((byte) data.getMask(offset));
+        final int packed = data.getPackedZxPolyData3012(offset);
+        updateInt(digest, packed);
+      }
+
+      return HexFormat.of().formatHex(digest.digest());
+    } catch (final NoSuchAlgorithmException ex) {
+      throw new IllegalStateException("SHA-256 is unavailable", ex);
+    }
+  }
+
+  private static void updateInt(final MessageDigest digest, final int value) {
+    digest.update((byte) (value >>> 24));
+    digest.update((byte) (value >>> 16));
+    digest.update((byte) (value >>> 8));
+    digest.update((byte) value);
+  }
+
+  private static int planeValue(final int packedPlanes, final int cpu) {
+    return switch (cpu) {
+      case 0 -> (packedPlanes >>> 16) & 0xFF;
+      case 1 -> (packedPlanes >>> 8) & 0xFF;
+      case 2 -> packedPlanes & 0xFF;
+      case 3 -> (packedPlanes >>> 24) & 0xFF;
+      default -> throw new IllegalArgumentException("Unknown ZX-Poly CPU index: " + cpu);
+    };
+  }
+
+  private static String formatByte(final int value) {
+    return String.format(Locale.ROOT, "%02X", value & 0xFF);
+  }
+
+  static String formatAddress(final int value) {
+    return String.format(Locale.ROOT, "%04X", value);
+  }
+
+  private static String formatOffset(final int value) {
+    return String.format(Locale.ROOT, "%08X", value);
+  }
+
+  private static String formatLogicalAddress(final long value) {
+    return value >= 0 && value <= 0xFFFF ? "#" + formatAddress((int) value) : "unmapped";
   }
 
   private CallToolResult handle(final Supplier<String> operation) {
@@ -581,39 +695,6 @@ public final class SpriteCorrectorMcpServer {
         + formatOffset(offset);
   }
 
-  static int logicalAddressToOffset(final int address, final int startAddress,
-                                    final int dataLength) {
-    if (address < 0 || address > 0xFFFF) {
-      throw new IllegalArgumentException("address must be a 16-bit logical address");
-    }
-    if (startAddress < 0 || startAddress > 0xFFFF
-        || dataLength < 1 || dataLength > 0x10000 - startAddress) {
-      throw new IllegalStateException("The open document has no valid 16-bit logical address range");
-    }
-    final int offset = address - startAddress;
-    if (offset < 0 || offset >= dataLength) {
-      throw new IllegalArgumentException("Address " + formatLogicalAddress(address)
-          + " is outside the open document range " + formatLogicalAddress(startAddress) + ".."
-          + formatLogicalAddress(startAddress + dataLength - 1));
-    }
-    return offset;
-  }
-
-  static Integer logicalAddressBase(final AbstractFilePlugin plugin, final Info info,
-                                    final int dataLength) {
-    if (plugin instanceof Z80InZXPOutPlugin) {
-      return dataLength == 3 * Z80InZXPOutPlugin.PAGE_SIZE ? 0x4000 : null;
-    }
-
-    final int startAddress = info.getStartAddress();
-    return startAddress >= 0 && startAddress <= 0xFFFF
-        && dataLength > 0 && dataLength <= 0x10000 - startAddress ? startAddress : null;
-  }
-
-  private static Integer logicalAddressBase(final ZXPolyData data) {
-    return logicalAddressBase(data.getPlugin(), data.getInfo(), data.length());
-  }
-
   private String executeSelect(final Map<String, String> arguments) {
     this.requireOnlyArguments(arguments, Set.of("x", "y", "w", "h"));
     final Rectangle area = this.scriptRectangle(arguments);
@@ -636,7 +717,8 @@ public final class SpriteCorrectorMcpServer {
       throw new IllegalArgumentException("source must be base or zxpoly");
     }
     return this.callOnEdt(() -> {
-      final Image selected = this.frame.getMcpEditor().getSelectedAreaAsImage("base".equals(source));
+      final Image selected =
+          this.frame.getMcpEditor().getSelectedAreaAsImage("base".equals(source));
       if (!(selected instanceof BufferedImage selectedImage)) {
         throw new IllegalStateException("Select an area before copying it");
       }
@@ -657,7 +739,8 @@ public final class SpriteCorrectorMcpServer {
       if (arguments.containsKey("png")) {
         final Path imagePath = this.requirePathValue(arguments.get("png"));
         if (!Files.isRegularFile(imagePath) || Files.size(imagePath) > 6 * 1024 * 1024) {
-          throw new IllegalArgumentException("Paste PNG must be a regular file no larger than 6 MiB");
+          throw new IllegalArgumentException(
+              "Paste PNG must be a regular file no larger than 6 MiB");
         }
         imageBytes = Files.readAllBytes(imagePath);
       } else {
@@ -751,7 +834,8 @@ public final class SpriteCorrectorMcpServer {
       throw new IllegalArgumentException("File plugin is not exportable: " + pluginUid);
     }
     if (!(plugin instanceof Spec256ZipPlugin)
-        && arguments.keySet().stream().anyMatch(Spec256ExportOptions.getArgumentNames()::contains)) {
+        &&
+        arguments.keySet().stream().anyMatch(Spec256ExportOptions.getArgumentNames()::contains)) {
       throw new IllegalArgumentException("SPEC256 options require the SPEC256 export format");
     }
     if (!(plugin instanceof Z80InZXPOutPlugin) && arguments.containsKey("video_mode")) {
@@ -976,17 +1060,18 @@ public final class SpriteCorrectorMcpServer {
   private int parseColor(final String value) {
     final String normalized = value.toLowerCase(Locale.ROOT);
     final Integer namedColor = Map.ofEntries(
-        Map.entry("black", 0), Map.entry("blue", 1), Map.entry("red", 2),
-        Map.entry("magenta", 3), Map.entry("green", 4), Map.entry("cyan", 5),
-        Map.entry("yellow", 6), Map.entry("white", 7),
-        Map.entry("bright_black", 8), Map.entry("bright_blue", 9),
-        Map.entry("bright_red", 10), Map.entry("bright_magenta", 11),
-        Map.entry("bright_green", 12), Map.entry("bright_cyan", 13),
-        Map.entry("bright_yellow", 14), Map.entry("bright_white", 15))
+            Map.entry("black", 0), Map.entry("blue", 1), Map.entry("red", 2),
+            Map.entry("magenta", 3), Map.entry("green", 4), Map.entry("cyan", 5),
+            Map.entry("yellow", 6), Map.entry("white", 7),
+            Map.entry("bright_black", 8), Map.entry("bright_blue", 9),
+            Map.entry("bright_red", 10), Map.entry("bright_magenta", 11),
+            Map.entry("bright_green", 12), Map.entry("bright_cyan", 13),
+            Map.entry("bright_yellow", 14), Map.entry("bright_white", 15))
         .get(normalized);
     final int color = namedColor == null ? this.parseInteger(value) : namedColor;
     if (color < 0 || color > 15) {
-      throw new IllegalArgumentException("Color must be a ZX palette name or a number from 0 to 15");
+      throw new IllegalArgumentException(
+          "Color must be a ZX palette name or a number from 0 to 15");
     }
     return color;
   }
@@ -1022,7 +1107,7 @@ public final class SpriteCorrectorMcpServer {
   }
 
   private void requireOnlyArguments(final Map<String, String> arguments,
-                                   final Set<String> allowed) {
+                                    final Set<String> allowed) {
     final Set<String> unexpected = new HashSet<>(arguments.keySet());
     unexpected.removeAll(allowed);
     if (!unexpected.isEmpty()) {
@@ -1094,7 +1179,7 @@ public final class SpriteCorrectorMcpServer {
       final Integer addressBase = logicalAddressBase(data);
       final String addressRange = addressBase == null ? "unmapped"
           : formatLogicalAddress(addressBase) + ".."
-              + formatLogicalAddress((long) addressBase + data.length() - 1);
+          + formatLogicalAddress((long) addressBase + data.length() - 1);
       final long viewLogicalAddress = addressBase == null ? -1L
           : (long) addressBase + editor.getAddress();
       final java.awt.Rectangle selectedArea = editor.getSelectedArea();
@@ -1104,14 +1189,14 @@ public final class SpriteCorrectorMcpServer {
           + "blockOffsetRange=0.." + (data.length() - 1) + '\n'
           + "startAddress=" + formatLogicalAddress(startAddress) + '\n'
           + "startAddressMeaning=" + (data.getPlugin() instanceof Z80InZXPOutPlugin
-              ? "snapshot program counter" : "document metadata") + '\n'
+          ? "snapshot program counter" : "document metadata") + '\n'
           + "logicalAddressRange=" + addressRange + '\n'
           + "bankMapping=not represented by this editor document\n"
           + "viewAddressOffset=" + editor.getAddress() + '\n'
           + "viewLogicalAddress=" + formatLogicalAddress(viewLogicalAddress) + '\n'
           + "selection=" + (selectedArea == null ? "none"
-              : selectedArea.x + "," + selectedArea.y + " "
-                  + selectedArea.width + "x" + selectedArea.height) + '\n'
+          : selectedArea.x + "," + selectedArea.y + " "
+          + selectedArea.width + "x" + selectedArea.height) + '\n'
           + "viewColumns=" + editor.getColumns() + '\n'
           + "columnMode=" + editor.getColumnMode() + '\n'
           + "zxScreenAddressing=" + editor.isZXScreenMode() + '\n'
@@ -1452,7 +1537,8 @@ public final class SpriteCorrectorMcpServer {
       try {
         Files.deleteIfExists(temporaryPath);
       } catch (final IOException ex) {
-        LOGGER.log(Level.WARNING, "Unable to remove temporary MCP output file " + temporaryPath, ex);
+        LOGGER.log(Level.WARNING, "Unable to remove temporary MCP output file " + temporaryPath,
+            ex);
       }
     }
   }
@@ -1560,14 +1646,6 @@ public final class SpriteCorrectorMcpServer {
     });
   }
 
-  static int screenAttributeInkIndex(final int attribute) {
-    return ((attribute & 0x40) == 0 ? 0 : 0x08) | (attribute & 0x07);
-  }
-
-  static int screenAttributePaperIndex(final int attribute) {
-    return ((attribute & 0x40) == 0 ? 0 : 0x08) | ((attribute >>> 3) & 0x07);
-  }
-
   private String inspectPixels(final CallToolRequest request) {
     final Map<String, Object> arguments = this.arguments(request);
     final int x = this.requireInteger(arguments, "x");
@@ -1577,7 +1655,8 @@ public final class SpriteCorrectorMcpServer {
 
     if (x < 0 || y < 0 || width < 1 || width > 64 || height < 1 || height > 64
         || (long) width * height > MAX_PIXEL_AREA) {
-      throw new IllegalArgumentException("Pixel rectangle is invalid or exceeds " + MAX_PIXEL_AREA + " pixels");
+      throw new IllegalArgumentException(
+          "Pixel rectangle is invalid or exceeds " + MAX_PIXEL_AREA + " pixels");
     }
 
     return this.callOnEdt(() -> {
@@ -1642,7 +1721,8 @@ public final class SpriteCorrectorMcpServer {
     final String expectedRevision = this.requireString(arguments, "revision");
     final List<ZXPolyPatch> patches = this.parsePatches(arguments.get("patches"));
     if (patches.isEmpty() || patches.size() > MAX_PATCH_BYTES) {
-      throw new IllegalArgumentException("patches must contain between 1 and " + MAX_PATCH_BYTES + " bytes");
+      throw new IllegalArgumentException(
+          "patches must contain between 1 and " + MAX_PATCH_BYTES + " bytes");
     }
 
     final Set<Integer> offsets = new HashSet<>();
@@ -1657,9 +1737,11 @@ public final class SpriteCorrectorMcpServer {
         this.callOnEdt(() -> this.createPendingPatch(expectedRevision, patches));
 
     synchronized (this.pendingPatches) {
-      this.pendingPatches.entrySet().removeIf(entry -> entry.getValue().expiresAt().isBefore(Instant.now()));
+      this.pendingPatches.entrySet()
+          .removeIf(entry -> entry.getValue().expiresAt().isBefore(Instant.now()));
       if (this.pendingPatches.size() >= 16) {
-        throw new IllegalStateException("Too many pending patches; apply or discard one before proposing another");
+        throw new IllegalStateException(
+            "Too many pending patches; apply or discard one before proposing another");
       }
       this.pendingPatches.put(proposalId, proposal);
     }
@@ -1709,7 +1791,8 @@ public final class SpriteCorrectorMcpServer {
         proposal.patches().stream().map(PatchByteSnapshot::patch).toList();
     this.callOnEdt(() -> {
       if (!proposal.revision().equals(revision(this.requireData()))) {
-        throw new IllegalStateException("The document changed while the patch was awaiting confirmation");
+        throw new IllegalStateException(
+            "The document changed while the patch was awaiting confirmation");
       }
       this.frame.applyMcpPatch(patches);
       return null;
@@ -1752,11 +1835,16 @@ public final class SpriteCorrectorMcpServer {
       output.append("offset=").append(formatOffset(patch.offset()))
           .append(" address=")
           .append(formatLogicalAddress(address))
-          .append(" mask=").append(formatByte(snapshot.mask())).append("->").append(formatByte(patch.mask()))
-          .append(" cpu0=").append(formatByte(snapshot.cpu0())).append("->").append(formatByte(patch.cpu0()))
-          .append(" cpu1=").append(formatByte(snapshot.cpu1())).append("->").append(formatByte(patch.cpu1()))
-          .append(" cpu2=").append(formatByte(snapshot.cpu2())).append("->").append(formatByte(patch.cpu2()))
-          .append(" cpu3=").append(formatByte(snapshot.cpu3())).append("->").append(formatByte(patch.cpu3()))
+          .append(" mask=").append(formatByte(snapshot.mask())).append("->")
+          .append(formatByte(patch.mask()))
+          .append(" cpu0=").append(formatByte(snapshot.cpu0())).append("->")
+          .append(formatByte(patch.cpu0()))
+          .append(" cpu1=").append(formatByte(snapshot.cpu1())).append("->")
+          .append(formatByte(patch.cpu1()))
+          .append(" cpu2=").append(formatByte(snapshot.cpu2())).append("->")
+          .append(formatByte(patch.cpu2()))
+          .append(" cpu3=").append(formatByte(snapshot.cpu3())).append("->")
+          .append(formatByte(patch.cpu3()))
           .append('\n');
     }
 
@@ -1844,7 +1932,7 @@ public final class SpriteCorrectorMcpServer {
   }
 
   private boolean optionalBoolean(final Map<?, ?> arguments, final String name,
-                                 final boolean defaultValue) {
+                                  final boolean defaultValue) {
     final Boolean value = this.optionalBooleanValue(arguments, name);
     return value == null ? defaultValue : value;
   }
@@ -1884,65 +1972,10 @@ public final class SpriteCorrectorMcpServer {
     }
   }
 
-  private static String revision(final ZXPolyData data) {
-    try {
-      final MessageDigest digest = MessageDigest.getInstance("SHA-256");
-      final Info info = data.getInfo();
-      final byte[] name = info.getName().getBytes(StandardCharsets.UTF_8);
-      final byte[] extra = info.getExtra();
-      updateInt(digest, name.length);
-      digest.update(name);
-      updateInt(digest, info.getType());
-      updateInt(digest, info.getStartAddress());
-      updateInt(digest, info.getOffset());
-      updateInt(digest, extra.length);
-      digest.update(extra);
-      updateInt(digest, data.length());
+  @FunctionalInterface
+  private interface TemporaryFileWriter {
 
-      for (int offset = 0; offset < data.length(); offset++) {
-        digest.update((byte) data.getBaseData(offset));
-        digest.update((byte) data.getMask(offset));
-        final int packed = data.getPackedZxPolyData3012(offset);
-        updateInt(digest, packed);
-      }
-
-      return HexFormat.of().formatHex(digest.digest());
-    } catch (final NoSuchAlgorithmException ex) {
-      throw new IllegalStateException("SHA-256 is unavailable", ex);
-    }
-  }
-
-  private static void updateInt(final MessageDigest digest, final int value) {
-    digest.update((byte) (value >>> 24));
-    digest.update((byte) (value >>> 16));
-    digest.update((byte) (value >>> 8));
-    digest.update((byte) value);
-  }
-
-  private static int planeValue(final int packedPlanes, final int cpu) {
-    return switch (cpu) {
-      case 0 -> (packedPlanes >>> 16) & 0xFF;
-      case 1 -> (packedPlanes >>> 8) & 0xFF;
-      case 2 -> packedPlanes & 0xFF;
-      case 3 -> (packedPlanes >>> 24) & 0xFF;
-      default -> throw new IllegalArgumentException("Unknown ZX-Poly CPU index: " + cpu);
-    };
-  }
-
-  private static String formatByte(final int value) {
-    return String.format(Locale.ROOT, "%02X", value & 0xFF);
-  }
-
-  static String formatAddress(final int value) {
-    return String.format(Locale.ROOT, "%04X", value);
-  }
-
-  private static String formatOffset(final int value) {
-    return String.format(Locale.ROOT, "%08X", value);
-  }
-
-  private static String formatLogicalAddress(final long value) {
-    return value >= 0 && value <= 0xFFFF ? "#" + formatAddress((int) value) : "unmapped";
+    void write(Path path);
   }
 
   private record PatchByteSnapshot(ZXPolyPatch patch, int mask, int cpu0, int cpu1, int cpu2,
@@ -1955,11 +1988,5 @@ public final class SpriteCorrectorMcpServer {
 
   private record ScriptImage(BufferedImage image, String revision,
                              Map<String, Object> viewSettings) {
-  }
-
-  @FunctionalInterface
-  private interface TemporaryFileWriter {
-
-    void write(Path path);
   }
 }

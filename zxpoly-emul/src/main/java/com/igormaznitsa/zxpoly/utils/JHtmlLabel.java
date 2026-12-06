@@ -154,7 +154,7 @@ public class JHtmlLabel extends JLabel {
   @Override
   public void setText(final String text) {
     super.setText(text.toLowerCase(Locale.ENGLISH).trim().startsWith("<html>") ?  //NOI18N
-            text : "<html>" + text + "</html>"); //NOI18N
+        text : "<html>" + text + "</html>"); //NOI18N
     this.linkCache = null;
   }
 
@@ -180,7 +180,8 @@ public class JHtmlLabel extends JLabel {
       cacheLinkElements();
     }
 
-    final AccessibleJLabel accessibleJLabel = (AccessibleJLabel) this.getAccessibleContext().getAccessibleComponent();
+    final AccessibleJLabel accessibleJLabel =
+        (AccessibleJLabel) this.getAccessibleContext().getAccessibleComponent();
     final int textIndex = accessibleJLabel.getIndexAtPoint(point);
     for (final HtmlLinkAddress l : this.linkCache) {
       if (l.checkPosition(textIndex)) {

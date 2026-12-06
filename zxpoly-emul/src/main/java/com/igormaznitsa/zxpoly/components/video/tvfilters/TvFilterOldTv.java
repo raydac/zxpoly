@@ -56,61 +56,8 @@ public class TvFilterOldTv implements TvFilter {
     return Math.min(CrtScanGap.COLOR_FULL, ((smeared * 15) >> 4) + 48);
   }
 
-  protected int beamColor(final int lifted, final int chromaU, final int chromaV) {
-    return compositeToRgb(lifted, chromaU, chromaV);
-  }
-
-  protected int gapColor(final int spot, final int chromaU, final int chromaV) {
-    return compositeToRgb(
-        CrtScanGap.scale(spot, spot, CrtScanGap.COLOR_FULL),
-        CrtScanGap.scale(chromaU, spot, CrtScanGap.COLOR_FULL),
-        CrtScanGap.scale(chromaV, spot, CrtScanGap.COLOR_FULL));
-  }
-
   public static TvFilterOldTv getInstance() {
     return INSTANCE;
-  }
-
-  protected final BufferedImage writableImage(
-      final BufferedImage source,
-      final boolean firstInChain
-  ) {
-    if (!firstInChain) {
-      return source;
-    }
-
-    System.arraycopy(
-        ((DataBufferInt) source.getRaster().getDataBuffer()).getData(),
-        0,
-        SHARED_BUFFER_RASTER,
-        0,
-        SHARED_BUFFER_RASTER.length);
-    return SHARED_BUFFER;
-  }
-
-  @Override
-  public BufferedImage apply(
-      final BufferedImage srcImageArgb512x384,
-      final float zoom,
-      final int argbBorder,
-      final boolean firstInChain
-  ) {
-    final BufferedImage image = this.writableImage(srcImageArgb512x384, firstInChain);
-    final int[] argbBuffer = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
-    this.paintPal(argbBuffer, image.getWidth(), image.getHeight(), argbBorder);
-    return image;
-  }
-
-  @Override
-  public byte[] apply(
-      final boolean forceCopy,
-      final byte[] rgbArray512x384,
-      final int argbBorder
-  ) {
-    final byte[] rgbBuffer =
-        forceCopy ? Arrays.copyOf(rgbArray512x384, rgbArray512x384.length) : rgbArray512x384;
-    this.paintPal(rgbBuffer, argbBorder);
-    return rgbBuffer;
   }
 
   private static void softenRow(final int[] argb, final int row, final int width) {
@@ -158,6 +105,59 @@ public class TvFilterOldTv implements TvFilter {
   private static int packed(final byte[] rgb, final int index) {
     final int pos = index * 3;
     return ((rgb[pos] & 0xFF) << 16) | ((rgb[pos + 1] & 0xFF) << 8) | (rgb[pos + 2] & 0xFF);
+  }
+
+  protected int beamColor(final int lifted, final int chromaU, final int chromaV) {
+    return compositeToRgb(lifted, chromaU, chromaV);
+  }
+
+  protected int gapColor(final int spot, final int chromaU, final int chromaV) {
+    return compositeToRgb(
+        CrtScanGap.scale(spot, spot, CrtScanGap.COLOR_FULL),
+        CrtScanGap.scale(chromaU, spot, CrtScanGap.COLOR_FULL),
+        CrtScanGap.scale(chromaV, spot, CrtScanGap.COLOR_FULL));
+  }
+
+  protected final BufferedImage writableImage(
+      final BufferedImage source,
+      final boolean firstInChain
+  ) {
+    if (!firstInChain) {
+      return source;
+    }
+
+    System.arraycopy(
+        ((DataBufferInt) source.getRaster().getDataBuffer()).getData(),
+        0,
+        SHARED_BUFFER_RASTER,
+        0,
+        SHARED_BUFFER_RASTER.length);
+    return SHARED_BUFFER;
+  }
+
+  @Override
+  public BufferedImage apply(
+      final BufferedImage srcImageArgb512x384,
+      final float zoom,
+      final int argbBorder,
+      final boolean firstInChain
+  ) {
+    final BufferedImage image = this.writableImage(srcImageArgb512x384, firstInChain);
+    final int[] argbBuffer = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+    this.paintPal(argbBuffer, image.getWidth(), image.getHeight(), argbBorder);
+    return image;
+  }
+
+  @Override
+  public byte[] apply(
+      final boolean forceCopy,
+      final byte[] rgbArray512x384,
+      final int argbBorder
+  ) {
+    final byte[] rgbBuffer =
+        forceCopy ? Arrays.copyOf(rgbArray512x384, rgbArray512x384.length) : rgbArray512x384;
+    this.paintPal(rgbBuffer, argbBorder);
+    return rgbBuffer;
   }
 
   private void paintPal(final int[] argb, final int width, final int height, final int argbBorder) {

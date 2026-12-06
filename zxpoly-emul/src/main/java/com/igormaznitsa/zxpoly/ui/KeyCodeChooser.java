@@ -1,11 +1,24 @@
 package com.igormaznitsa.zxpoly.ui;
 
-import javax.swing.*;
-import java.awt.*;
-import java.awt.event.*;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.Insets;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.util.*;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.OptionalInt;
+import javax.swing.JPanel;
+import javax.swing.JTextField;
+import javax.swing.JToggleButton;
 
 public class KeyCodeChooser extends JPanel {
   private static final Map<Integer, String> KEY_NAMES;
@@ -14,9 +27,9 @@ public class KeyCodeChooser extends JPanel {
     final Map<Integer, String> names = new HashMap<>();
     for (final Field field : KeyEvent.class.getFields()) {
       if (field.getType() == int.class && Modifier.isPublic(field.getModifiers())
-              && Modifier.isFinal(field.getModifiers())
-              && Modifier.isStatic(field.getModifiers())
-              && field.getName().startsWith("VK_")) {
+          && Modifier.isFinal(field.getModifiers())
+          && Modifier.isStatic(field.getModifiers())
+          && field.getName().startsWith("VK_")) {
         final String name = field.getName().substring(3);
         try {
           final int code = field.getInt(null);
@@ -79,7 +92,9 @@ public class KeyCodeChooser extends JPanel {
         }
       }
     });
-    final GridBagConstraints gbc = new GridBagConstraints(0, 0, 1, 1, 1000, 1, GridBagConstraints.WEST, GridBagConstraints.BOTH, new Insets(0, 0, 0, 0), 0, 0);
+    final GridBagConstraints gbc =
+        new GridBagConstraints(0, 0, 1, 1, 1000, 1, GridBagConstraints.WEST,
+            GridBagConstraints.BOTH, new Insets(0, 0, 0, 0), 0, 0);
     this.add(this.textField, gbc);
     gbc.weightx = 1;
     gbc.gridx = 1;

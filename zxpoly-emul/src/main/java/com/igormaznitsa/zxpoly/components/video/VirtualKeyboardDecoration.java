@@ -1,12 +1,13 @@
 package com.igormaznitsa.zxpoly.components.video;
 
-import javax.imageio.ImageIO;
-import java.awt.*;
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Objects;
 import java.util.Properties;
+import javax.imageio.ImageIO;
 
 public final class VirtualKeyboardDecoration {
   private static final String PATH = "/com/igormaznitsa/zxpoly/keyboard/";
@@ -18,12 +19,17 @@ public final class VirtualKeyboardDecoration {
     this.id = id;
     final Properties properties = new Properties();
     final String propertiesResource = PATH + id + ".properties";
-    try (final InputStream stream = Objects.requireNonNull(VirtualKeyboardDecoration.class.getResourceAsStream(propertiesResource), "Can't find " + propertiesResource)) {
+    try (final InputStream stream = Objects.requireNonNull(
+        VirtualKeyboardDecoration.class.getResourceAsStream(propertiesResource),
+        "Can't find " + propertiesResource)) {
       properties.load(stream);
     }
-    final String imageResource = PATH + Objects.requireNonNull(properties.getProperty("image"), "Can't find image property in " + propertiesResource);
+    final String imageResource = PATH + Objects.requireNonNull(properties.getProperty("image"),
+        "Can't find image property in " + propertiesResource);
 
-    try (final InputStream imageIn = Objects.requireNonNull(VirtualKeyboardRender.class.getResourceAsStream(imageResource), "Can't find " + imageResource)) {
+    try (final InputStream imageIn = Objects.requireNonNull(
+        VirtualKeyboardRender.class.getResourceAsStream(imageResource),
+        "Can't find " + imageResource)) {
       this.keyBoardImage = ImageIO.read(imageIn);
     }
 
@@ -86,21 +92,27 @@ public final class VirtualKeyboardDecoration {
 
     final Rectangle zero = new Rectangle(0, 0, 0, 0);
     for (int i = 0; i < this.keyCoords.length; i++) {
-      if (this.keyCoords[i] == null) this.keyCoords[i] = zero;
+      if (this.keyCoords[i] == null) {
+        this.keyCoords[i] = zero;
+      }
     }
   }
 
   private static Rectangle find(final String key, final Properties properties) {
-    final String coords = Objects.requireNonNull(properties.getProperty(key), "Can't find key: " + key);
+    final String coords =
+        Objects.requireNonNull(properties.getProperty(key), "Can't find key: " + key);
     final String[] splitted = coords.split("\\,");
-    if (splitted.length != 4) throw new IllegalArgumentException("Wrong '" + key + "' key coordinates: " + coords);
+    if (splitted.length != 4) {
+      throw new IllegalArgumentException("Wrong '" + key + "' key coordinates: " + coords);
+    }
     try {
       return new Rectangle(Integer.parseInt(splitted[0].trim()),
-              Integer.parseInt(splitted[1].trim()),
-              Integer.parseInt(splitted[2].trim()),
-              Integer.parseInt(splitted[3].trim()));
+          Integer.parseInt(splitted[1].trim()),
+          Integer.parseInt(splitted[2].trim()),
+          Integer.parseInt(splitted[3].trim()));
     } catch (NumberFormatException ex) {
-      throw new IllegalArgumentException("Wrong number in key '" + key + "' coordinates: " + coords);
+      throw new IllegalArgumentException(
+          "Wrong number in key '" + key + "' coordinates: " + coords);
     }
   }
 
@@ -110,7 +122,9 @@ public final class VirtualKeyboardDecoration {
 
   public int findPressedKeyBits(final Point point) {
     for (int i = 0; i < this.keyCoords.length; i++) {
-      if (this.keyCoords[i].contains(point)) return i;
+      if (this.keyCoords[i].contains(point)) {
+        return i;
+      }
     }
     return -1;
   }

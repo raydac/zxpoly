@@ -28,17 +28,14 @@ import com.igormaznitsa.zxpspritecorrector.components.ZXPolyData;
 import com.igormaznitsa.zxpspritecorrector.files.FileNameDialog;
 import com.igormaznitsa.zxpspritecorrector.files.Info;
 import com.igormaznitsa.zxpspritecorrector.files.SessionData;
-import org.apache.commons.io.FilenameUtils;
-
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
+import org.apache.commons.io.FilenameUtils;
 
 public class HOBETAPlugin extends AbstractFilePlugin {
-
-  private static final String DESCRIPTION = "Hobeta file";
 
   public static final JBBPParser HOBETA_FILE_PARSER = JBBPParser.prepare(
       "byte [8] name; "
@@ -49,6 +46,7 @@ public class HOBETAPlugin extends AbstractFilePlugin {
           + "<ushort checksum; "
           + "byte [_] data;"
   );
+  private static final String DESCRIPTION = "Hobeta file";
 
   public HOBETAPlugin() {
     super();
@@ -104,11 +102,13 @@ public class HOBETAPlugin extends AbstractFilePlugin {
   }
 
   @Override
-  public ReadResult readFrom(final String name, final byte[] data, final int index) throws IOException {
+  public ReadResult readFrom(final String name, final byte[] data, final int index)
+      throws IOException {
     final Hobeta parsed = HOBETA_FILE_PARSER.parse(data).mapTo(new Hobeta());
     return new ReadResult(new ZXPolyData(
-            new Info(parsed.name, (char) (parsed.type & 0xFF), parsed.start, parsed.length, 0, true), this,
-            parsed.data), null);
+        new Info(parsed.name, (char) (parsed.type & 0xFF), parsed.start, parsed.length, 0, true),
+        this,
+        parsed.data), null);
   }
 
   @Override
@@ -133,13 +133,13 @@ public class HOBETAPlugin extends AbstractFilePlugin {
     final String zxName = data.getInfo().getName();
 
     final FileNameDialog nameDialog = new FileNameDialog(
-            this.spriteCorrectorMainFrame,
-            "Base file name is " + file.getName(),
-            new String[]{addNumberToFileName(name, 0), addNumberToFileName(name, 1),
-                    addNumberToFileName(name, 2), addNumberToFileName(name, 3)},
-            new String[]{prepareNameForTRD(zxName, 0), prepareNameForTRD(zxName, 1),
-                    prepareNameForTRD(zxName, 2), prepareNameForTRD(zxName, 3)},
-            new char[]{zxType, zxType, zxType, zxType}
+        this.spriteCorrectorMainFrame,
+        "Base file name is " + file.getName(),
+        new String[] {addNumberToFileName(name, 0), addNumberToFileName(name, 1),
+            addNumberToFileName(name, 2), addNumberToFileName(name, 3)},
+        new String[] {prepareNameForTRD(zxName, 0), prepareNameForTRD(zxName, 1),
+            prepareNameForTRD(zxName, 2), prepareNameForTRD(zxName, 3)},
+        new char[] {zxType, zxType, zxType, zxType}
     );
     nameDialog.setVisible(true);
 

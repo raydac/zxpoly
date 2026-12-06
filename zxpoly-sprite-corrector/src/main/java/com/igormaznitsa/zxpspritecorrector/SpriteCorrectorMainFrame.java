@@ -119,27 +119,26 @@ import org.picocontainer.injectors.ProviderAdapter;
 
 public final class SpriteCorrectorMainFrame extends JFrame {
 
-  private static final Logger LOGGER = Logger.getLogger("Sprite-Corrector");
-
   public static final String EXTRA_PROPERTY_DATA_ID = "spec256.config.properties";
   public static final String EXTRA_PROPERTY_OVERRIDE_CPU_DATA = "z80.override.cpu.properties";
+  private static final Logger LOGGER = Logger.getLogger("Sprite-Corrector");
   private static final long serialVersionUID = -5031012548284731523L;
   private static Properties lastSpec256Properties = new Properties();
   public final MutablePicoContainer container = new PicoBuilder()
-          .withAutomatic()
-          .withAnnotatedMethodInjection()
-          .withAnnotatedFieldInjection()
-          .withConstructorInjection()
-          .withCaching()
-          .build();
+      .withAutomatic()
+      .withAnnotatedMethodInjection()
+      .withAnnotatedFieldInjection()
+      .withConstructorInjection()
+      .withCaching()
+      .build();
   final BoundedRangeModel SLIDER_ALL_MODEL = new DefaultBoundedRangeModel(32, 0, 1, 32);
   final BoundedRangeModel SLIDER_ODD_OR_EVEN_MODEL = new DefaultBoundedRangeModel(16, 0, 1, 16);
   final Dictionary<Integer, JLabel> SLIDER_ALL_LABELS;
   final Dictionary<Integer, JLabel> SLIDER_ODD_LABELS;
   final Dictionary<Integer, JLabel> SLIDER_EVEN_LABELS;
   private final Cursor CURSOR_BLANK = Toolkit.getDefaultToolkit()
-          .createCustomCursor(new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB), new Point(0, 0),
-                  "blank cursor");
+      .createCustomCursor(new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB), new Point(0, 0),
+          "blank cursor");
   private final AtomicReference<AbstractTool> currentAbstractTool = new AtomicReference<>();
   private File lastOpenedFile;
   private File lastExportedFile;
@@ -212,8 +211,8 @@ public final class SpriteCorrectorMainFrame extends JFrame {
   private CpuRegProperties snapshotCpuOverrideValues = new CpuRegProperties();
 
   public SpriteCorrectorMainFrame(
-          final GraphicsConfiguration graphicsConfig,
-          final boolean standaloneApplication
+      final GraphicsConfiguration graphicsConfig,
+      final boolean standaloneApplication
   ) {
     super(graphicsConfig);
     SLIDER_ALL_LABELS = new Hashtable<>();
@@ -263,31 +262,31 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     this.container.start();
 
     this.container.getComponents(AbstractTool.class).forEach(tool -> {
-              this.panelTools.add(tool);
-              this.toolsButtonGroup.add(tool);
+          this.panelTools.add(tool);
+          this.toolsButtonGroup.add(tool);
 
-              tool.addItemListener((ItemEvent e) -> {
-                if (e.getStateChange() == ItemEvent.SELECTED) {
-                  this.selectAreaMode = false;
-                  this.sliderPenWidth.setModel(((AbstractTool) e.getItem()).getScaleModel());
-                  this.currentAbstractTool.set(tool);
-                } else if (e.getStateChange() == ItemEvent.DESELECTED) {
-                  if (this.currentAbstractTool.compareAndSet(tool, null)) {
-                    this.sliderPenWidth.setModel(null);
-                  }
-                }
-              });
+          tool.addItemListener((ItemEvent e) -> {
+            if (e.getStateChange() == ItemEvent.SELECTED) {
+              this.selectAreaMode = false;
+              this.sliderPenWidth.setModel(((AbstractTool) e.getItem()).getScaleModel());
+              this.currentAbstractTool.set(tool);
+            } else if (e.getStateChange() == ItemEvent.DESELECTED) {
+              if (this.currentAbstractTool.compareAndSet(tool, null)) {
+                this.sliderPenWidth.setModel(null);
+              }
             }
+          });
+        }
     );
 
     this.container.getComponents(AbstractFilePlugin.class).stream()
-            .filter(AbstractFilePlugin::isExportable)
-            .forEachOrdered(p -> {
-              final JMenuItem menuItem = new JMenuItem(p.getPluginDescription(true));
-              this.menuFileExportAs.add(menuItem);
-              menuItem.setToolTipText(p.getToolTip(true));
-              menuItem.addActionListener(e -> exportDataWithPlugin(p));
-            });
+        .filter(AbstractFilePlugin::isExportable)
+        .forEachOrdered(p -> {
+          final JMenuItem menuItem = new JMenuItem(p.getPluginDescription(true));
+          this.menuFileExportAs.add(menuItem);
+          menuItem.setToolTipText(p.getToolTip(true));
+          menuItem.addActionListener(e -> exportDataWithPlugin(p));
+        });
 
     this.setLocationRelativeTo(null);
     updateAddressScrollBar();
@@ -324,7 +323,7 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     this.menuOptionsMode512.addActionListener(x -> {
       final boolean mode512 = this.menuOptionsMode512.isSelected();
       this.container.getComponents(AbstractTool.class)
-              .forEach((t) -> t.setEnabled(!mode512 || t.doesSupport512x384()));
+          .forEach((t) -> t.setEnabled(!mode512 || t.doesSupport512x384()));
     });
 
     resetOptions();
@@ -360,6 +359,17 @@ public final class SpriteCorrectorMainFrame extends JFrame {
       throw new Error("Can't write properties", ex);
     }
     return Base64.getEncoder().encodeToString(writer.toString().getBytes(StandardCharsets.UTF_8));
+  }
+
+  private static int parseMcpNumber(final String value) {
+    final String normalized = value.trim();
+    if (normalized.startsWith("#")) {
+      return Integer.parseInt(normalized.substring(1), 16);
+    }
+    if (normalized.startsWith("0x") || normalized.startsWith("0X")) {
+      return Integer.parseInt(normalized.substring(2), 16);
+    }
+    return Integer.parseInt(normalized);
   }
 
   public PicoContainer getPico() {
@@ -438,12 +448,12 @@ public final class SpriteCorrectorMainFrame extends JFrame {
   private void exportDataWithPlugin(final AbstractFilePlugin plugin) {
     if (!this.mainEditor.hasData()) {
       JOptionPane.showMessageDialog(this, "There is no data to export!", "There is no data",
-              JOptionPane.WARNING_MESSAGE);
+          JOptionPane.WARNING_MESSAGE);
       return;
     }
 
     final JFileChooser fileChooser = new JFileChooser(
-            this.lastExportedFile == null ? null : this.lastExportedFile.getParentFile());
+        this.lastExportedFile == null ? null : this.lastExportedFile.getParentFile());
     fileChooser.setAcceptAllFileFilterUsed(false);
     fileChooser.addChoosableFileFilter(plugin.getExportFileFilter());
     if (fileChooser.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
@@ -452,25 +462,25 @@ public final class SpriteCorrectorMainFrame extends JFrame {
         if (plugin instanceof Spec256ZipPlugin) {
           Properties properties = lastSpec256Properties;
           final Spec256ConfigEditorPanel configEditorPanel =
-                  new Spec256ConfigEditorPanel(properties);
+              new Spec256ConfigEditorPanel(properties);
           if (JOptionPane.showConfirmDialog(this, configEditorPanel, "Spec256 properties",
-                  JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == OK_OPTION) {
+              JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == OK_OPTION) {
             properties = configEditorPanel.make();
             lastSpec256Properties = properties;
             final SessionData sessionDataToSave = makeCurrentSessionData();
             plugin.writeTo(this.lastExportedFile, this.mainEditor.getProcessingData(),
-                    sessionDataToSave, properties);
+                sessionDataToSave, properties);
           }
         } else {
           final SessionData sessionDataToSave = makeCurrentSessionData();
           plugin.writeTo(this.lastExportedFile, this.mainEditor.getProcessingData(),
-                  sessionDataToSave);
+              sessionDataToSave);
         }
       } catch (Exception ex) {
         ex.printStackTrace();
         JOptionPane
-                .showMessageDialog(this, "Can't export data for exception [" + ex.getMessage() + ']',
-                        "Error", JOptionPane.ERROR_MESSAGE);
+            .showMessageDialog(this, "Can't export data for exception [" + ex.getMessage() + ']',
+                "Error", JOptionPane.ERROR_MESSAGE);
       }
     }
   }
@@ -631,12 +641,12 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     javax.swing.GroupLayout colorSelectorLayout = new javax.swing.GroupLayout(colorSelector);
     colorSelector.setLayout(colorSelectorLayout);
     colorSelectorLayout.setHorizontalGroup(
-            colorSelectorLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGap(0, 0, Short.MAX_VALUE)
+        colorSelectorLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGap(0, 0, Short.MAX_VALUE)
     );
     colorSelectorLayout.setVerticalGroup(
-            colorSelectorLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGap(0, 110, Short.MAX_VALUE)
+        colorSelectorLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGap(0, 110, Short.MAX_VALUE)
     );
 
     sliderPenWidth.setToolTipText("Width of an operation tool");
@@ -681,28 +691,28 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     javax.swing.GroupLayout mainEditorPanelLayout = new javax.swing.GroupLayout(mainEditorPanel);
     mainEditorPanel.setLayout(mainEditorPanelLayout);
     mainEditorPanelLayout.setHorizontalGroup(
-            mainEditorPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGap(0, 598, Short.MAX_VALUE)
-                    .addGroup(
-                            mainEditorPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addGroup(mainEditorPanelLayout.createSequentialGroup()
-                                            .addGap(0, 0, Short.MAX_VALUE)
-                                            .addComponent(mainEditor, javax.swing.GroupLayout.PREFERRED_SIZE,
-                                                    javax.swing.GroupLayout.DEFAULT_SIZE,
-                                                    javax.swing.GroupLayout.PREFERRED_SIZE)
-                                            .addGap(0, 0, Short.MAX_VALUE)))
+        mainEditorPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGap(0, 598, Short.MAX_VALUE)
+            .addGroup(
+                mainEditorPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(mainEditorPanelLayout.createSequentialGroup()
+                        .addGap(0, 0, Short.MAX_VALUE)
+                        .addComponent(mainEditor, javax.swing.GroupLayout.PREFERRED_SIZE,
+                            javax.swing.GroupLayout.DEFAULT_SIZE,
+                            javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addGap(0, 0, Short.MAX_VALUE)))
     );
     mainEditorPanelLayout.setVerticalGroup(
-            mainEditorPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGap(0, 394, Short.MAX_VALUE)
-                    .addGroup(
-                            mainEditorPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addGroup(mainEditorPanelLayout.createSequentialGroup()
-                                            .addGap(0, 0, Short.MAX_VALUE)
-                                            .addComponent(mainEditor, javax.swing.GroupLayout.PREFERRED_SIZE,
-                                                    javax.swing.GroupLayout.DEFAULT_SIZE,
-                                                    javax.swing.GroupLayout.PREFERRED_SIZE)
-                                            .addGap(0, 0, Short.MAX_VALUE)))
+        mainEditorPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGap(0, 394, Short.MAX_VALUE)
+            .addGroup(
+                mainEditorPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(mainEditorPanelLayout.createSequentialGroup()
+                        .addGap(0, 0, Short.MAX_VALUE)
+                        .addComponent(mainEditor, javax.swing.GroupLayout.PREFERRED_SIZE,
+                            javax.swing.GroupLayout.DEFAULT_SIZE,
+                            javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addGap(0, 0, Short.MAX_VALUE)))
     );
 
     jScrollPane1.setViewportView(mainEditorPanel);
@@ -738,7 +748,7 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     menuFile.add(menuFileOpen);
 
     menuSave.setAccelerator(javax.swing.KeyStroke
-            .getKeyStroke(java.awt.event.KeyEvent.VK_S, java.awt.event.InputEvent.CTRL_MASK));
+        .getKeyStroke(java.awt.event.KeyEvent.VK_S, java.awt.event.InputEvent.CTRL_MASK));
     menuSave.setText("Save");
     menuSave.addActionListener(this::menuSaveActionPerformed);
     menuFile.add(menuSave);
@@ -757,7 +767,8 @@ public final class SpriteCorrectorMainFrame extends JFrame {
         menuFileRecentFiles.removeAll();
         for (final String path : recentProjects) {
           final JMenuItem projectItem = new JMenuItem(path);
-          projectItem.addActionListener(x -> SpriteCorrectorMainFrame.this.openSzeFileForPath(path));
+          projectItem.addActionListener(
+              x -> SpriteCorrectorMainFrame.this.openSzeFileForPath(path));
           menuFileRecentFiles.add(projectItem);
         }
       }
@@ -789,11 +800,11 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     menuViewZoomIn.setText("Zoom In");
     menuViewZoomIn.addActionListener(e -> this.mainEditor.zoomIn());
     menuViewZoomIn.setAccelerator(KeyStroke
-            .getKeyStroke(KeyEvent.VK_EQUALS, Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()));
+        .getKeyStroke(KeyEvent.VK_EQUALS, Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()));
     menuViewZoomOut.setText("Zoom Out");
     menuViewZoomOut.addActionListener(e -> this.mainEditor.zoomOut());
     menuViewZoomOut.setAccelerator(KeyStroke
-            .getKeyStroke(KeyEvent.VK_MINUS, Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()));
+        .getKeyStroke(KeyEvent.VK_MINUS, Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()));
 
     menuEdit.setText("Edit");
     menuEdit.addMenuListener(new javax.swing.event.MenuListener() {
@@ -810,13 +821,13 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     });
 
     menuEditUndo.setAccelerator(javax.swing.KeyStroke
-            .getKeyStroke(java.awt.event.KeyEvent.VK_Z, java.awt.event.InputEvent.CTRL_MASK));
+        .getKeyStroke(java.awt.event.KeyEvent.VK_Z, java.awt.event.InputEvent.CTRL_MASK));
     menuEditUndo.setText("Undo");
     menuEditUndo.addActionListener(this::menuEditUndoActionPerformed);
     menuEdit.add(menuEditUndo);
 
     menuEditRedo.setAccelerator(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_Z,
-            java.awt.event.InputEvent.SHIFT_MASK | java.awt.event.InputEvent.CTRL_MASK));
+        java.awt.event.InputEvent.SHIFT_MASK | java.awt.event.InputEvent.CTRL_MASK));
     menuEditRedo.setText("Redo");
     menuEditRedo.addActionListener(this::menuEditRedoActionPerformed);
     menuEdit.add(menuEditRedo);
@@ -828,27 +839,27 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     menuEdit.add(jSeparator8);
 
     menuEditSelectArea.setAccelerator(javax.swing.KeyStroke
-            .getKeyStroke(java.awt.event.KeyEvent.VK_R, java.awt.event.InputEvent.CTRL_MASK));
+        .getKeyStroke(java.awt.event.KeyEvent.VK_R, java.awt.event.InputEvent.CTRL_MASK));
     menuEditSelectArea.setText("Select area");
     menuEditSelectArea.addActionListener(this::menuEditSelectAreaActionPerformed);
     menuEdit.add(menuEditSelectArea);
 
     menuEditCopySelectedZxPolyAsImage.setAccelerator(javax.swing.KeyStroke
-            .getKeyStroke(java.awt.event.KeyEvent.VK_C,
-                    java.awt.event.InputEvent.ALT_MASK | java.awt.event.InputEvent.CTRL_MASK));
+        .getKeyStroke(java.awt.event.KeyEvent.VK_C,
+            java.awt.event.InputEvent.ALT_MASK | java.awt.event.InputEvent.CTRL_MASK));
     menuEditCopySelectedZxPolyAsImage.setText("Copy selection (zxpoly)");
     menuEditCopySelectedZxPolyAsImage
-            .addActionListener(this::menuEditCopySelectedZxPolyAsImageActionPerformed);
+        .addActionListener(this::menuEditCopySelectedZxPolyAsImageActionPerformed);
     menuEdit.add(menuEditCopySelectedZxPolyAsImage);
 
     menuEditCopySelectedBaseAsImage.setText("Copy selection (base)");
     menuEditCopySelectedBaseAsImage
-            .addActionListener(this::menuEditCopySelectedBaseAsImageActionPerformed);
+        .addActionListener(this::menuEditCopySelectedBaseAsImageActionPerformed);
     menuEdit.add(menuEditCopySelectedBaseAsImage);
 
     menuEditPasteImage.setAccelerator(javax.swing.KeyStroke
-            .getKeyStroke(java.awt.event.KeyEvent.VK_V,
-                    java.awt.event.InputEvent.ALT_MASK | java.awt.event.InputEvent.CTRL_MASK));
+        .getKeyStroke(java.awt.event.KeyEvent.VK_V,
+            java.awt.event.InputEvent.ALT_MASK | java.awt.event.InputEvent.CTRL_MASK));
     menuEditPasteImage.setText("Paste image");
     menuEditPasteImage.addActionListener(this::menuEditPasteImageActionPerformed);
     menuEdit.add(menuEditPasteImage);
@@ -889,7 +900,7 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     menuOptions.add(jSeparator5);
 
     menuOptionsZXScreen
-            .setAccelerator(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_Z, 0));
+        .setAccelerator(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_Z, 0));
     menuOptionsZXScreen.setSelected(true);
     menuOptionsZXScreen.setText("ZX-Screen addressing");
     menuOptionsZXScreen.addChangeListener(this::menuOptionsZXScreenStateChanged);
@@ -902,30 +913,30 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     menuOptions.add(jSeparator6);
 
     menuOptionDontShowAttributes.setAccelerator(javax.swing.KeyStroke
-            .getKeyStroke(java.awt.event.KeyEvent.VK_A,
-                    java.awt.event.InputEvent.SHIFT_MASK | java.awt.event.InputEvent.CTRL_MASK));
+        .getKeyStroke(java.awt.event.KeyEvent.VK_A,
+            java.awt.event.InputEvent.SHIFT_MASK | java.awt.event.InputEvent.CTRL_MASK));
     attributesButtonGroup.add(menuOptionDontShowAttributes);
     menuOptionDontShowAttributes.setSelected(true);
     menuOptionDontShowAttributes.setText("Don't show attribute colors");
     menuOptionDontShowAttributes
-            .addActionListener(this::menuOptionDontShowAttributesActionPerformed);
+        .addActionListener(this::menuOptionDontShowAttributesActionPerformed);
     menuOptions.add(menuOptionDontShowAttributes);
 
     menuOptionsShowBaseAttributes.setAccelerator(javax.swing.KeyStroke
-            .getKeyStroke(java.awt.event.KeyEvent.VK_A, java.awt.event.InputEvent.CTRL_MASK));
+        .getKeyStroke(java.awt.event.KeyEvent.VK_A, java.awt.event.InputEvent.CTRL_MASK));
     attributesButtonGroup.add(menuOptionsShowBaseAttributes);
     menuOptionsShowBaseAttributes.setText("Show attribute colors");
     menuOptionsShowBaseAttributes
-            .addActionListener(this::menuOptionsShowBaseAttributesActionPerformed);
+        .addActionListener(this::menuOptionsShowBaseAttributesActionPerformed);
     menuOptions.add(menuOptionsShowBaseAttributes);
 
     menuOptionsShow512x384Attributes.setAccelerator(javax.swing.KeyStroke
-            .getKeyStroke(java.awt.event.KeyEvent.VK_A,
-                    java.awt.event.InputEvent.ALT_MASK | java.awt.event.InputEvent.CTRL_MASK));
+        .getKeyStroke(java.awt.event.KeyEvent.VK_A,
+            java.awt.event.InputEvent.ALT_MASK | java.awt.event.InputEvent.CTRL_MASK));
     attributesButtonGroup.add(menuOptionsShow512x384Attributes);
     menuOptionsShow512x384Attributes.setText("Show 512x384 plane attributes");
     menuOptionsShow512x384Attributes
-            .addActionListener(this::menuOptionsShow512x384AttributesActionPerformed);
+        .addActionListener(this::menuOptionsShow512x384AttributesActionPerformed);
     menuOptions.add(menuOptionsShow512x384Attributes);
     menuOptions.add(jSeparator3);
 
@@ -960,79 +971,79 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     javax.swing.GroupLayout layout = new javax.swing.GroupLayout(getContentPane());
     getContentPane().setLayout(layout);
     layout.setHorizontalGroup(
-            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addComponent(jPanel2, javax.swing.GroupLayout.Alignment.TRAILING,
-                            javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE,
-                            Short.MAX_VALUE)
+        layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addComponent(jPanel2, javax.swing.GroupLayout.Alignment.TRAILING,
+                javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE,
+                Short.MAX_VALUE)
+            .addGroup(layout.createSequentialGroup()
+                .addContainerGap()
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
                     .addGroup(layout.createSequentialGroup()
-                            .addContainerGap()
-                            .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addGroup(layout.createSequentialGroup()
-                                            .addGroup(
-                                                    layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                                            .addGroup(layout.createSequentialGroup()
-                                                                    .addComponent(jScrollPane1)
-                                                                    .addPreferredGap(
-                                                                            javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                                                                    .addComponent(scrollBarAddress,
-                                                                            javax.swing.GroupLayout.PREFERRED_SIZE,
-                                                                            javax.swing.GroupLayout.DEFAULT_SIZE,
-                                                                            javax.swing.GroupLayout.PREFERRED_SIZE))
-                                                            .addComponent(colorSelector, javax.swing.GroupLayout.DEFAULT_SIZE,
-                                                                    javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
-                                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                                            .addGroup(layout
-                                                    .createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
-                                                    .addComponent(panelTools, javax.swing.GroupLayout.Alignment.TRAILING,
-                                                            javax.swing.GroupLayout.PREFERRED_SIZE, 107,
-                                                            javax.swing.GroupLayout.PREFERRED_SIZE)
-                                                    .addComponent(sliderPenWidth, javax.swing.GroupLayout.DEFAULT_SIZE,
-                                                            javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)))
-                                    .addGroup(layout.createSequentialGroup()
-                                            .addComponent(sliderColumns, javax.swing.GroupLayout.DEFAULT_SIZE,
-                                                    javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                                            .addGap(29, 29, 29)
-                                            .addGroup(layout
-                                                    .createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
-                                                    .addComponent(buttonLock, javax.swing.GroupLayout.DEFAULT_SIZE, 107,
-                                                            Short.MAX_VALUE)
-                                                    .addComponent(spinnerCurrentAddress))))
-                            .addContainerGap())
+                        .addGroup(
+                            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                                .addGroup(layout.createSequentialGroup()
+                                    .addComponent(jScrollPane1)
+                                    .addPreferredGap(
+                                        javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                                    .addComponent(scrollBarAddress,
+                                        javax.swing.GroupLayout.PREFERRED_SIZE,
+                                        javax.swing.GroupLayout.DEFAULT_SIZE,
+                                        javax.swing.GroupLayout.PREFERRED_SIZE))
+                                .addComponent(colorSelector, javax.swing.GroupLayout.DEFAULT_SIZE,
+                                    javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addGroup(layout
+                            .createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
+                            .addComponent(panelTools, javax.swing.GroupLayout.Alignment.TRAILING,
+                                javax.swing.GroupLayout.PREFERRED_SIZE, 107,
+                                javax.swing.GroupLayout.PREFERRED_SIZE)
+                            .addComponent(sliderPenWidth, javax.swing.GroupLayout.DEFAULT_SIZE,
+                                javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)))
+                    .addGroup(layout.createSequentialGroup()
+                        .addComponent(sliderColumns, javax.swing.GroupLayout.DEFAULT_SIZE,
+                            javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                        .addGap(29, 29, 29)
+                        .addGroup(layout
+                            .createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
+                            .addComponent(buttonLock, javax.swing.GroupLayout.DEFAULT_SIZE, 107,
+                                Short.MAX_VALUE)
+                            .addComponent(spinnerCurrentAddress))))
+                .addContainerGap())
     );
     layout.setVerticalGroup(
-            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                    .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
-                            .addContainerGap()
-                            .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-                                    .addComponent(scrollBarAddress, javax.swing.GroupLayout.DEFAULT_SIZE,
-                                            javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                                    .addComponent(jScrollPane1, javax.swing.GroupLayout.Alignment.TRAILING,
-                                            javax.swing.GroupLayout.DEFAULT_SIZE, 399, Short.MAX_VALUE)
-                                    .addComponent(panelTools, javax.swing.GroupLayout.Alignment.TRAILING,
-                                            javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE,
-                                            Short.MAX_VALUE))
-                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                            .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
-                                    .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
-                                            .addComponent(sliderColumns, javax.swing.GroupLayout.PREFERRED_SIZE,
-                                                    javax.swing.GroupLayout.DEFAULT_SIZE,
-                                                    javax.swing.GroupLayout.PREFERRED_SIZE)
-                                            .addComponent(spinnerCurrentAddress, javax.swing.GroupLayout.PREFERRED_SIZE,
-                                                    javax.swing.GroupLayout.DEFAULT_SIZE,
-                                                    javax.swing.GroupLayout.PREFERRED_SIZE))
-                                    .addGroup(layout.createSequentialGroup()
-                                            .addComponent(buttonLock)
-                                            .addGap(27, 27, 27)))
-                            .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
-                                    .addComponent(colorSelector, javax.swing.GroupLayout.PREFERRED_SIZE,
-                                            javax.swing.GroupLayout.DEFAULT_SIZE,
-                                            javax.swing.GroupLayout.PREFERRED_SIZE)
-                                    .addComponent(sliderPenWidth, javax.swing.GroupLayout.PREFERRED_SIZE,
-                                            javax.swing.GroupLayout.DEFAULT_SIZE,
-                                            javax.swing.GroupLayout.PREFERRED_SIZE))
-                            .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
-                            .addComponent(jPanel2, javax.swing.GroupLayout.PREFERRED_SIZE,
-                                    javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+        layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
+                .addContainerGap()
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addComponent(scrollBarAddress, javax.swing.GroupLayout.DEFAULT_SIZE,
+                        javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                    .addComponent(jScrollPane1, javax.swing.GroupLayout.Alignment.TRAILING,
+                        javax.swing.GroupLayout.DEFAULT_SIZE, 399, Short.MAX_VALUE)
+                    .addComponent(panelTools, javax.swing.GroupLayout.Alignment.TRAILING,
+                        javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE,
+                        Short.MAX_VALUE))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
+                    .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                        .addComponent(sliderColumns, javax.swing.GroupLayout.PREFERRED_SIZE,
+                            javax.swing.GroupLayout.DEFAULT_SIZE,
+                            javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addComponent(spinnerCurrentAddress, javax.swing.GroupLayout.PREFERRED_SIZE,
+                            javax.swing.GroupLayout.DEFAULT_SIZE,
+                            javax.swing.GroupLayout.PREFERRED_SIZE))
+                    .addGroup(layout.createSequentialGroup()
+                        .addComponent(buttonLock)
+                        .addGap(27, 27, 27)))
+                .addGroup(layout.createParallelGroup(javax.swing.GroupLayout.Alignment.TRAILING)
+                    .addComponent(colorSelector, javax.swing.GroupLayout.PREFERRED_SIZE,
+                        javax.swing.GroupLayout.DEFAULT_SIZE,
+                        javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(sliderPenWidth, javax.swing.GroupLayout.PREFERRED_SIZE,
+                        javax.swing.GroupLayout.DEFAULT_SIZE,
+                        javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addComponent(jPanel2, javax.swing.GroupLayout.PREFERRED_SIZE,
+                    javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
     );
 
     layout.linkSize(javax.swing.SwingConstants.VERTICAL, colorSelector, sliderPenWidth);
@@ -1047,7 +1058,7 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     if (file.isFile()) {
       if (this.mainEditor.isChanged()) {
         if (showConfirmDialog(this, "Open file '" + file.getName() + "'?", "Confirmation",
-                JOptionPane.OK_CANCEL_OPTION) == JOptionPane.CANCEL_OPTION) {
+            JOptionPane.OK_CANCEL_OPTION) == JOptionPane.CANCEL_OPTION) {
           return;
         }
       }
@@ -1062,7 +1073,7 @@ public final class SpriteCorrectorMainFrame extends JFrame {
       }
     } else {
       JOptionPane.showMessageDialog(this, "Can't find file '" + path + '\'', "Error",
-              JOptionPane.ERROR_MESSAGE);
+          JOptionPane.ERROR_MESSAGE);
     }
   }
 
@@ -1070,9 +1081,9 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     final Preferences preferences = Preferences.userNodeForPackage(SpriteCorrectorMainFrame.class);
     final String list = preferences.get("recent-projects", "");
     return Arrays.stream(list.split("\\n"))
-            .map(String::trim)
-            .filter(x -> !x.isEmpty())
-            .collect(toList());
+        .map(String::trim)
+        .filter(x -> !x.isEmpty())
+        .collect(toList());
   }
 
   private synchronized void addSzeProjectToRecentProjects(final File file) {
@@ -1082,7 +1093,8 @@ public final class SpriteCorrectorMainFrame extends JFrame {
       recentProjects.addFirst(file.getAbsolutePath());
       final String newValue = recentProjects.stream().limit(10).collect(joining("\n"));
 
-      final Preferences preferences = Preferences.userNodeForPackage(SpriteCorrectorMainFrame.class);
+      final Preferences preferences =
+          Preferences.userNodeForPackage(SpriteCorrectorMainFrame.class);
       preferences.put("recent-projects", newValue);
       preferences.flush();
     } catch (Exception ex) {
@@ -1097,7 +1109,7 @@ public final class SpriteCorrectorMainFrame extends JFrame {
   private void applicationClosing(java.awt.event.WindowEvent evt) {
     if (this.mainEditor.hasData()) {
       if (showConfirmDialog(this, "Close application?", "Confirmation",
-              JOptionPane.YES_NO_OPTION) == JOptionPane.NO_OPTION) {
+          JOptionPane.YES_NO_OPTION) == JOptionPane.NO_OPTION) {
         return;
       }
     }
@@ -1245,17 +1257,6 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     this.mainEditor.setChanged(true);
   }
 
-  private static int parseMcpNumber(final String value) {
-    final String normalized = value.trim();
-    if (normalized.startsWith("#")) {
-      return Integer.parseInt(normalized.substring(1), 16);
-    }
-    if (normalized.startsWith("0x") || normalized.startsWith("0X")) {
-      return Integer.parseInt(normalized.substring(2), 16);
-    }
-    return Integer.parseInt(normalized);
-  }
-
   Map<String, Object> getMcpViewState() {
     return Map.ofEntries(
         Map.entry("locked", this.buttonLock.isSelected()),
@@ -1392,7 +1393,8 @@ public final class SpriteCorrectorMainFrame extends JFrame {
 
   String getMcpToolNames() {
     return this.container.getComponents(AbstractTool.class).stream()
-        .map(tool -> tool.getClass().getSimpleName().replaceFirst("^Tool", "").toLowerCase(Locale.ROOT))
+        .map(tool -> tool.getClass().getSimpleName().replaceFirst("^Tool", "")
+            .toLowerCase(Locale.ROOT))
         .sorted()
         .collect(joining(","));
   }
@@ -1413,7 +1415,8 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     this.refreshEditMenuState();
   }
 
-  public void loadFileWithPlugin(final AbstractFilePlugin plugin, final File sourceFile, final String name, final byte[] data,
+  public void loadFileWithPlugin(final AbstractFilePlugin plugin, final File sourceFile,
+                                 final String name, final byte[] data,
                                  final int selected) throws IOException {
     final AbstractFilePlugin.ReadResult result = plugin.readFrom(name, data, selected);
     this.setTitle(name);
@@ -1437,11 +1440,11 @@ public final class SpriteCorrectorMainFrame extends JFrame {
 
   public Optional<AbstractFilePlugin> findImportFilePlugin(final String extension) {
     return this.container.getComponents(AbstractFilePlugin.class)
-            .stream()
-            .filter(x -> !(x instanceof LegacySZEPlugin))
-            .filter(AbstractFilePlugin::isImportable)
-            .filter(x -> extension.equalsIgnoreCase(x.getExtension(false)))
-            .findFirst();
+        .stream()
+        .filter(x -> !(x instanceof LegacySZEPlugin))
+        .filter(AbstractFilePlugin::isImportable)
+        .filter(x -> extension.equalsIgnoreCase(x.getExtension(false)))
+        .findFirst();
   }
 
   private void menuFileOpenActionPerformed(java.awt.event.ActionEvent evt) {
@@ -1450,9 +1453,9 @@ public final class SpriteCorrectorMainFrame extends JFrame {
       chooser.setAcceptAllFileFilterUsed(false);
 
       container.getComponents(AbstractFilePlugin.class)
-              .stream()
-              .filter(AbstractFilePlugin::isImportable)
-              .forEach((plugin) -> chooser.addChoosableFileFilter(plugin.getImportFileFilter()));
+          .stream()
+          .filter(AbstractFilePlugin::isImportable)
+          .forEach((plugin) -> chooser.addChoosableFileFilter(plugin.getImportFileFilter()));
 
       final InsideFileView insideFileView = new InsideFileView(chooser);
       chooser.setAccessory(insideFileView);
@@ -1466,7 +1469,7 @@ public final class SpriteCorrectorMainFrame extends JFrame {
           int selected = -1;
           if (plugin.doesContainInternalFileItems()) {
             final SelectInsideDataDialog itemSelector =
-                    new SelectInsideDataDialog(this, selectedFile, plugin);
+                new SelectInsideDataDialog(this, selectedFile, plugin);
             itemSelector.setVisible(true);
             selected = itemSelector.getSelectedIndex();
             if (selected < 0) {
@@ -1482,16 +1485,16 @@ public final class SpriteCorrectorMainFrame extends JFrame {
         } catch (IllegalArgumentException ex) {
           ex.printStackTrace();
           JOptionPane
-                  .showMessageDialog(this, ex.getMessage(), "Can't read", JOptionPane.WARNING_MESSAGE);
+              .showMessageDialog(this, ex.getMessage(), "Can't read", JOptionPane.WARNING_MESSAGE);
         } catch (IOException ex) {
           ex.printStackTrace();
           JOptionPane
-                  .showMessageDialog(this, "Can't read file or its part [" + ex.getMessage() + ']',
-                          "Error", JOptionPane.ERROR_MESSAGE);
+              .showMessageDialog(this, "Can't read file or its part [" + ex.getMessage() + ']',
+                  "Error", JOptionPane.ERROR_MESSAGE);
         } catch (Exception ex) {
           ex.printStackTrace();
           JOptionPane.showMessageDialog(this, "Unexpected exception! See log!", "Unexpected error",
-                  JOptionPane.ERROR_MESSAGE);
+              JOptionPane.ERROR_MESSAGE);
         } finally {
           updateAddressScrollBar();
           updateRedoUndo();
@@ -1526,7 +1529,7 @@ public final class SpriteCorrectorMainFrame extends JFrame {
 
   private Point mouseCoord2EditorCoord(final MouseEvent evt) {
     return this.mainEditor.mousePoint2ScreenPoint(
-            SwingUtilities.convertPoint(this.mainEditorPanel, evt.getPoint(), this.mainEditor));
+        SwingUtilities.convertPoint(this.mainEditorPanel, evt.getPoint(), this.mainEditor));
   }
 
   private Rectangle updateToolRectangle(final Point editorPoint) {
@@ -1536,7 +1539,7 @@ public final class SpriteCorrectorMainFrame extends JFrame {
       rect = new Rectangle(editorPoint.x, editorPoint.y, 1, 1);
     } else {
       rect =
-              new Rectangle(editorPoint.x - (width >> 1), editorPoint.y - (width >> 1), width, width);
+          new Rectangle(editorPoint.x - (width >> 1), editorPoint.y - (width >> 1), width, width);
     }
 
     if (this.currentAbstractTool.get() == null) {
@@ -1656,7 +1659,7 @@ public final class SpriteCorrectorMainFrame extends JFrame {
 
   private void menuEditClearActionPerformed(java.awt.event.ActionEvent evt) {
     if (showConfirmDialog(this, "Clear ZX-Poly data?", "Confirmation",
-            JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
+        JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION) {
       this.mainEditor.clear();
     }
   }
@@ -1679,17 +1682,17 @@ public final class SpriteCorrectorMainFrame extends JFrame {
       if (fileChoolser.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
         try {
           final File thefile = ensureExtension(fileChoolser.getSelectedFile(),
-                  container.getComponent(SZEPlugin.class));
+              container.getComponent(SZEPlugin.class));
           container.getComponent(SZEPlugin.class)
-                  .writeTo(thefile, zxpolydata, makeCurrentSessionData());
+              .writeTo(thefile, zxpolydata, makeCurrentSessionData());
           this.mainEditor.setChanged(false);
           this.setTitle(thefile.getAbsolutePath());
           setCurrentSZEFile(thefile);
         } catch (Exception ex) {
           ex.printStackTrace();
           JOptionPane
-                  .showMessageDialog(this, "Error during operation [" + ex.getMessage() + ']', "Error",
-                          JOptionPane.ERROR_MESSAGE);
+              .showMessageDialog(this, "Error during operation [" + ex.getMessage() + ']', "Error",
+                  JOptionPane.ERROR_MESSAGE);
         }
       }
     }
@@ -1701,7 +1704,7 @@ public final class SpriteCorrectorMainFrame extends JFrame {
 
   private void menuEditCopyBaseToPlansActionPerformed(java.awt.event.ActionEvent evt) {
     if (showConfirmDialog(this, "Do you really want to copy base data to all ZX-Poly planes?",
-            "Confirmation", JOptionPane.YES_NO_OPTION) == JOptionPane.OK_OPTION) {
+        "Confirmation", JOptionPane.YES_NO_OPTION) == JOptionPane.OK_OPTION) {
       this.mainEditor.copyPlansFromBase();
     }
   }
@@ -1717,13 +1720,13 @@ public final class SpriteCorrectorMainFrame extends JFrame {
   private void menuSaveActionPerformed(java.awt.event.ActionEvent evt) {
     try {
       container.getComponent(SZEPlugin.class)
-              .writeTo(this.szeFile, this.mainEditor.getProcessingData(),
-                      makeCurrentSessionData());
+          .writeTo(this.szeFile, this.mainEditor.getProcessingData(),
+              makeCurrentSessionData());
       this.mainEditor.setChanged(false);
     } catch (Exception ex) {
       ex.printStackTrace();
       JOptionPane.showMessageDialog(this, "Can't save file for exception [" + ex.getMessage() + ']',
-              "Error", JOptionPane.ERROR_MESSAGE);
+          "Error", JOptionPane.ERROR_MESSAGE);
     }
   }
 
@@ -1731,7 +1734,7 @@ public final class SpriteCorrectorMainFrame extends JFrame {
     try {
       if (this.mainEditor.hasData()) {
         if (showConfirmDialog(this, "Do you really want to create new data?", "Confirmation",
-                JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
+            JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) {
           return;
         }
       }
@@ -1872,7 +1875,7 @@ public final class SpriteCorrectorMainFrame extends JFrame {
       this.scrollBarAddress.setEnabled(false);
     } else {
       this.scrollBarAddress
-              .setMaximum(Math.max(0, this.mainEditor.getProcessingData().length() - 32));
+          .setMaximum(Math.max(0, this.mainEditor.getProcessingData().length() - 32));
       this.scrollBarAddress.setEnabled(navigationEnabled);
       this.scrollBarAddress.setValue(this.mainEditor.getAddress());
       this.scrollBarAddress.setUnitIncrement(this.mainEditor.getColumns());

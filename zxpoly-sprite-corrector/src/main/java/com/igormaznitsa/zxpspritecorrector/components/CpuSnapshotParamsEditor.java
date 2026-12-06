@@ -68,6 +68,7 @@ public class CpuSnapshotParamsEditor extends JPanel {
   private final int snapshotVersion;
   private final byte[] snapshotHeader;
   private final Z80InZXPOutPlugin.Z80MainHeader mainSnapshotHeader;
+
   public CpuSnapshotParamsEditor(
       final ZXPolyData zxPolyData,
       final CpuRegProperties properties) throws IOException {

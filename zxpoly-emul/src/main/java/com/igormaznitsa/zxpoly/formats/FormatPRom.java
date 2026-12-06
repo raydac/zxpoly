@@ -84,7 +84,7 @@ public class FormatPRom extends Snapshot {
   @Override
   public boolean accept(final File f) {
     return f != null
-            && (f.isDirectory() || f.getName().toLowerCase(Locale.ENGLISH).endsWith(".prom"));
+        && (f.isDirectory() || f.getName().toLowerCase(Locale.ENGLISH).endsWith(".prom"));
   }
 
   @Override

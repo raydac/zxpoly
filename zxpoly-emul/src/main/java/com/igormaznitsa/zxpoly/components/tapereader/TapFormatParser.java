@@ -17,14 +17,13 @@
 
 package com.igormaznitsa.zxpoly.components.tapereader;
 
+import static java.util.Objects.requireNonNull;
+
 import com.igormaznitsa.jbbp.io.JBBPBitInputStream;
 import com.igormaznitsa.jbbp.io.JBBPByteOrder;
-
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-
-import static java.util.Objects.requireNonNull;
 
 public class TapFormatParser {
 

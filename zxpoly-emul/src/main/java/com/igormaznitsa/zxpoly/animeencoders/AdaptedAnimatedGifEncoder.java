@@ -2,7 +2,6 @@ package com.igormaznitsa.zxpoly.animeencoders;
 
 
 import com.igormaznitsa.zxpoly.utils.IntMap;
-
 import java.io.IOException;
 import java.io.OutputStream;
 import java.time.Duration;
@@ -48,8 +47,11 @@ final class AdaptedAnimatedGifEncoder {
   private int preparedFrameDelay;
   private boolean firstFrame;
 
-  public AdaptedAnimatedGifEncoder(final int imageWidth, final int imageHeight, final int[] globalPalette) {
-    if (globalPalette.length > 256) throw new IllegalArgumentException("Wrong size of palette");
+  public AdaptedAnimatedGifEncoder(final int imageWidth, final int imageHeight,
+                                   final int[] globalPalette) {
+    if (globalPalette.length > 256) {
+      throw new IllegalArgumentException("Wrong size of palette");
+    }
     this.width = imageWidth;
     this.height = imageHeight;
     this.globalRgbPalette = new int[256];
@@ -104,13 +106,15 @@ final class AdaptedAnimatedGifEncoder {
     final boolean foundDifference = findNewFrameIndexes(argb);
 
     if (this.firstFrame) {
-      System.arraycopy(this.newFrameIndexes, 0, this.preparedFrameIndexes, 0, this.preparedFrameIndexes.length);
+      System.arraycopy(this.newFrameIndexes, 0, this.preparedFrameIndexes, 0,
+          this.preparedFrameIndexes.length);
       this.preparedFrameDelay = this.delay;
       this.firstFrame = false;
     } else {
       if (foundDifference) {
         dropPreparedFrame();
-        System.arraycopy(this.newFrameIndexes, 0, this.preparedFrameIndexes, 0, this.preparedFrameIndexes.length);
+        System.arraycopy(this.newFrameIndexes, 0, this.preparedFrameIndexes, 0,
+            this.preparedFrameIndexes.length);
       } else {
         final int nextDelayValue = this.preparedFrameDelay + this.delay;
         if ((nextDelayValue & 0xFFFF_0000) != 0) {
@@ -174,7 +178,9 @@ final class AdaptedAnimatedGifEncoder {
    * OutputStream, the stream is not closed.
    */
   public void finish() throws IOException {
-    if (!this.started) throw new IllegalStateException("Not started yet");
+    if (!this.started) {
+      throw new IllegalStateException("Not started yet");
+    }
     this.started = false;
 
     this.dropPreparedFrame();
@@ -318,7 +324,8 @@ final class AdaptedAnimatedGifEncoder {
     // for the decompressor. Late addition: construct the table according to
     // file size for noticeable speed improvement on small files. Please direct
     // questions about this implementation to ames!jaw.
-    static final int[] masks = {0x0000, 0x0001, 0x0003, 0x0007, 0x000F, 0x001F, 0x003F, 0x007F, 0x00FF, 0x01FF,
+    static final int[] masks =
+        {0x0000, 0x0001, 0x0003, 0x0007, 0x000F, 0x001F, 0x003F, 0x007F, 0x00FF, 0x01FF,
             0x03FF, 0x07FF, 0x0FFF, 0x1FFF, 0x3FFF, 0x7FFF, 0xFFFF};
     private static final int EOF = -1;
     final int maxbits = BITS; // user settable max # bits/code
@@ -389,8 +396,9 @@ final class AdaptedAnimatedGifEncoder {
     // characters, flush the packet to disk.
     void char_out(byte c, OutputStream outs) throws IOException {
       accum[a_count++] = c;
-      if (a_count >= 254)
+      if (a_count >= 254) {
         flush_char(outs);
+      }
     }
 
     // Clear out the hash table
@@ -406,8 +414,9 @@ final class AdaptedAnimatedGifEncoder {
 
     // reset code table
     void cl_hash(int hsize) {
-      for (int i = 0; i < hsize; ++i)
+      for (int i = 0; i < hsize; ++i) {
         htab[i] = -1;
+      }
     }
 
     void compress(int init_bits, OutputStream outs) throws IOException {
@@ -436,8 +445,9 @@ final class AdaptedAnimatedGifEncoder {
       ent = nextPixel();
 
       hshift = 0;
-      for (fcode = hsize; fcode < 65536; fcode *= 2)
+      for (fcode = hsize; fcode < 65536; fcode *= 2) {
         ++hshift;
+      }
       hshift = 8 - hshift; // set hash code range bound
 
       hsize_reg = hsize;
@@ -456,11 +466,13 @@ final class AdaptedAnimatedGifEncoder {
         } else if (htab[i] >= 0) // non-empty slot
         {
           disp = hsize_reg - i; // secondary hash (after G. Knott)
-          if (i == 0)
+          if (i == 0) {
             disp = 1;
+          }
           do {
-            if ((i -= disp) < 0)
+            if ((i -= disp) < 0) {
               i += hsize_reg;
+            }
 
             if (htab[i] == fcode) {
               ent = codetab[i];
@@ -473,8 +485,9 @@ final class AdaptedAnimatedGifEncoder {
         if (free_ent < maxmaxcode) {
           codetab[i] = free_ent++; // code -> hashtable
           htab[i] = fcode;
-        } else
+        } else {
           cl_block(outs);
+        }
       }
       // Put out the final code.
       output(ent, outs);
@@ -510,8 +523,9 @@ final class AdaptedAnimatedGifEncoder {
     // Return the next pixel from the image
     // ----------------------------------------------------------------------------
     private int nextPixel() {
-      if (remaining == 0)
+      if (remaining == 0) {
         return EOF;
+      }
 
       --remaining;
 
@@ -523,10 +537,11 @@ final class AdaptedAnimatedGifEncoder {
     void output(int code, OutputStream outs) throws IOException {
       cur_accum &= masks[cur_bits];
 
-      if (cur_bits > 0)
+      if (cur_bits > 0) {
         cur_accum |= (code << cur_bits);
-      else
+      } else {
         cur_accum = code;
+      }
 
       cur_bits += n_bits;
 
@@ -544,10 +559,11 @@ final class AdaptedAnimatedGifEncoder {
           clear_flg = false;
         } else {
           ++n_bits;
-          if (n_bits == maxbits)
+          if (n_bits == maxbits) {
             maxcode = maxmaxcode;
-          else
+          } else {
             maxcode = MAXCODE(n_bits);
+          }
         }
       }
 

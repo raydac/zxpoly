@@ -43,7 +43,8 @@ public class AnimatedGifTunePanel extends javax.swing.JPanel {
   }
 
   public AnimGifOptions getValue() {
-    return new AnimGifOptions(this.textFieldFile.getText(), (Integer) this.spinnerFrameRate.getValue(), this.checkBoxRepeat.isSelected());
+    return new AnimGifOptions(this.textFieldFile.getText(),
+        (Integer) this.spinnerFrameRate.getValue(), this.checkBoxRepeat.isSelected());
   }
 
   private void initComponents() {
@@ -54,7 +55,8 @@ public class AnimatedGifTunePanel extends javax.swing.JPanel {
     jLabel1 = new javax.swing.JLabel();
     buttonChooseFile = new javax.swing.JButton();
     textFieldFile = new javax.swing.JTextField();
-    filler1 = new javax.swing.Box.Filler(new java.awt.Dimension(0, 0), new java.awt.Dimension(0, 0), new java.awt.Dimension(0, 32767));
+    filler1 = new javax.swing.Box.Filler(new java.awt.Dimension(0, 0), new java.awt.Dimension(0, 0),
+        new java.awt.Dimension(0, 32767));
     spinnerFrameRate = new javax.swing.JSpinner();
     labelRepeat = new javax.swing.JLabel();
 
@@ -89,7 +91,8 @@ public class AnimatedGifTunePanel extends javax.swing.JPanel {
     gridBagConstraints.insets = new java.awt.Insets(0, 0, 5, 0);
     add(jLabel1, gridBagConstraints);
 
-    buttonChooseFile.setIcon(new javax.swing.ImageIcon(getClass().getResource("/com/igormaznitsa/zxpoly/icons/disk.png"))); // NOI18N
+    buttonChooseFile.setIcon(new javax.swing.ImageIcon(
+        getClass().getResource("/com/igormaznitsa/zxpoly/icons/disk.png"))); // NOI18N
     buttonChooseFile.addActionListener(this::buttonChooseFileActionPerformed);
     gridBagConstraints = new java.awt.GridBagConstraints();
     gridBagConstraints.gridx = 2;

@@ -30,7 +30,7 @@ public class Spec256Arch {
   private static final Pattern BKG_PATTERN = Pattern.compile("^.*\\.b([0-9]{2})$");
   private static final Pattern PALETTE_PATTERN = Pattern.compile("^.*\\.p(al|[0-9]{2})$");
   private static final Pattern SNA_NAME_PATTERN =
-          Pattern.compile("([^/]*).sna$", Pattern.CASE_INSENSITIVE);
+      Pattern.compile("([^/]*).sna$", Pattern.CASE_INSENSITIVE);
   private final SNAParser parsedSna;
   private final byte[] xorData;
   private final List<Spec256GfxOrigPage> gfxRoms;
@@ -92,10 +92,10 @@ public class Spec256Arch {
             final byte[] read = readData(zipFile, entry);
             if (read.length > 0) {
               romPages.add(
-                      new Spec256GfxOrigPage(
-                              romPageIndex,
-                              romData.makeCopyPage(romPageIndex),
-                              copyOf(read, GFX_PAGE_SIZE)));
+                  new Spec256GfxOrigPage(
+                      romPageIndex,
+                      romData.makeCopyPage(romPageIndex),
+                      copyOf(read, GFX_PAGE_SIZE)));
             }
           } else {
             matcher = ROM_ROMNUM_PATTERN.matcher(name);
@@ -109,10 +109,10 @@ public class Spec256Arch {
                       throw new Error("Detected unexpected ROM page index: " + matcher.group(1));
                 };
                 romPages.add(
-                        new Spec256GfxOrigPage(
-                                romPageIndex,
-                                romData.makeCopyPage(romPageIndex),
-                                copyOf(read, GFX_PAGE_SIZE)));
+                    new Spec256GfxOrigPage(
+                        romPageIndex,
+                        romData.makeCopyPage(romPageIndex),
+                        copyOf(read, GFX_PAGE_SIZE)));
               }
             } else {
               matcher = GFn_PATTERN.matcher(name);
@@ -130,7 +130,7 @@ public class Spec256Arch {
                   }
                   final int pageIndex = Integer.parseInt(suffix);
                   ramPages.add(
-                          new Spec256GfxOrigPage(pageIndex, findRam(pageIndex, parsedSna), read));
+                      new Spec256GfxOrigPage(pageIndex, findRam(pageIndex, parsedSna), read));
                 }
               } else {
                 matcher = BKG_PATTERN.matcher(name);
@@ -183,19 +183,19 @@ public class Spec256Arch {
       final byte[] gfxRam5 = copyOfRange(foundGfxSnapshot, 0, GFX_PAGE_SIZE);
       final byte[] gfxRam2 = copyOfRange(foundGfxSnapshot, GFX_PAGE_SIZE, GFX_PAGE_SIZE * 2);
       final byte[] gfxRamTop =
-              copyOfRange(foundGfxSnapshot, GFX_PAGE_SIZE * 2, GFX_PAGE_SIZE * 3);
+          copyOfRange(foundGfxSnapshot, GFX_PAGE_SIZE * 2, GFX_PAGE_SIZE * 3);
 
       if (ramPages.stream().noneMatch(x -> x.getPageIndex() == 5)) {
         ramPages.add(
-                new Spec256GfxOrigPage(5, findRam(5, parsedSna), gfxRam5));
+            new Spec256GfxOrigPage(5, findRam(5, parsedSna), gfxRam5));
       }
       if (ramPages.stream().noneMatch(x -> x.getPageIndex() == 2)) {
         ramPages.add(
-                new Spec256GfxOrigPage(2, findRam(2, parsedSna), gfxRam2));
+            new Spec256GfxOrigPage(2, findRam(2, parsedSna), gfxRam2));
       }
       if (ramPages.stream().noneMatch(x -> x.getPageIndex() == topRamPageIndex)) {
         ramPages.add(new Spec256GfxOrigPage(topRamPageIndex,
-                findRam(topRamPageIndex, parsedSna), gfxRamTop));
+            findRam(topRamPageIndex, parsedSna), gfxRamTop));
       }
 
       this.gfxRamPages = Collections.unmodifiableList(ramPages);
@@ -227,8 +227,8 @@ public class Spec256Arch {
           String parsedSnaName = matcher.group(1);
           final byte[] snaFileBody = readData(zipFile, entry);
           return new FoundSna(
-                  parsedSnaName,
-                  snaFileBody,
+              parsedSnaName,
+              snaFileBody,
               new SNAParser().read(
                   new JBBPBitInputStream(new ByteArrayInputStream(snaFileBody), false))
           );
@@ -255,7 +255,7 @@ public class Spec256Arch {
         if (pageIndex == topPageIndex) {
           return copyOfRange(parsedSna.ramdump, 0x8000, 0xC000);
         } else {
-          final int[] pages = new int[]{0, 1, 2, 3, 4, 5, 6, 7};
+          final int[] pages = new int[] {0, 1, 2, 3, 4, 5, 6, 7};
           pages[5] = -1;
           pages[2] = -1;
           pages[topPageIndex] = -1;
@@ -276,7 +276,7 @@ public class Spec256Arch {
   }
 
   static byte[] readData(final ZipFile file, final ZipArchiveEntry entry)
-          throws IOException {
+      throws IOException {
     final byte[] result = new byte[(int) entry.getSize()];
     final int size = readFully(file.getInputStream(entry), result);
     if (size != result.length) {

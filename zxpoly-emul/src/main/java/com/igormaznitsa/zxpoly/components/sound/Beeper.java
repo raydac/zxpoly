@@ -145,12 +145,12 @@ public final class Beeper {
     }
   }
 
-  public void setChannelValue(final int channel, final int level256) {
-    this.channels[channel] = level256 & 0xFF;
-  }
-
   private static boolean isAssignedWavWriter(final IWavWriter writer) {
     return writer != null && writer != NULL_WAV;
+  }
+
+  public void setChannelValue(final int channel, final int level256) {
+    this.channels[channel] = level256 & 0xFF;
   }
 
   public boolean hasActiveWavFile() {

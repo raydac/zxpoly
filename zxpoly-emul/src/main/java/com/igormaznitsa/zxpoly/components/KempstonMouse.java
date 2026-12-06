@@ -18,19 +18,21 @@
 package com.igormaznitsa.zxpoly.components;
 
 import com.igormaznitsa.zxpoly.components.video.VideoController;
-
-import javax.swing.*;
-import java.awt.*;
+import java.awt.AWTException;
+import java.awt.Point;
+import java.awt.Robot;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.swing.SwingUtilities;
 
 public final class KempstonMouse extends MouseAdapter implements IoDevice {
 
   private static final int MOUSE_BUTTON_LEFT = 1;
   private static final int MOUSE_BUTTON_RIGHT = 2;
   private static final int MOUSE_BUTTON_CENTRAL = 4;
-  private static final int MOUSE_BUTTONS_NON_ACTIVE = MOUSE_BUTTON_LEFT | MOUSE_BUTTON_RIGHT | MOUSE_BUTTON_CENTRAL;
+  private static final int MOUSE_BUTTONS_NON_ACTIVE =
+      MOUSE_BUTTON_LEFT | MOUSE_BUTTON_RIGHT | MOUSE_BUTTON_CENTRAL;
 
   private final Motherboard board;
   private final AtomicInteger coordX = new AtomicInteger(38);
@@ -92,7 +94,8 @@ public final class KempstonMouse extends MouseAdapter implements IoDevice {
   }
 
   @Override
-  public void preStep(int frameTiStates, boolean signalReset, boolean tstatesIntReached, boolean wallclockInt) {
+  public void preStep(int frameTiStates, boolean signalReset, boolean tstatesIntReached,
+                      boolean wallclockInt) {
     if (signalReset) {
       this.coordX.set(128);
       this.coordY.set(86);

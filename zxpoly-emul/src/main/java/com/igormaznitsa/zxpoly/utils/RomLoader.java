@@ -18,6 +18,21 @@
 package com.igormaznitsa.zxpoly.utils;
 
 import com.igormaznitsa.zxpoly.components.RomData;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.security.KeyManagementException;
+import java.security.NoSuchAlgorithmException;
+import java.security.cert.CertificateException;
+import java.security.cert.X509Certificate;
+import java.util.Locale;
+import java.util.Set;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
 import org.apache.commons.compress.archivers.ArchiveEntry;
 import org.apache.commons.compress.archivers.ArchiveInputStream;
 import org.apache.commons.compress.archivers.ar.ArArchiveInputStream;
@@ -46,22 +61,6 @@ import org.apache.http.impl.client.HttpClientBuilder;
 import org.apache.http.impl.conn.BasicHttpClientConnectionManager;
 import org.apache.http.protocol.HttpContext;
 
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.TrustManager;
-import javax.net.ssl.X509TrustManager;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.security.KeyManagementException;
-import java.security.NoSuchAlgorithmException;
-import java.security.cert.CertificateException;
-import java.security.cert.X509Certificate;
-import java.util.Locale;
-import java.util.Set;
-
 public class RomLoader {
 
   public RomLoader() {
@@ -83,52 +82,52 @@ public class RomLoader {
 
       @Override
       public void checkClientTrusted(final X509Certificate[] arg0, final String arg1)
-              throws CertificateException {
+          throws CertificateException {
       }
 
       @Override
       public void checkServerTrusted(final X509Certificate[] arg0, String arg1)
-              throws CertificateException {
+          throws CertificateException {
       }
     };
     try {
-      sslcontext.init(null, new TrustManager[]{tm}, null);
+      sslcontext.init(null, new TrustManager[] {tm}, null);
     } catch (KeyManagementException ex) {
       throw new IOException("Can't init ssl context: " + ex.getMessage());
     }
 
     final SSLConnectionSocketFactory sslfactory =
-            new SSLConnectionSocketFactory(sslcontext, NoopHostnameVerifier.INSTANCE);
+        new SSLConnectionSocketFactory(sslcontext, NoopHostnameVerifier.INSTANCE);
     final Registry<ConnectionSocketFactory> registry =
-            RegistryBuilder.<ConnectionSocketFactory>create()
-                    .register("https", sslfactory)
-                    .register("http", new PlainConnectionSocketFactory())
-                    .build();
+        RegistryBuilder.<ConnectionSocketFactory>create()
+            .register("https", sslfactory)
+            .register("http", new PlainConnectionSocketFactory())
+            .build();
 
     final HttpClient client = HttpClientBuilder.create()
-            .setUserAgent("zx-poly-emulator/2.0")
-            .disableCookieManagement()
-            .setConnectionManager(new BasicHttpClientConnectionManager(registry))
-            .setSSLSocketFactory(sslfactory)
-            .setSSLContext(sslcontext)
-            .build();
+        .setUserAgent("zx-poly-emulator/2.0")
+        .disableCookieManagement()
+        .setConnectionManager(new BasicHttpClientConnectionManager(registry))
+        .setSSLSocketFactory(sslfactory)
+        .setSSLContext(sslcontext)
+        .build();
 
     final HttpContext context = HttpClientContext.create();
     final HttpGet get = new HttpGet(url);
     get.setConfig(RequestConfig.copy(RequestConfig.DEFAULT)
-            .setAuthenticationEnabled(false)
-            .setRedirectsEnabled(true)
-            .setRelativeRedirectsAllowed(true)
-            .setConnectTimeout(2000)
-            .setSocketTimeout(2000)
-            .build());
+        .setAuthenticationEnabled(false)
+        .setRedirectsEnabled(true)
+        .setRelativeRedirectsAllowed(true)
+        .setConnectTimeout(2000)
+        .setSocketTimeout(2000)
+        .build());
     final HttpResponse response = client.execute(get, context);
 
     if (response.getStatusLine().getStatusCode() == HttpStatus.SC_OK) {
       final HttpEntity entity = response.getEntity();
       try (final InputStream in = entity.getContent()) {
         return entity.getContentLength() < 0L ? IOUtils.toByteArray(in) :
-                IOUtils.toByteArray(in, entity.getContentLength());
+            IOUtils.toByteArray(in, entity.getContentLength());
       }
     } else {
       throw new IOException("Can't download from http '" + url + "' code [" + url + ']');
@@ -152,7 +151,7 @@ public class RomLoader {
           return out.toByteArray();
         } else {
           throw new IOException(
-                  "Can't load file 'ftp://" + host + path + "\' status=" + client.getReplyCode());
+              "Can't load file 'ftp://" + host + path + "\' status=" + client.getReplyCode());
         }
       } finally {
         client.disconnect();
@@ -163,21 +162,32 @@ public class RomLoader {
     }
   }
 
-  private static RomData extractFromTarGz(final String url, final Set<String> rom48names, final Set<String> rom128names, final Set<String> trdosNames, final byte[] archive) throws IOException {
-    try (final ArchiveInputStream archiveStream = new TarArchiveInputStream(new GzipCompressorInputStream(new ByteArrayInputStream(archive)))) {
+  private static RomData extractFromTarGz(final String url, final Set<String> rom48names,
+                                          final Set<String> rom128names,
+                                          final Set<String> trdosNames, final byte[] archive)
+      throws IOException {
+    try (final ArchiveInputStream archiveStream = new TarArchiveInputStream(
+        new GzipCompressorInputStream(new ByteArrayInputStream(archive)))) {
       return extractFromArchive(url, rom48names, rom128names, trdosNames, archiveStream);
     }
   }
 
-  private static RomData extractFromTarXz(final String url, final Set<String> rom48names, final Set<String> rom128names, final Set<String> trdosNames, final byte[] archive) throws IOException {
-    try (final ArchiveInputStream archiveStream = new TarArchiveInputStream(new XZCompressorInputStream(new ByteArrayInputStream(archive)))) {
+  private static RomData extractFromTarXz(final String url, final Set<String> rom48names,
+                                          final Set<String> rom128names,
+                                          final Set<String> trdosNames, final byte[] archive)
+      throws IOException {
+    try (final ArchiveInputStream archiveStream = new TarArchiveInputStream(
+        new XZCompressorInputStream(new ByteArrayInputStream(archive)))) {
       return extractFromArchive(url, rom48names, rom128names, trdosNames, archiveStream);
     }
   }
 
-  private static RomData extractFromDeb(final String url, final Set<String> rom48names, final Set<String> rom128names, final Set<String> trdosNames, final byte[] archive) throws IOException {
+  private static RomData extractFromDeb(final String url, final Set<String> rom48names,
+                                        final Set<String> rom128names, final Set<String> trdosNames,
+                                        final byte[] archive) throws IOException {
     byte[] data = null;
-    try (final ArchiveInputStream archiveStream = new ArArchiveInputStream(new ByteArrayInputStream(archive))) {
+    try (final ArchiveInputStream archiveStream = new ArArchiveInputStream(
+        new ByteArrayInputStream(archive))) {
       while (!Thread.currentThread().isInterrupted()) {
         final ArchiveEntry entry = archiveStream.getNextEntry();
         if (entry == null) {
@@ -201,13 +211,20 @@ public class RomLoader {
     }
   }
 
-  private static RomData extractFromZip(final String url, final Set<String> rom48names, final Set<String> rom128names, final Set<String> trdosNames, final byte[] archive) throws IOException {
-    try (final ArchiveInputStream archiveStream = new ZipArchiveInputStream(new ByteArrayInputStream(archive))) {
+  private static RomData extractFromZip(final String url, final Set<String> rom48names,
+                                        final Set<String> rom128names, final Set<String> trdosNames,
+                                        final byte[] archive) throws IOException {
+    try (final ArchiveInputStream archiveStream = new ZipArchiveInputStream(
+        new ByteArrayInputStream(archive))) {
       return extractFromArchive(url, rom48names, rom128names, trdosNames, archiveStream);
     }
   }
 
-  private static RomData extractFromArchive(final String url, final Set<String> rom48names, final Set<String> rom128names, final Set<String> trdosNames, final ArchiveInputStream archiveStream) throws IOException {
+  private static RomData extractFromArchive(final String url, final Set<String> rom48names,
+                                            final Set<String> rom128names,
+                                            final Set<String> trdosNames,
+                                            final ArchiveInputStream archiveStream)
+      throws IOException {
     byte[] rom48 = null;
     byte[] rom128 = null;
     byte[] romTrDos = null;
@@ -222,7 +239,8 @@ public class RomLoader {
         continue;
       }
 
-      String normalizedEntryName = entry.getName().trim().toLowerCase(Locale.ENGLISH).replace('\\', '/');
+      String normalizedEntryName =
+          entry.getName().trim().toLowerCase(Locale.ENGLISH).replace('\\', '/');
 
       final int lastFolderChar = normalizedEntryName.lastIndexOf('/');
       if (lastFolderChar >= 0) {
@@ -268,7 +286,9 @@ public class RomLoader {
     }
   }
 
-  public static RomData getROMFrom(final String url, final Set<String> rom48names, final Set<String> rom128names, final Set<String> trdosNames) throws IOException {
+  public static RomData getROMFrom(final String url, final Set<String> rom48names,
+                                   final Set<String> rom128names, final Set<String> trdosNames)
+      throws IOException {
     final URI uri;
     try {
       uri = new URI(url);

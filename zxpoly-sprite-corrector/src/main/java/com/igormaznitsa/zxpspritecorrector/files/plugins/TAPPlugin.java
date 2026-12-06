@@ -39,12 +39,11 @@ import org.apache.commons.io.FilenameUtils;
 
 public class TAPPlugin extends AbstractFilePlugin {
 
-  private static final String DESCRIPTION = "ZX Tape image";
-
   public static final JBBPParser TAP_FILE_PARSER = JBBPParser
       .prepare("tapblocks [_]{ <ushort len; byte flag; byte [len-2] data; byte checksum;}");
   public static final JBBPParser HEADER_PARSER = JBBPParser
       .prepare("byte type; byte [10] name; <ushort length; <ushort param1; <ushort param2;");
+  private static final String DESCRIPTION = "ZX Tape image";
 
   public TAPPlugin() {
     super();
@@ -157,7 +156,8 @@ public class TAPPlugin extends AbstractFilePlugin {
   }
 
   @Override
-  public ReadResult readFrom(final String name, final byte[] dataArray, final int index) throws IOException {
+  public ReadResult readFrom(final String name, final byte[] dataArray, final int index)
+      throws IOException {
     JBBPBitInputStream in = new JBBPBitInputStream(new ByteArrayInputStream(dataArray), false);
     try {
       int currentIndex = 0;
@@ -252,8 +252,9 @@ public class TAPPlugin extends AbstractFilePlugin {
     }
 
     final int saveAsSeparateFiles = JOptionPane
-            .showConfirmDialog(this.spriteCorrectorMainFrame, "Save each block as separated file?", "Separate files",
-                    JOptionPane.YES_NO_CANCEL_OPTION);
+        .showConfirmDialog(this.spriteCorrectorMainFrame, "Save each block as separated file?",
+            "Separate files",
+            JOptionPane.YES_NO_CANCEL_OPTION);
     if (saveAsSeparateFiles == JOptionPane.CANCEL_OPTION) {
       return;
     }
@@ -263,13 +264,13 @@ public class TAPPlugin extends AbstractFilePlugin {
     if (saveAsSeparateFiles == JOptionPane.YES_OPTION) {
 
       final FileNameDialog fileNameDialog =
-              new FileNameDialog(this.spriteCorrectorMainFrame, "Saving as separated files",
-                      new String[]{addNumberToFileName(baseName, 0),
-                              addNumberToFileName(baseName, 1), addNumberToFileName(baseName, 2),
-                              addNumberToFileName(baseName, 3)},
-                      new String[]{prepareNameForTAP(baseZXName, 0), prepareNameForTAP(baseZXName, 1),
-                              prepareNameForTAP(baseZXName, 2), prepareNameForTAP(baseZXName, 3)},
-                      null);
+          new FileNameDialog(this.spriteCorrectorMainFrame, "Saving as separated files",
+              new String[] {addNumberToFileName(baseName, 0),
+                  addNumberToFileName(baseName, 1), addNumberToFileName(baseName, 2),
+                  addNumberToFileName(baseName, 3)},
+              new String[] {prepareNameForTAP(baseZXName, 0), prepareNameForTAP(baseZXName, 1),
+                  prepareNameForTAP(baseZXName, 2), prepareNameForTAP(baseZXName, 3)},
+              null);
       fileNameDialog.setVisible(true);
       if (fileNameDialog.approved()) {
         final String[] fileNames = fileNameDialog.getFileName();
@@ -290,10 +291,10 @@ public class TAPPlugin extends AbstractFilePlugin {
       }
     } else {
       final FileNameDialog fileNameDialog =
-              new FileNameDialog(this.spriteCorrectorMainFrame, "Save as " + baseName, null,
-                      new String[]{prepareNameForTAP(baseZXName, 0), prepareNameForTAP(baseZXName, 1),
-                              prepareNameForTAP(baseZXName, 2), prepareNameForTAP(baseZXName, 3)},
-                      null);
+          new FileNameDialog(this.spriteCorrectorMainFrame, "Save as " + baseName, null,
+              new String[] {prepareNameForTAP(baseZXName, 0), prepareNameForTAP(baseZXName, 1),
+                  prepareNameForTAP(baseZXName, 2), prepareNameForTAP(baseZXName, 3)},
+              null);
       fileNameDialog.setVisible(true);
       if (fileNameDialog.approved()) {
         final String[] zxNames = fileNameDialog.getZxName();

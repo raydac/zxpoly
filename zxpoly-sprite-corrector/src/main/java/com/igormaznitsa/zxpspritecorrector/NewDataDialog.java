@@ -21,8 +21,7 @@ import com.igormaznitsa.zxpspritecorrector.components.ZXPolyData;
 import com.igormaznitsa.zxpspritecorrector.files.Info;
 import com.igormaznitsa.zxpspritecorrector.files.plugins.AbstractFilePlugin;
 import com.igormaznitsa.zxpspritecorrector.files.plugins.SCRPlugin;
-
-import javax.swing.*;
+import javax.swing.SpinnerNumberModel;
 
 public final class NewDataDialog extends javax.swing.JDialog {
 
@@ -128,7 +127,7 @@ public final class NewDataDialog extends javax.swing.JDialog {
     final int len = ((Integer) spinnerSize.getValue());
     this.result = new AbstractFilePlugin.ReadResult(
         new ZXPolyData(new Info("Undefined", '$', 0x4000, len, 0, true),
-                frame.getPico().getComponent(SCRPlugin.class), new byte[len]), null);
+            frame.getPico().getComponent(SCRPlugin.class), new byte[len]), null);
     dispose();
   }//GEN-LAST:event_buttonOkActionPerformed
 

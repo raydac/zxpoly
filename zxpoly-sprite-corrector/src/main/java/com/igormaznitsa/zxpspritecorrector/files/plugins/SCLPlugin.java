@@ -39,10 +39,9 @@ import java.util.Locale;
 
 public class SCLPlugin extends AbstractFilePlugin {
 
-  private static final String DESCRIPTION = "TR-Dos SCL disk image";
-
   public static final JBBPParser CATALOG_PARSER = JBBPParser
       .prepare("byte [8] name; ubyte type; <ushort start; <ushort length; ubyte sectors;");
+  private static final String DESCRIPTION = "TR-Dos SCL disk image";
 
   public SCLPlugin() {
     super();
@@ -99,7 +98,8 @@ public class SCLPlugin extends AbstractFilePlugin {
   }
 
   @Override
-  public ReadResult readFrom(final String name, final byte[] dataArray, final int index) throws IOException {
+  public ReadResult readFrom(final String name, final byte[] dataArray, final int index)
+      throws IOException {
     final List<SCLCatalogItem> list = new ArrayList<>();
     final JBBPBitInputStream in =
         new JBBPBitInputStream(new ByteArrayInputStream(dataArray), false);
@@ -123,8 +123,8 @@ public class SCLPlugin extends AbstractFilePlugin {
         }
         final long offset = in.getCounter();
         return new ReadResult(new ZXPolyData(
-                new Info(itemToRead.name, itemToRead.type, itemToRead.start, itemToRead.length,
-                        (int) offset, true), this, in.readByteArray(itemToRead.sectors * 256)), null);
+            new Info(itemToRead.name, itemToRead.type, itemToRead.start, itemToRead.length,
+                (int) offset, true), this, in.readByteArray(itemToRead.sectors * 256)), null);
 
       } else {
         throw new IllegalArgumentException("It's not a SCl file");
@@ -155,8 +155,9 @@ public class SCLPlugin extends AbstractFilePlugin {
     final char type = data.getInfo().getType();
 
     final FileNameDialog fileNameDialog =
-            new FileNameDialog(this.spriteCorrectorMainFrame, "SCL file " + file.getName(), null, zxFileName,
-                    new char[]{type, type, type, type});
+        new FileNameDialog(this.spriteCorrectorMainFrame, "SCL file " + file.getName(), null,
+            zxFileName,
+            new char[] {type, type, type, type});
     fileNameDialog.setVisible(true);
     if (fileNameDialog.approved()) {
       this.writeScl(file, data, List.of(fileNameDialog.getZxName()),
@@ -185,7 +186,8 @@ public class SCLPlugin extends AbstractFilePlugin {
   @Override
   public boolean accept(final File pathname) {
     return pathname != null
-        && (pathname.isDirectory() || pathname.getName().toLowerCase(Locale.ENGLISH).endsWith(".scl"));
+        &&
+        (pathname.isDirectory() || pathname.getName().toLowerCase(Locale.ENGLISH).endsWith(".scl"));
   }
 
   @Override

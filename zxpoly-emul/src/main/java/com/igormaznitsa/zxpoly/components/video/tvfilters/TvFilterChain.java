@@ -7,13 +7,13 @@ import java.awt.Color;
 
 public enum TvFilterChain {
   NONE("None", new TvFilter[0]),
-  GRAYSCALE("Grayscale", new TvFilter[]{TvFilterGrayscale.getInstance()}),
-  BLACKWHITE("Black & White", new TvFilter[]{TvFilterBlackWhite.getInstance()}),
-  OLDTV("Old TV Color", new TvFilter[]{TvFilterOldTv.getInstance()}),
+  GRAYSCALE("Grayscale", new TvFilter[] {TvFilterGrayscale.getInstance()}),
+  BLACKWHITE("Black & White", new TvFilter[] {TvFilterBlackWhite.getInstance()}),
+  OLDTV("Old TV Color", new TvFilter[] {TvFilterOldTv.getInstance()}),
   BWCRT("Old TV B&W", new TvFilter[] {TvFilterBwCrt.getInstance()}),
-  AMBERCRT("Old TV Amber", new TvFilter[]{TvFilterAmberCrt.getInstance()}),
-  GREENCRT("Old TV Green", new TvFilter[]{TvFilterGreenCrt.getInstance()}),
-  GAUSSIAN_BLUR("Gaussian blur", new TvFilter[]{TvFilterGaussian.getInstance()});
+  AMBERCRT("Old TV Amber", new TvFilter[] {TvFilterAmberCrt.getInstance()}),
+  GREENCRT("Old TV Green", new TvFilter[] {TvFilterGreenCrt.getInstance()}),
+  GAUSSIAN_BLUR("Gaussian blur", new TvFilter[] {TvFilterGaussian.getInstance()});
 
   private final String text;
   private final TvFilter[] filterChain;

@@ -72,6 +72,8 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
   private final byte[] ramPageTableCache;
   private final boolean trdosEnabled;
   private final TimingProfile timingProfile;
+  private final Lock gfxRomLock = new ReentrantLock();
+  private final Lock gfxRamLock = new ReentrantLock();
   private int intTiStatesCounter = -1;
   private int nmiTiStatesCounter = -1;
   private int lastM1Address;
@@ -85,8 +87,8 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
   private long mcyclesOfActivityBetweenInt;
   private volatile boolean trdosRomActive;
 
-
-  public ZxPolyModule(final TimingProfile timingProfile, final Motherboard board, final RomData romData, final int index) {
+  public ZxPolyModule(final TimingProfile timingProfile, final Motherboard board,
+                      final RomData romData, final int index) {
     this.timingProfile = timingProfile;
     this.romData.set(Objects.requireNonNull(romData));
     this.trdosEnabled = romData.isTrdosPresented();
@@ -121,11 +123,27 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
 
   private static int packAddress(final int address) {
     return ((address >> 1) & 0x1)
-            | ((address >> 1) & 0x2)
-            | ((address >> 5) & 0x4)
-            | ((address >> 8) & 0x8)
-            | ((address >> 10) & 0x10)
-            | ((address >> 9) & 0x20);
+        | ((address >> 1) & 0x2)
+        | ((address >> 5) & 0x4)
+        | ((address >> 8) & 0x8)
+        | ((address >> 10) & 0x10)
+        | ((address >> 9) & 0x20);
+  }
+
+  private static int resolveGfxRamOffset(final int valueAt7ffd, final int address) {
+    final int page;
+    final int offsetInPage;
+    if (address < 0x8000) {
+      page = 5;
+      offsetInPage = address - 0x4000;
+    } else if (address < 0xC000) {
+      page = 2;
+      offsetInPage = address - 0x8000;
+    } else {
+      page = valueAt7ffd & 7;
+      offsetInPage = address - 0xC000;
+    }
+    return (page * GFX_PAGE_SIZE) + (offsetInPage << 3);
   }
 
   public RomData getRomData() {
@@ -184,7 +202,7 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
             final int address = packAddress(this.lastM1Address);
 
             result = ((cpuState & Z80.SIGNAL_OUT_nHALT) == 0 ? ZXPOLY_rREG0_HALTMODE : 0)
-                    | (this.waitSignal ? ZXPOLY_rREG0_WAITMODE : 0) | (address << 2);
+                | (this.waitSignal ? ZXPOLY_rREG0_WAITMODE : 0) | (address << 2);
           } else {
             result = -1;
           }
@@ -206,7 +224,8 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
 
   public void setTrdosActive(final boolean active) {
     if (active && !this.trdosEnabled) {
-      throw new IllegalStateException("Can't activate TR-DOS mode because TR-DOS ROM not presented");
+      throw new IllegalStateException(
+          "Can't activate TR-DOS mode because TR-DOS ROM not presented");
     } else {
       this.trdosRomActive = active;
     }
@@ -216,8 +235,8 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
   public void writeIo(final ZxPolyModule module, final int port, final int value) {
     if (this.board.getBoardMode() == BoardMode.ZXPOLY) {
       if (this.board.isNotLockedPort3D00()
-              && module.moduleIndex <= this.moduleIndex
-              && !module.isTrdosActive()
+          && module.moduleIndex <= this.moduleIndex
+          && !module.isTrdosActive()
       ) {
         if (port == PORT_REG0) {
           this.zxPolyRegsWritten.set(0, value);
@@ -272,11 +291,11 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
   }
 
   public boolean step(
-          final BoardMode boardMode,
-          final boolean signalReset,
-          final boolean commonInt,
-          final boolean commonNmi,
-          final boolean resetStatistic
+      final BoardMode boardMode,
+      final boolean signalReset,
+      final boolean commonInt,
+      final boolean commonNmi,
+      final boolean resetStatistic
   ) {
     final boolean doInt;
     final boolean doNmi;
@@ -297,11 +316,12 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
         }
       } else {
         doInt = (!this.activeRegisterReading && this.registerReadingCounter <= 0) &&
-                ((!this.board.isNotLockedPort3D00() && commonInt) || this.localInt);
+            ((!this.board.isNotLockedPort3D00() && commonInt) || this.localInt);
       }
       this.localInt = false;
 
-      doNmi = commonNmi || ((this.zxPolyRegsWritten.get(1) & ZXPOLY_wREG1_DISABLE_NMI) == 0 && this.localNmi);
+      doNmi = commonNmi ||
+          ((this.zxPolyRegsWritten.get(1) & ZXPOLY_wREG1_DISABLE_NMI) == 0 && this.localNmi);
       this.localNmi = false;
     } else {
       this.localInt = false;
@@ -311,10 +331,10 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
     }
 
     this.intTiStatesCounter =
-            doInt && this.intTiStatesCounter < 0 ?
-                    this.timingProfile.tstatesInt : this.intTiStatesCounter;
+        doInt && this.intTiStatesCounter < 0 ?
+            this.timingProfile.tstatesInt : this.intTiStatesCounter;
     this.nmiTiStatesCounter = doNmi && this.nmiTiStatesCounter < 0 ?
-            this.timingProfile.tstatesNmi : this.nmiTiStatesCounter;
+        this.timingProfile.tstatesNmi : this.nmiTiStatesCounter;
 
     sigReset = signalReset || (this.localResetCounter > 0) ? 0 : Z80.SIGNAL_IN_nRESET;
     if (this.localResetCounter > 0) {
@@ -325,9 +345,11 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
 
     final int oldCpuState = this.cpu.getState();
     final int cpuBusSignals =
-            sigReset | sigWait
-                    | (this.intTiStatesCounter >= 0 && this.intTiStatesCounter <= this.timingProfile.tstatesInt ? 0 : Z80.SIGNAL_IN_nINT)
-                    | (this.nmiTiStatesCounter >= 0 && this.nmiTiStatesCounter <= this.timingProfile.tstatesNmi ? 0 : Z80.SIGNAL_IN_nNMI);
+        sigReset | sigWait
+            | (this.intTiStatesCounter >= 0 &&
+            this.intTiStatesCounter <= this.timingProfile.tstatesInt ? 0 : Z80.SIGNAL_IN_nINT)
+            | (this.nmiTiStatesCounter >= 0 &&
+            this.nmiTiStatesCounter <= this.timingProfile.tstatesNmi ? 0 : Z80.SIGNAL_IN_nNMI);
 
     this.cpu.step(this.moduleIndex, cpuBusSignals);
     final int spentTiStates = this.cpu.getStepTstates();
@@ -343,12 +365,14 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
     final int newCpuState = this.cpu.getState();
 
     final boolean isHaltDetected =
-            (newCpuState & Z80.SIGNAL_OUT_nHALT) == 0 && (oldCpuState & Z80.SIGNAL_OUT_nHALT) != 0;
+        (newCpuState & Z80.SIGNAL_OUT_nHALT) == 0 && (oldCpuState & Z80.SIGNAL_OUT_nHALT) != 0;
 
-    final boolean cpuIsActive = (sigWait | sigReset) == (Z80.SIGNAL_IN_nWAIT | Z80.SIGNAL_IN_nRESET) && !(isHaltDetected || doInt);
+    final boolean cpuIsActive =
+        (sigWait | sigReset) == (Z80.SIGNAL_IN_nWAIT | Z80.SIGNAL_IN_nRESET) &&
+            !(isHaltDetected || doInt);
 
     this.mcyclesOfActivityBetweenInt +=
-            cpuIsActive ? this.cpu.getStepTstates() : -15000L;
+        cpuIsActive ? this.cpu.getStepTstates() : -15000L;
     return isHaltDetected;
   }
 
@@ -357,7 +381,8 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
   }
 
   public boolean is48mode() {
-    return (this.port7FFD.get() & (PORTw_ZX128_LOCK | PORTw_ZX128_48ROM)) != (PORTw_ZX128_LOCK | PORTw_ZX128_48ROM);
+    return (this.port7FFD.get() & (PORTw_ZX128_LOCK | PORTw_ZX128_48ROM)) !=
+        (PORTw_ZX128_LOCK | PORTw_ZX128_48ROM);
   }
 
   public long readGfxVideo(final int videoOffset) {
@@ -424,8 +449,6 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
     return result;
   }
 
-  private final Lock gfxRomLock = new ReentrantLock();
-
   public byte[] makeCopyOfRomPage(final int page) {
     return this.romData.get().makeCopyPage(page);
   }
@@ -460,29 +483,13 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
     return readMemoryAddress(this.port7FFD.get(), this.trdosRomActive, address);
   }
 
-  private static int resolveGfxRamOffset(final int valueAt7ffd, final int address) {
-    final int page;
-    final int offsetInPage;
-    if (address < 0x8000) {
-      page = 5;
-      offsetInPage = address - 0x4000;
-    } else if (address < 0xC000) {
-      page = 2;
-      offsetInPage = address - 0x8000;
-    } else {
-      page = valueAt7ffd & 7;
-      offsetInPage = address - 0xC000;
-    }
-    return (page * GFX_PAGE_SIZE) + (offsetInPage << 3);
-  }
-
   @Override
   public byte readMemory(
-          final Z80 cpu,
-          final int ctx,
-          final int address,
-          final boolean m1,
-          final boolean cmdOrPrefix
+      final Z80 cpu,
+      final int ctx,
+      final int address,
+      final boolean m1,
+      final boolean cmdOrPrefix
   ) {
     final byte result;
 
@@ -507,7 +514,7 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
       case ZXPOLY: {
         if (m1 && this.board.isNotLockedPort3D00() && this.registerReadingCounter == 0) {
           final int moduleStopAddress =
-                  this.zxPolyRegsWritten.get(2) | (this.zxPolyRegsWritten.get(3) << 8);
+              this.zxPolyRegsWritten.get(2) | (this.zxPolyRegsWritten.get(3) << 8);
           this.stopAddressWait = address != 0 && address == moduleStopAddress;
         }
 
@@ -708,8 +715,6 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
     }
   }
 
-  private final Lock gfxRamLock = new ReentrantLock();
-
   public void writeHeapPage(final int heapPageIndex, final byte[] data) {
     if (data.length != 0x4000) {
       throw new IllegalArgumentException("Page size must be 0x4000:" + data.length);
@@ -781,14 +786,15 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
   }
 
   private byte readMemoryAddress(
-          final int valueAt7FFD,
-          final boolean trDosActive,
-          final int address) {
+      final int valueAt7FFD,
+      final boolean trDosActive,
+      final int address) {
     final int ramAddress = ramOffset2HeapAddress(valueAt7FFD, address);
 
     final byte result;
     if (address < 0x4000) {
-      if ((valueAt7FFD & PORTw_ZX128_ROMRAM) != 0 && this.board.getBoardMode() == BoardMode.ZXPOLY) {
+      if ((valueAt7FFD & PORTw_ZX128_ROMRAM) != 0 &&
+          this.board.getBoardMode() == BoardMode.ZXPOLY) {
         //RAM0
         result = (byte) this.board.readRam(this, ramAddress);
       } else {
@@ -796,7 +802,7 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
           result = (byte) this.romData.get().readAdress(address + 0x8000);
         } else {
           result =
-                  (byte) this.romData.get().readAdress(address + ((valueAt7FFD >> 4) & 1) * 0x4000);
+              (byte) this.romData.get().readAdress(address + ((valueAt7FFD >> 4) & 1) * 0x4000);
         }
       }
     } else {
@@ -988,13 +994,13 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
           readFromBus = false;
           final int reg0 = zxPolyRegsWritten.get(0);
           final int outForCpu0 =
-                  this.moduleIndex == this.board.getMappedCpuIndex() ? PORTr_ZXPOLY_IOFORCPU0 : 0;
+              this.moduleIndex == this.board.getMappedCpuIndex() ? PORTr_ZXPOLY_IOFORCPU0 : 0;
           final int memDisabled =
-                  (reg0 & ZXPOLY_wREG0_MEMWR_DISABLED) == 0 ? 0 : PORTr_ZXPOLY_MEMDISABLED;
+              (reg0 & ZXPOLY_wREG0_MEMWR_DISABLED) == 0 ? 0 : PORTr_ZXPOLY_MEMDISABLED;
           final int ioDisabled =
-                  (reg0 & ZXPOLY_wREG0_OUT_DISABLED) == 0 ? 0 : PORTr_ZXPOLY_IODISABLED;
+              (reg0 & ZXPOLY_wREG0_OUT_DISABLED) == 0 ? 0 : PORTr_ZXPOLY_IODISABLED;
           result = (byte) (this.moduleIndex | ((reg0 & 7) << 5) | outForCpu0 | memDisabled
-                  | ioDisabled);
+              | ioDisabled);
         }
       }
     }
@@ -1023,8 +1029,8 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
       if ((reg0 & ZXPOLY_wREG0_OUT_DISABLED) == 0 || port == PORTw_ZX128) {
         if (port == PORTw_ZX128) { // full port decode
           if (this.isMaster()
-                  && this.board.getMappedCpuIndex() != 0
-                  && (this.zxPolyRegsWritten.get(1) & ZXPOLY_wREG1_WRITE_MAPPED_IO_7FFD) != 0) {
+              && this.board.getMappedCpuIndex() != 0
+              && (this.zxPolyRegsWritten.get(1) & ZXPOLY_wREG1_WRITE_MAPPED_IO_7FFD) != 0) {
             this.board.writeBusIo(this, port, val);
           } else {
             write7FFD(val, false);
@@ -1062,7 +1068,8 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
   }
 
   @Override
-  public void preStep(final int frameTiStates, final boolean signalReset, final boolean tstatesIntReached,
+  public void preStep(final int frameTiStates, final boolean signalReset,
+                      final boolean tstatesIntReached,
                       boolean wallClockInt) {
     if (signalReset) {
       setStateForSystemReset();
@@ -1077,7 +1084,7 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
   private void prepareWaitSignal() {
     if (this.board.getBoardMode() == BoardMode.ZXPOLY) {
       this.waitSignal =
-              this.stopAddressWait || (this.moduleIndex != 0 && this.board.isSlaveModulesInWaitMode());
+          this.stopAddressWait || (this.moduleIndex != 0 && this.board.isSlaveModulesInWaitMode());
     } else {
       this.waitSignal = false;
     }

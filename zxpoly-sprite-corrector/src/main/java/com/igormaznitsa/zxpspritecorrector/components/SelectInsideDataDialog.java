@@ -101,22 +101,24 @@ public class SelectInsideDataDialog extends javax.swing.JDialog implements Table
     setDefaultCloseOperation(DISPOSE_ON_CLOSE);
 
     buttonCancel.setIcon(new ImageIcon(
-            requireNonNull(getClass().getResource("/com/igormaznitsa/zxpspritecorrector/icons/cross.png")))); // NOI18N
+        requireNonNull(getClass().getResource(
+            "/com/igormaznitsa/zxpspritecorrector/icons/cross.png")))); // NOI18N
     buttonCancel.setText("Cancel");
     buttonCancel.addActionListener(this::buttonCancelActionPerformed);
 
     buttonOk.setIcon(new ImageIcon(
-            requireNonNull(getClass().getResource("/com/igormaznitsa/zxpspritecorrector/icons/tick.png")))); // NOI18N
+        requireNonNull(getClass().getResource(
+            "/com/igormaznitsa/zxpspritecorrector/icons/tick.png")))); // NOI18N
     buttonOk.setText("Ok");
     buttonOk.addActionListener(this::buttonOkActionPerformed);
 
     itemTable.setModel(new DefaultTableModel(
-            new Object[][]{
+        new Object[][] {
 
-            },
-            new String[]{
+        },
+        new String[] {
 
-            }
+        }
     ));
     itemTable.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
     jScrollPane2.setViewportView(itemTable);
@@ -124,46 +126,46 @@ public class SelectInsideDataDialog extends javax.swing.JDialog implements Table
     GroupLayout layout = new GroupLayout(getContentPane());
     getContentPane().setLayout(layout);
     layout.setHorizontalGroup(
-            layout.createParallelGroup(LEADING)
+        layout.createParallelGroup(LEADING)
+            .addGroup(layout.createSequentialGroup()
+                .addContainerGap()
+                .addGroup(layout.createParallelGroup(LEADING)
                     .addGroup(layout.createSequentialGroup()
-                            .addContainerGap()
-                            .addGroup(layout.createParallelGroup(LEADING)
-                                    .addGroup(layout.createSequentialGroup()
-                                            .addGap(0, 127, Short.MAX_VALUE)
-                                            .addComponent(buttonOk)
-                                            .addPreferredGap(ComponentPlacement.RELATED)
-                                            .addComponent(buttonCancel))
-                                    .addComponent(jScrollPane2, TRAILING,
-                                            PREFERRED_SIZE, 0, Short.MAX_VALUE))
+                        .addGap(0, 127, Short.MAX_VALUE)
+                        .addComponent(buttonOk)
+                        .addPreferredGap(ComponentPlacement.RELATED)
+                        .addComponent(buttonCancel))
+                    .addComponent(jScrollPane2, TRAILING,
+                        PREFERRED_SIZE, 0, Short.MAX_VALUE))
                 .addContainerGap())
     );
 
     layout.linkSize(javax.swing.SwingConstants.HORIZONTAL, buttonCancel, buttonOk);
 
     layout.setVerticalGroup(
-            layout.createParallelGroup(LEADING)
-                    .addGroup(TRAILING, layout.createSequentialGroup()
-                            .addGap(13, 13, 13)
-                            .addComponent(jScrollPane2, DEFAULT_SIZE, 240,
-                                    Short.MAX_VALUE)
-                            .addGap(9, 9, 9)
-                            .addGroup(layout.createParallelGroup(BASELINE)
-                                    .addComponent(buttonCancel)
-                                    .addComponent(buttonOk))
-                            .addContainerGap())
+        layout.createParallelGroup(LEADING)
+            .addGroup(TRAILING, layout.createSequentialGroup()
+                .addGap(13, 13, 13)
+                .addComponent(jScrollPane2, DEFAULT_SIZE, 240,
+                    Short.MAX_VALUE)
+                .addGap(9, 9, 9)
+                .addGroup(layout.createParallelGroup(BASELINE)
+                    .addComponent(buttonCancel)
+                    .addComponent(buttonOk))
+                .addContainerGap())
     );
 
     pack();
   }
 
   private void buttonOkActionPerformed(
-          ActionEvent evt) {
+      ActionEvent evt) {
     this.result = this.itemTable.getSelectedRow();
     setVisible(false);
   }
 
   private void buttonCancelActionPerformed(
-          ActionEvent evt) {
+      ActionEvent evt) {
     this.result = -1;
     setVisible(false);
   }

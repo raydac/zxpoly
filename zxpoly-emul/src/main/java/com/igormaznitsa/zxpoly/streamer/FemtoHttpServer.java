@@ -37,9 +37,11 @@ public class FemtoHttpServer {
   private final AtomicReference<ServerSocket> serverSocket = new AtomicReference<>();
 
   private final Map<Socket, Thread> activeConnections = new ConcurrentHashMap<>();
-  private final Map<String, Consumer<FemtoHttpServer.HttpExchange>> contexts = new ConcurrentHashMap<>();
+  private final Map<String, Consumer<FemtoHttpServer.HttpExchange>> contexts =
+      new ConcurrentHashMap<>();
 
-  public FemtoHttpServer(final ExecutorService executorService, final InetSocketAddress socketAddress, final int backlog) {
+  public FemtoHttpServer(final ExecutorService executorService,
+                         final InetSocketAddress socketAddress, final int backlog) {
     this.executorService = Objects.requireNonNull(executorService);
     this.socketAddress = Objects.requireNonNull(socketAddress);
     this.backlog = backlog;
@@ -49,9 +51,13 @@ public class FemtoHttpServer {
     final StringBuilder result = new StringBuilder();
     while (!Thread.currentThread().isInterrupted()) {
       final int chr = in.read();
-      if (chr < 0) break;
+      if (chr < 0) {
+        break;
+      }
       if (Character.isISOControl(chr)) {
-        if (chr == '\n') break;
+        if (chr == '\n') {
+          break;
+        }
       } else {
         result.append((char) chr);
       }
@@ -61,15 +67,19 @@ public class FemtoHttpServer {
 
   public InetSocketAddress getAddress() {
     final ServerSocket mainSocket = this.serverSocket.get();
-    return mainSocket == null ? null : new InetSocketAddress(mainSocket.getInetAddress(), mainSocket.getLocalPort());
+    return mainSocket == null ? null :
+        new InetSocketAddress(mainSocket.getInetAddress(), mainSocket.getLocalPort());
   }
 
-  public void createContext(final String prefix, final Consumer<FemtoHttpServer.HttpExchange> handler) {
+  public void createContext(final String prefix,
+                            final Consumer<FemtoHttpServer.HttpExchange> handler) {
     this.contexts.put(prefix, Objects.requireNonNull(handler));
   }
 
   public void start() throws IOException {
-    final ServerSocket newServerSocket = new ServerSocket(this.socketAddress.getPort(), this.backlog, this.socketAddress.getAddress());
+    final ServerSocket newServerSocket =
+        new ServerSocket(this.socketAddress.getPort(), this.backlog,
+            this.socketAddress.getAddress());
     newServerSocket.setReuseAddress(true);
     newServerSocket.setSoTimeout(600000);
 
@@ -118,7 +128,9 @@ public class FemtoHttpServer {
       final Headers requestHeaders = new Headers();
       while (!Thread.currentThread().isInterrupted()) {
         final String headerLine = readLine(socketInputStream);
-        if (headerLine.isEmpty()) break;
+        if (headerLine.isEmpty()) {
+          break;
+        }
         requestHeaders.add(headerLine);
       }
 
@@ -146,7 +158,8 @@ public class FemtoHttpServer {
         LOGGER.info("Found '" + foundPath + "' context for path: " + stringPath);
         this.activeConnections.put(socket, Thread.currentThread());
         try {
-          final HttpExchange exchange = new HttpExchange(method, path, requestHeaders, socketInputStream, socketOutputStream);
+          final HttpExchange exchange =
+              new HttpExchange(method, path, requestHeaders, socketInputStream, socketOutputStream);
           foundConsumer.accept(exchange);
         } finally {
           this.activeConnections.remove(socket);
@@ -227,7 +240,8 @@ public class FemtoHttpServer {
     }
 
     public void add(final String header, final String value) {
-      map.computeIfAbsent(normalizeName(header), x -> new ArrayList<>()).add(Objects.requireNonNull(value));
+      map.computeIfAbsent(normalizeName(header), x -> new ArrayList<>())
+          .add(Objects.requireNonNull(value));
     }
 
     public void add(final String header, final long value) {
@@ -244,7 +258,9 @@ public class FemtoHttpServer {
     }
 
     public void add(final String headerLine) {
-      if (headerLine == null || headerLine.isEmpty()) return;
+      if (headerLine == null || headerLine.isEmpty()) {
+        return;
+      }
       final int delimiter = headerLine.indexOf(':');
       if (delimiter < 0) {
         this.add(normalizeName(headerLine), "");

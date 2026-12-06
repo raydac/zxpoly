@@ -24,9 +24,14 @@ public class TzxFile {
 
   public TzxFile(final InputStream inputStream) throws IOException {
     final JBBPBitInputStream jbbpBitInputStream = new JBBPBitInputStream(inputStream, false);
-    final String signature = new String(jbbpBitInputStream.readByteArray(7), StandardCharsets.ISO_8859_1);
-    if (!signature.equals("ZXTape!")) throw new IOException("TZX signature error: " + signature);
-    if (jbbpBitInputStream.readByte() != 0x1A) throw new IOException("TZX error end of text file marker");
+    final String signature =
+        new String(jbbpBitInputStream.readByteArray(7), StandardCharsets.ISO_8859_1);
+    if (!signature.equals("ZXTape!")) {
+      throw new IOException("TZX signature error: " + signature);
+    }
+    if (jbbpBitInputStream.readByte() != 0x1A) {
+      throw new IOException("TZX error end of text file marker");
+    }
     this.revisionMajor = jbbpBitInputStream.readByte();
     this.revisionMinor = jbbpBitInputStream.readByte();
 

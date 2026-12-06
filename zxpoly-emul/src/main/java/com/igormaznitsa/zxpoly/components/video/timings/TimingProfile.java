@@ -2,34 +2,34 @@ package com.igormaznitsa.zxpoly.components.video.timings;
 
 public enum TimingProfile {
   SPECTRUM48(
-          3_500_000,
+      3_500_000,
       14_336,
       32,
-          16,
-          8,
-          56,
-          56,
-          128,
-          24,
-          24,
-          24,
-          24,
+      16,
+      8,
+      56,
+      56,
+      128,
+      24,
+      24,
+      24,
+      24,
       new int[] {6, 5, 4, 3, 2, 1, 0, 0},
       4,
       4,
       false
   ),
   SPECTRUM128(
-          3_546_900,
+      3_546_900,
       14_362,
-          36,
-          16,
-          8,
-          55,
-          56,
-          128,
-          24,
-          24,
+      36,
+      16,
+      8,
+      55,
+      56,
+      128,
+      24,
+      24,
       28,
       24,
       new int[] {6, 5, 4, 3, 2, 1, 0, 0},
@@ -38,18 +38,18 @@ public enum TimingProfile {
       true
   ),
   PENTAGON128(
-          3_500_000,
+      3_500_000,
       17_988,
-          36,
-          16,
-          16,
-          64,
-          48,
-          128,
-          36,
-          16,
-          16,
-          28,
+      36,
+      16,
+      16,
+      64,
+      48,
+      128,
+      36,
+      16,
+      16,
+      28,
       new int[] {0, 0, 0, 0, 0, 0, 0, 0},
       1,
       1,
@@ -85,22 +85,22 @@ public enum TimingProfile {
   private final int[] borderRasterByCpuT;
 
   TimingProfile(
-          final int clockFreq,
-          final int tstatesIntToPaper,
-          final int tstatesInt,
-          final int tstatesNmi,
-          final int linesVsync,
-          final int linesBorderTop,
-          final int linesBorderBottom,
-          final int tstatesPerVideo,
-          final int tstatesPerBorderLeft,
-          final int tstatesPerHSync,
-          final int tstatesPerHBlank,
-          final int tstatesPerBorderRight,
-          final int[] contention,
-          final int borderHoldTstates,
-          final int borderOutDelay,
-          final boolean evenM1
+      final int clockFreq,
+      final int tstatesIntToPaper,
+      final int tstatesInt,
+      final int tstatesNmi,
+      final int linesVsync,
+      final int linesBorderTop,
+      final int linesBorderBottom,
+      final int tstatesPerVideo,
+      final int tstatesPerBorderLeft,
+      final int tstatesPerHSync,
+      final int tstatesPerHBlank,
+      final int tstatesPerBorderRight,
+      final int[] contention,
+      final int borderHoldTstates,
+      final int borderOutDelay,
+      final boolean evenM1
   ) {
     this.tstatesNmi = tstatesNmi;
     this.tstatesInt = tstatesInt;
@@ -112,7 +112,9 @@ public enum TimingProfile {
 
     this.linesPerVSync = linesVsync;
     this.scanLines = linesVsync + linesBorderTop + ZX_SCREEN_LINES + linesBorderBottom;
-    this.tstatesPerLine = tstatesPerVideo + tstatesPerBorderLeft + tstatesPerHSync + tstatesPerHBlank + tstatesPerBorderRight;
+    this.tstatesPerLine =
+        tstatesPerVideo + tstatesPerBorderLeft + tstatesPerHSync + tstatesPerHBlank +
+            tstatesPerBorderRight;
     this.tstatesFrame = this.tstatesPerLine * this.scanLines;
 
     this.tstatesPerVideo = tstatesPerVideo;
@@ -123,9 +125,11 @@ public enum TimingProfile {
     this.linesBorderBottom = linesBorderBottom;
     this.linesBorderTop = linesBorderTop;
 
-    this.doubleTstatesScreenWidth = (this.tstatesPerBorderLeft + this.tstatesPerVideo + this.tstatesPerBorderRight) << 1;
+    this.doubleTstatesScreenWidth =
+        (this.tstatesPerBorderLeft + this.tstatesPerVideo + this.tstatesPerBorderRight) << 1;
     this.displayRows = this.linesBorderTop + ZX_SCREEN_LINES + this.linesBorderBottom;
-    this.tstatesFirstPaperTact = this.tstatesPerHBlank + this.tstatesPerHSync + this.tstatesPerBorderLeft;
+    this.tstatesFirstPaperTact =
+        this.tstatesPerHBlank + this.tstatesPerHSync + this.tstatesPerBorderLeft;
     this.tstatesFirstPaperLine = this.linesPerVSync + this.linesBorderTop;
 
     final int ulaFirstPaper =
@@ -151,6 +155,15 @@ public enum TimingProfile {
     sx >>= 2;
     var vp = sx | (sy << 5);
     return (vp & 0x181F) | ((vp & 0x0700) >> 3) | ((vp & 0x00E0) << 3);
+  }
+
+  public static boolean isContendedAddress(final int address, final int port7FFD) {
+    final int pageStart = address & 0xC000;
+    return pageStart == 0x4000 || (pageStart == 0xC000 && (port7FFD & 1) != 0);
+  }
+
+  public static boolean isUlaPort(final int port) {
+    return (port & 1) == 0;
   }
 
   public int toRasterTstate(final int cpuTstate) {
@@ -199,7 +212,8 @@ public enum TimingProfile {
     final int line = shifted / this.tstatesPerLine;
     final int pix = shifted % this.tstatesPerLine;
 
-    if (line < this.tstatesFirstPaperLine || line >= (this.tstatesFirstPaperLine + ZX_SCREEN_LINES)) {
+    if (line < this.tstatesFirstPaperLine ||
+        line >= (this.tstatesFirstPaperLine + ZX_SCREEN_LINES)) {
       return 0;
     }
 
@@ -209,15 +223,6 @@ public enum TimingProfile {
     }
 
     return this.contention[scrPix % 8];
-  }
-
-  public static boolean isContendedAddress(final int address, final int port7FFD) {
-    final int pageStart = address & 0xC000;
-    return pageStart == 0x4000 || (pageStart == 0xC000 && (port7FFD & 1) != 0);
-  }
-
-  public static boolean isUlaPort(final int port) {
-    return (port & 1) == 0;
   }
 
   public int contentionAt(final int cpuTstate) {
@@ -290,11 +295,15 @@ public enum TimingProfile {
     int resultUlaAddressPixel = 0;
     int resultLineOffset = 0;
 
-    if ((line >= (this.tstatesFirstPaperLine - this.linesBorderTop)) && (line < (this.tstatesFirstPaperLine + ZX_SCREEN_LINES + this.linesBorderBottom)) &&
-            (pix >= (this.tstatesFirstPaperTact - this.tstatesPerBorderLeft)) && (pix < (this.tstatesFirstPaperTact + this.tstatesPerVideo + this.tstatesPerBorderRight))) {
+    if ((line >= (this.tstatesFirstPaperLine - this.linesBorderTop)) &&
+        (line < (this.tstatesFirstPaperLine + ZX_SCREEN_LINES + this.linesBorderBottom)) &&
+        (pix >= (this.tstatesFirstPaperTact - this.tstatesPerBorderLeft)) &&
+        (pix < (this.tstatesFirstPaperTact + this.tstatesPerVideo + this.tstatesPerBorderRight))) {
       // visibleArea (vertical)
-      if ((line >= this.tstatesFirstPaperLine) && (line < (this.tstatesFirstPaperLine + ZX_SCREEN_LINES)) &&
-              (pix >= this.tstatesFirstPaperTact) && (pix < (this.tstatesFirstPaperTact + this.tstatesPerVideo))) {
+      if ((line >= this.tstatesFirstPaperLine) &&
+          (line < (this.tstatesFirstPaperLine + ZX_SCREEN_LINES)) &&
+          (pix >= this.tstatesFirstPaperTact) &&
+          (pix < (this.tstatesFirstPaperTact + this.tstatesPerVideo))) {
         // pixel area
         switch (scrPix & 7) {
           case 0:
@@ -339,14 +348,16 @@ public enum TimingProfile {
             resultUlaAddressAttribute = calcAddressAttribute(scrPix + 1, scrLin);
             break;
         }
-      } else if ((line >= this.tstatesFirstPaperLine) && (line < (this.tstatesFirstPaperLine + ZX_SCREEN_LINES)) &&
-              (pix == (this.tstatesFirstPaperTact - 2)))  // border & fetch B1
+      } else if ((line >= this.tstatesFirstPaperLine) &&
+          (line < (this.tstatesFirstPaperLine + ZX_SCREEN_LINES)) &&
+          (pix == (this.tstatesFirstPaperTact - 2)))  // border & fetch B1
       {
         resultUlaAction = UlaTact.TYPE_BORDER_FETCH_B1; // border & fetch B1
         // +2 = prefetch!
         resultUlaAddressPixel = calcAddressPixelSource(scrPix + 2, scrLin);
-      } else if ((line >= this.tstatesFirstPaperLine) && (line < (this.tstatesFirstPaperLine + ZX_SCREEN_LINES)) &&
-              (pix == (this.tstatesFirstPaperTact - 1)))  // border & fetch A1
+      } else if ((line >= this.tstatesFirstPaperLine) &&
+          (line < (this.tstatesFirstPaperLine + ZX_SCREEN_LINES)) &&
+          (pix == (this.tstatesFirstPaperTact - 1)))  // border & fetch A1
       {
         resultUlaAction = UlaTact.TYPE_BORDER_FETCH_A1; // border & fetch A1
         // +1 = prefetch!
@@ -360,10 +371,10 @@ public enum TimingProfile {
       resultLineOffset = wy * pitchWidth + wx;
     }
     return new UlaTact(
-            resultUlaAction,
-            resultLineOffset,
-            resultUlaAddressPixel,
-            resultUlaAddressAttribute,
+        resultUlaAction,
+        resultLineOffset,
+        resultUlaAddressPixel,
+        resultUlaAddressAttribute,
         this.contentionByCpuT[item]);
   }
 

@@ -1,6 +1,12 @@
 package com.igormaznitsa.zxpoly.components.tapereader;
 
-import java.io.*;
+import java.io.BufferedOutputStream;
+import java.io.DataOutput;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.util.Objects;
 
 public final class WriterWav {
@@ -11,6 +17,7 @@ public final class WriterWav {
   private boolean headerExpected = true;
   private int offsetRiffLength;
   private int offsetDataLength;
+
   public WriterWav(final OutputStream stream) {
     this.stream = Objects.requireNonNull(stream);
   }
@@ -26,8 +33,8 @@ public final class WriterWav {
   private WriterWav writeInt(final int value) throws IOException {
     this.write(value);
     return this.write(value >> 8)
-            .write(value >> 16)
-            .write(value >> 24);
+        .write(value >> 16)
+        .write(value >> 24);
   }
 
   private WriterWav writeShort(final int value) throws IOException {
@@ -48,13 +55,13 @@ public final class WriterWav {
   }
 
   public WriterWav header(
-          final int audioFormat,
-          final int numChannels,
-          final int sampleRate,
-          final int byteRate,
-          final int blockAlign,
-          final int bitsPerSample,
-          final int... extraParams
+      final int audioFormat,
+      final int numChannels,
+      final int sampleRate,
+      final int byteRate,
+      final int blockAlign,
+      final int bitsPerSample,
+      final int... extraParams
   ) throws IOException {
     if (this.headerExpected) {
       this.headerExpected = false;
@@ -63,19 +70,19 @@ public final class WriterWav {
     }
 
     this.write("RIFF")
-            .writeInt(0xFFFFFFFF)
-            .write("WAVE");
+        .writeInt(0xFFFFFFFF)
+        .write("WAVE");
 
     this.offsetRiffLength = (int) (this.counter - 8L);
 
     this.write("fmt ")
-            .writeInt(16 + (extraParams.length == 0 ? 0 : 2 + extraParams.length))
-            .writeShort(audioFormat)
-            .writeShort(numChannels)
-            .writeInt(sampleRate)
-            .writeInt(byteRate)
-            .writeShort(blockAlign)
-            .writeShort(bitsPerSample);
+        .writeInt(16 + (extraParams.length == 0 ? 0 : 2 + extraParams.length))
+        .writeShort(audioFormat)
+        .writeShort(numChannels)
+        .writeInt(sampleRate)
+        .writeInt(byteRate)
+        .writeShort(blockAlign)
+        .writeShort(bitsPerSample);
 
     if (extraParams.length != 0) {
       this.writeShort(extraParams.length);
@@ -91,7 +98,7 @@ public final class WriterWav {
     if (this.dataHeaderExpected) {
       this.dataHeaderExpected = false;
       this.write("data")
-              .writeInt(0xFF_FF_FF_FF);
+          .writeInt(0xFF_FF_FF_FF);
       this.offsetDataLength = (int) (this.counter - 4L);
     }
     return this;
@@ -99,7 +106,7 @@ public final class WriterWav {
 
   public WriterWav data(final int data) throws IOException {
     this.ensureDataHeader()
-            .write(data);
+        .write(data);
     return this;
   }
 
@@ -140,15 +147,16 @@ public final class WriterWav {
     }
 
     public WavFile header(
-            final int audioFormat,
-            final int numChannels,
-            final int sampleRate,
-            final int byteRate,
-            final int blockAlign,
-            final int bitsPerSample,
-            final int... extraParams
+        final int audioFormat,
+        final int numChannels,
+        final int sampleRate,
+        final int byteRate,
+        final int blockAlign,
+        final int bitsPerSample,
+        final int... extraParams
     ) throws IOException {
-      this.writerWav.header(audioFormat, numChannels, sampleRate, byteRate, blockAlign, bitsPerSample, extraParams);
+      this.writerWav.header(audioFormat, numChannels, sampleRate, byteRate, blockAlign,
+          bitsPerSample, extraParams);
       return this;
     }
 

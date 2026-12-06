@@ -2,7 +2,6 @@ package com.igormaznitsa.zxpoly.components.tapereader.tzx;
 
 import com.igormaznitsa.jbbp.io.JBBPBitInputStream;
 import com.igormaznitsa.jbbp.io.JBBPBitOutputStream;
-
 import java.io.IOException;
 
 public class TzxBlockJumpTo extends AbstractTzxFlowManagementBlock {
@@ -11,7 +10,7 @@ public class TzxBlockJumpTo extends AbstractTzxFlowManagementBlock {
 
   public TzxBlockJumpTo(final JBBPBitInputStream inputStream) throws IOException {
     super(TzxBlockId.JUMP_TO_BLOCK.getId());
-    this.offsets = new short[]{(short) readWord(inputStream)};
+    this.offsets = new short[] {(short) readWord(inputStream)};
   }
 
   @Override

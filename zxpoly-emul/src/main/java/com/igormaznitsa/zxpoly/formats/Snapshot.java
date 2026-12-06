@@ -90,7 +90,8 @@ public abstract class Snapshot extends FileFilter {
 
   public abstract String getExtension();
 
-  public abstract void loadFromArray(File srcFile, Motherboard board, VideoController vc, byte[] array) throws IOException;
+  public abstract void loadFromArray(File srcFile, Motherboard board, VideoController vc,
+                                     byte[] array) throws IOException;
 
   public abstract byte[] saveToArray(Motherboard board, VideoController vc) throws IOException;
 

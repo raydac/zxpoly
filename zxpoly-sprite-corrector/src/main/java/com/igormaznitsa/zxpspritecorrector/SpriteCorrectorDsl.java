@@ -47,7 +47,8 @@ final class SpriteCorrectorDsl {
         continue;
       }
       if (result.size() == MAX_COMMANDS) {
-        throw new IllegalArgumentException("The editor script exceeds " + MAX_COMMANDS + " commands");
+        throw new IllegalArgumentException(
+            "The editor script exceeds " + MAX_COMMANDS + " commands");
       }
 
       final String name = tokens.getFirst().toLowerCase(java.util.Locale.ROOT);

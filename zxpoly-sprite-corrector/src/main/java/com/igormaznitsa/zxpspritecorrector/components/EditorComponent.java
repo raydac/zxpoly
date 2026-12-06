@@ -184,6 +184,18 @@ public final class EditorComponent extends JComponent implements SpinnerModel {
     return this.selectedArea == null ? null : new Rectangle(this.selectedArea);
   }
 
+  public void setSelectedArea(final Rectangle area) {
+    Objects.requireNonNull(area, "Selection area must not be null");
+    final int maxWidth = this.mode512 ? 512 : 256;
+    final int maxHeight = this.mode512 ? 384 : 192;
+    if (area.x < 0 || area.y < 0 || area.width < 1 || area.height < 1
+        || area.x > maxWidth - area.width || area.y > maxHeight - area.height) {
+      throw new IllegalArgumentException("Selection is outside the current display mode");
+    }
+    this.selectedArea = new Rectangle(area);
+    this.repaint();
+  }
+
   public ZXGraphics getZXGraphics() {
     return this.zxGraphics;
   }
@@ -201,15 +213,6 @@ public final class EditorComponent extends JComponent implements SpinnerModel {
     return this.processingData;
   }
 
-  public BufferedImage makeMcpImage() {
-    final BufferedImage result =
-        new BufferedImage(this.image.getWidth(), this.image.getHeight(), BufferedImage.TYPE_INT_RGB);
-    final Graphics2D graphics = result.createGraphics();
-    graphics.drawImage(this.image, 0, 0, null);
-    graphics.dispose();
-    return result;
-  }
-
   public void setProcessingData(final ZXPolyData data) {
     this.listRedo.clear();
     this.listUndo.clear();
@@ -217,6 +220,16 @@ public final class EditorComponent extends JComponent implements SpinnerModel {
     this.processingData = data;
     _updatePictureInBuffer();
     repaint();
+  }
+
+  public BufferedImage makeMcpImage() {
+    final BufferedImage result =
+        new BufferedImage(this.image.getWidth(), this.image.getHeight(),
+            BufferedImage.TYPE_INT_RGB);
+    final Graphics2D graphics = result.createGraphics();
+    graphics.drawImage(this.image, 0, 0, null);
+    graphics.dispose();
+    return result;
   }
 
   public int getColumns() {
@@ -551,18 +564,6 @@ public final class EditorComponent extends JComponent implements SpinnerModel {
   public void endSelectArea(final Point editorPoint) {
     updateSelectArea(editorPoint);
     repaint();
-  }
-
-  public void setSelectedArea(final Rectangle area) {
-    Objects.requireNonNull(area, "Selection area must not be null");
-    final int maxWidth = this.mode512 ? 512 : 256;
-    final int maxHeight = this.mode512 ? 384 : 192;
-    if (area.x < 0 || area.y < 0 || area.width < 1 || area.height < 1
-        || area.x > maxWidth - area.width || area.y > maxHeight - area.height) {
-      throw new IllegalArgumentException("Selection is outside the current display mode");
-    }
-    this.selectedArea = new Rectangle(area);
-    this.repaint();
   }
 
   public int getZoom() {
@@ -978,19 +979,6 @@ public final class EditorComponent extends JComponent implements SpinnerModel {
     this.repaint();
   }
 
-  public record ZXPolyPatch(int offset, int mask, int cpu0, int cpu1, int cpu2, int cpu3) {
-
-    public ZXPolyPatch {
-      if (offset < 0) {
-        throw new IllegalArgumentException("Patch offset must not be negative");
-      }
-      if (mask < 0 || mask > 0xFF || cpu0 < 0 || cpu0 > 0xFF || cpu1 < 0 || cpu1 > 0xFF
-          || cpu2 < 0 || cpu2 > 0xFF || cpu3 < 0 || cpu3 > 0xFF) {
-        throw new IllegalArgumentException("Patch bytes must be between 0 and 255");
-      }
-    }
-  }
-
   @Override
   public Object getValue() {
     return this.getAddress();
@@ -1041,6 +1029,19 @@ public final class EditorComponent extends JComponent implements SpinnerModel {
     DONT_SHOW,
     SHOW_BASE,
     SHOW_512x384_ZXPOLY_PLANES
+  }
+
+  public record ZXPolyPatch(int offset, int mask, int cpu0, int cpu1, int cpu2, int cpu3) {
+
+    public ZXPolyPatch {
+      if (offset < 0) {
+        throw new IllegalArgumentException("Patch offset must not be negative");
+      }
+      if (mask < 0 || mask > 0xFF || cpu0 < 0 || cpu0 > 0xFF || cpu1 < 0 || cpu1 > 0xFF
+          || cpu2 < 0 || cpu2 > 0xFF || cpu3 < 0 || cpu3 > 0xFF) {
+        throw new IllegalArgumentException("Patch bytes must be between 0 and 255");
+      }
+    }
   }
 
   public static final class ZXGraphics {

@@ -148,6 +148,15 @@ public class TraceCpuForm extends JFrame implements MemoryAccessProvider {
     line.append(hex);
   }
 
+  private static String bit(final FlagBox box) {
+    return box.isSelected() ? "1" : "0";
+  }
+
+  private static String shown(final AbstractHexValueField field) {
+    final String text = field.getText();
+    return text == null ? "" : text.strip();
+  }
+
   public int getModuleIndex() {
     return this.moduleIndex;
   }
@@ -316,15 +325,6 @@ public class TraceCpuForm extends JFrame implements MemoryAccessProvider {
     gbc.insets = new Insets(2, 4, 2, 4);
     gbc.gridx = 3;
     panel.add(rightField, gbc);
-  }
-
-  private static String bit(final FlagBox box) {
-    return box.isSelected() ? "1" : "0";
-  }
-
-  private static String shown(final AbstractHexValueField field) {
-    final String text = field.getText();
-    return text == null ? "" : text.strip();
   }
 
   private JPanel buildButtons() {

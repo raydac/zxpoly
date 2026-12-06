@@ -30,6 +30,7 @@ public final class ZxVideoStreamer {
   private final Consumer<ZxVideoStreamer> endWorkConsumer;
   private final Timer wallClock = new Timer(Duration.ofMillis(20));
   private final byte[] rgbArray = new byte[RASTER_WIDTH_ARGB_INT * RASTER_HEIGHT * 3];
+  private final Lock locker = new ReentrantLock();
   private volatile TcpWriter videoWriter;
   private volatile TcpWriter soundWriter;
   private volatile FfmpegWrapper ffmpegWrapper;
@@ -38,11 +39,10 @@ public final class ZxVideoStreamer {
   private volatile Beeper beeper;
   private volatile Duration delayBetweenFrameGrab;
   private volatile boolean internalEntitiesStarted;
-  private final Lock locker = new ReentrantLock();
 
   public ZxVideoStreamer(
-          final VideoController videoController,
-          final Consumer<ZxVideoStreamer> endWorkConsumer) {
+      final VideoController videoController,
+      final Consumer<ZxVideoStreamer> endWorkConsumer) {
     this.endWorkConsumer = endWorkConsumer;
     this.videoController = videoController;
   }
@@ -90,10 +90,10 @@ public final class ZxVideoStreamer {
   }
 
   private void startInternalEntities(
-          final InetAddress address,
-          final int port,
-          final String ffmpegPath,
-          final int frameRate) {
+      final InetAddress address,
+      final int port,
+      final String ffmpegPath,
+      final int frameRate) {
     this.locker.lock();
     try {
       this.videoWriter =
@@ -218,11 +218,11 @@ public final class ZxVideoStreamer {
   }
 
   public void start(
-          final Beeper beeper,
-          final String ffmpegPath,
-          final InetAddress address,
-          final int port,
-          final int frameRate
+      final Beeper beeper,
+      final String ffmpegPath,
+      final InetAddress address,
+      final int port,
+      final int frameRate
   ) {
     if (this.started.compareAndSet(false, true)) {
       this.beeper = beeper;

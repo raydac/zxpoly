@@ -6,10 +6,9 @@ import java.util.concurrent.locks.LockSupport;
 public final class Timer {
 
   private final long delay;
+  private final long leadNanos;
   private long start = 0L;
   private long timeout = -1L;
-
-  private final long leadNanos;
 
   public Timer(final Duration delay) {
     this(delay, null);

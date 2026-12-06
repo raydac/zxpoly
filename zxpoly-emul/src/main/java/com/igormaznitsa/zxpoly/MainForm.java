@@ -259,6 +259,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
       return "All snapshots (*.z80, *.sna, *.szx, *.zip, *.zxp, *.rom, *.prom)";
     }
   };
+  private static final int PAPER_BYTES = VideoController.ZXSCREEN_ROWS * 32;
   public static RomData BASE_ROM;
   private final boolean tryConsumeLessSystemResources;
   private final ShortcutStore shortcutStore;
@@ -276,7 +277,6 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   private final JCheckBoxMenuItem[] menuTraceCpus = new JCheckBoxMenuItem[4];
   private final AtomicInteger activeTracerWindowCounter = new AtomicInteger();
   private final AtomicBoolean cpuPausedForUi = new AtomicBoolean();
-  private boolean syncingCpuDebugMenu;
   private final AtomicReference<AnimationEncoder> currentAnimationEncoder = new AtomicReference<>();
   private final Motherboard board;
   private final ZxVideoStreamer videoStreamer;
@@ -306,6 +306,7 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   private final ImageIcon sysIcon;
   private final TimingProfile timingProfile;
   private final AtomicBoolean magicButtonTrigger = new AtomicBoolean();
+  private boolean syncingCpuDebugMenu;
   private volatile long lastFullScreenEventNano = Long.MIN_VALUE;
   private volatile boolean turboMode = false;
   private volatile boolean zxKeyboardProcessingAllowed = true;
@@ -1111,8 +1112,6 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
     menuBar.revalidate();
     menuBar.repaint();
   }
-
-  private static final int PAPER_BYTES = VideoController.ZXSCREEN_ROWS * 32;
 
   private boolean isCpuIntTickDue(
       final boolean turboMode,
