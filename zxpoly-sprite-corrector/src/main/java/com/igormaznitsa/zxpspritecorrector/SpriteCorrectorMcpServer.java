@@ -33,17 +33,11 @@ import com.igormaznitsa.zxpspritecorrector.files.plugins.Spec256ZipPlugin;
 import com.igormaznitsa.zxpspritecorrector.files.plugins.TAPPlugin;
 import com.igormaznitsa.zxpspritecorrector.files.plugins.TRDPlugin;
 import com.igormaznitsa.zxpspritecorrector.files.plugins.Z80InZXPOutPlugin;
-import io.modelcontextprotocol.json.McpJsonDefaults;
-import io.modelcontextprotocol.server.McpServer;
-import io.modelcontextprotocol.server.McpSyncServer;
-import io.modelcontextprotocol.server.transport.StdioServerTransportProvider;
-import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
-import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
-import io.modelcontextprotocol.spec.McpSchema.Content;
-import io.modelcontextprotocol.spec.McpSchema.ImageContent;
-import io.modelcontextprotocol.spec.McpSchema.ServerCapabilities;
-import io.modelcontextprotocol.spec.McpSchema.TextContent;
-import io.modelcontextprotocol.spec.McpSchema.Tool;
+import com.igormaznitsa.zxpspritecorrector.mcp.McpStdioServer;
+import com.igormaznitsa.zxpspritecorrector.mcp.McpTool;
+import com.igormaznitsa.zxpspritecorrector.mcp.McpToolCall;
+import com.igormaznitsa.zxpspritecorrector.mcp.McpToolContent;
+import com.igormaznitsa.zxpspritecorrector.mcp.McpToolResult;
 import java.awt.Image;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
@@ -266,98 +260,65 @@ public final class SpriteCorrectorMcpServer {
     this.frame = Objects.requireNonNull(frame, "Editor frame must not be null");
   }
 
-  public static McpSyncServer create(final SpriteCorrectorMainFrame frame) {
+  public static McpStdioServer create(final SpriteCorrectorMainFrame frame) {
     final SpriteCorrectorMcpServer tools = new SpriteCorrectorMcpServer(frame);
-    final StdioServerTransportProvider transportProvider =
-        new StdioServerTransportProvider(McpJsonDefaults.getMapper());
-
-    return McpServer.sync(transportProvider)
-        .serverInfo("zxpoly-sprite-corrector", Version.APPLICATION_VERSION)
-        .capabilities(ServerCapabilities.builder().tools(false).build())
-        .toolCall(Tool.builder("inspect_document", EMPTY_SCHEMA)
-                .description(
-                    "Describe the currently loaded sprite-corrector memory block and its addressing limits.")
-                .build(),
-            (exchange, request) -> tools.handle(() -> tools.inspectDocument()))
-        .toolCall(Tool.builder("read_memory", MEMORY_SCHEMA)
-                .description(
-                    "Read base bytes, edit masks, and four effective ZX-Poly CPU planes by block offset.")
-                .build(),
-            (exchange, request) -> tools.handle(() -> tools.readMemory(request)))
-        .toolCall(Tool.builder("inspect_pixels", PIXELS_SCHEMA)
-                .description(
-                    "Read base and ZX-Poly pixel maps using the editor's current display mapping.")
-                .build(),
-            (exchange, request) -> tools.handle(() -> tools.inspectPixels(request)))
-        .toolCall(Tool.builder("inspect_screen_attributes", SCREEN_ATTRIBUTES_SCHEMA)
-                .description(
-                    "Read decoded ZX Spectrum 32x24 screen attribute cells and their logical addresses.")
-                .build(),
-            (exchange, request) -> tools.handle(() -> tools.inspectScreenAttributes(request)))
-        .toolCall(Tool.builder("propose_memory_patch", PROPOSE_PATCH_SCHEMA)
-                .description(
-                    "Prepare up to 64 byte edits against a document revision without changing the document.")
-                .build(),
-            (exchange, request) -> tools.handle(() -> tools.proposePatch(request)))
-        .toolCall(Tool.builder("apply_memory_patch", APPLY_PATCH_SCHEMA)
-                .description(
-                    "Ask the user to confirm a prepared patch, then apply it as one undoable edit.")
-                .build(),
-            (exchange, request) -> tools.handle(() -> tools.applyPatch(request)))
-        .toolCall(Tool.builder("inspect_editor_tools", EMPTY_SCHEMA)
-                .description("List available paint tools and current view/editor settings.")
-                .build(),
-            (exchange, request) -> tools.handle(tools::inspectEditorTools))
-        .toolCall(Tool.builder("paint_pixels", PAINT_SCHEMA)
-                .description(
-                    "Apply the Pencil, Eraser, or Colorizer over a bounded pixel rectangle as one edit.")
-                .build(),
-            (exchange, request) -> tools.handle(() -> tools.paintPixels(request)))
-        .toolCall(Tool.builder("set_view_settings", VIEW_SCHEMA)
-                .description("Set any supplied view, layout, display mode, or palette options.")
-                .build(),
-            (exchange, request) -> tools.handle(() -> tools.setViewSettings(request)))
-        .toolCall(Tool.builder("perform_document_action", DOCUMENT_ACTION_SCHEMA)
-                .description(
-                    "Run undo/redo, clear, copy-base-to-planes, or clear-selection. Destructive actions require confirm=true.")
-                .build(),
-            (exchange, request) -> tools.handle(() -> tools.performDocumentAction(request)))
-        .toolCall(Tool.builder("select_area", SELECT_AREA_SCHEMA)
-                .description("Select a pixel rectangle in the current display mode.")
-                .build(),
-            (exchange, request) -> tools.handle(() -> tools.selectArea(request)))
-        .toolCall(Tool.builder("copy_selection", COPY_SELECTION_SCHEMA)
-                .description("Return the selected base or ZX-Poly pixels as a PNG encoded in base64.")
-                .build(),
-            (exchange, request) -> tools.handle(() -> tools.copySelection(request)))
-        .toolCall(Tool.builder("paste_image", PASTE_IMAGE_SCHEMA)
-                .description(
-                    "Stamp a supplied PNG at pixel coordinates; transparent pixels are preserved.")
-                .build(),
-            (exchange, request) -> tools.handle(() -> tools.pasteImage(request)))
-        .toolCall(Tool.builder("list_file_formats", EMPTY_SCHEMA)
-                .description("List editor file plugins and their import/export capabilities.")
-                .build(),
-            (exchange, request) -> tools.handle(tools::listFileFormats))
-        .toolCall(Tool.builder("open_document", OPEN_DOCUMENT_SCHEMA)
-                .description(
-                    "Import a document from an explicit path and plugin UID; replacing an open document requires confirmReplace=true.")
-                .build(),
-            (exchange, request) -> tools.handle(() -> tools.openDocument(request)))
-        .toolCall(Tool.builder("create_document", CREATE_DOCUMENT_SCHEMA)
-                .description("Create a document from base bytes and an explicit backing file plugin.")
-                .build(),
-            (exchange, request) -> tools.handle(() -> tools.createDocument(request)))
-        .toolCall(Tool.builder("save_project", SAVE_PROJECT_SCHEMA)
-                .description("Save the current editor project as an SZE file at an explicit path.")
-                .build(),
-            (exchange, request) -> tools.handle(() -> tools.saveProject(request)))
-        .toolCall(Tool.builder("run_editor_script", SCRIPT_SCHEMA)
-                .description(
-                    "Run a bounded Sprite Corrector DSL script and return the resulting editable view as a PNG image.")
-                .build(),
-            (exchange, request) -> tools.executeScript(request))
-        .build();
+    return new McpStdioServer("zxpoly-sprite-corrector", Version.APPLICATION_VERSION, List.of(
+        new McpTool("inspect_document",
+            "Describe the currently loaded sprite-corrector memory block and its addressing limits.",
+            EMPTY_SCHEMA, request -> tools.handle(tools::inspectDocument)),
+        new McpTool("read_memory",
+            "Read base bytes, edit masks, and four effective ZX-Poly CPU planes by block offset.",
+            MEMORY_SCHEMA, request -> tools.handle(() -> tools.readMemory(request))),
+        new McpTool("inspect_pixels",
+            "Read base and ZX-Poly pixel maps using the editor's current display mapping.",
+            PIXELS_SCHEMA, request -> tools.handle(() -> tools.inspectPixels(request))),
+        new McpTool("inspect_screen_attributes",
+            "Read decoded ZX Spectrum 32x24 screen attribute cells and their logical addresses.",
+            SCREEN_ATTRIBUTES_SCHEMA,
+            request -> tools.handle(() -> tools.inspectScreenAttributes(request))),
+        new McpTool("propose_memory_patch",
+            "Prepare up to 64 byte edits against a document revision without changing the document.",
+            PROPOSE_PATCH_SCHEMA, request -> tools.handle(() -> tools.proposePatch(request))),
+        new McpTool("apply_memory_patch",
+            "Ask the user to confirm a prepared patch, then apply it as one undoable edit.",
+            APPLY_PATCH_SCHEMA, request -> tools.handle(() -> tools.applyPatch(request))),
+        new McpTool("inspect_editor_tools",
+            "List available paint tools and current view/editor settings.",
+            EMPTY_SCHEMA, request -> tools.handle(tools::inspectEditorTools)),
+        new McpTool("paint_pixels",
+            "Apply the Pencil, Eraser, or Colorizer over a bounded pixel rectangle as one edit.",
+            PAINT_SCHEMA, request -> tools.handle(() -> tools.paintPixels(request))),
+        new McpTool("set_view_settings",
+            "Set any supplied view, layout, display mode, or palette options.",
+            VIEW_SCHEMA, request -> tools.handle(() -> tools.setViewSettings(request))),
+        new McpTool("perform_document_action",
+            "Run undo/redo, clear, copy-base-to-planes, or clear-selection. Destructive actions require confirm=true.",
+            DOCUMENT_ACTION_SCHEMA,
+            request -> tools.handle(() -> tools.performDocumentAction(request))),
+        new McpTool("select_area", "Select a pixel rectangle in the current display mode.",
+            SELECT_AREA_SCHEMA, request -> tools.handle(() -> tools.selectArea(request))),
+        new McpTool("copy_selection",
+            "Return the selected base or ZX-Poly pixels as a PNG encoded in base64.",
+            COPY_SELECTION_SCHEMA, request -> tools.handle(() -> tools.copySelection(request))),
+        new McpTool("paste_image",
+            "Stamp a supplied PNG at pixel coordinates; transparent pixels are preserved.",
+            PASTE_IMAGE_SCHEMA, request -> tools.handle(() -> tools.pasteImage(request))),
+        new McpTool("list_file_formats",
+            "List editor file plugins and their import/export capabilities.",
+            EMPTY_SCHEMA, request -> tools.handle(tools::listFileFormats)),
+        new McpTool("open_document",
+            "Import a document from an explicit path and plugin UID; replacing an open document requires confirmReplace=true.",
+            OPEN_DOCUMENT_SCHEMA, request -> tools.handle(() -> tools.openDocument(request))),
+        new McpTool("create_document",
+            "Create a document from base bytes and an explicit backing file plugin.",
+            CREATE_DOCUMENT_SCHEMA, request -> tools.handle(() -> tools.createDocument(request))),
+        new McpTool("save_project",
+            "Save the current editor project as an SZE file at an explicit path.",
+            SAVE_PROJECT_SCHEMA, request -> tools.handle(() -> tools.saveProject(request))),
+        new McpTool("run_editor_script",
+            "Run a bounded Sprite Corrector DSL script and return the resulting editable view as a PNG image.",
+            SCRIPT_SCHEMA, tools::executeScript)
+    ));
   }
 
   static int logicalAddressToOffset(final int address, final int startAddress,
@@ -463,22 +424,17 @@ public final class SpriteCorrectorMcpServer {
     return value >= 0 && value <= 0xFFFF ? "#" + formatAddress((int) value) : "unmapped";
   }
 
-  private CallToolResult handle(final Supplier<String> operation) {
+  private McpToolResult handle(final Supplier<String> operation) {
     try {
-      return CallToolResult.builder()
-          .content(List.of(new TextContent(operation.get())))
-          .build();
+      return McpToolResult.text(operation.get());
     } catch (final RuntimeException ex) {
       LOGGER.log(Level.WARNING, "MCP tool request failed", ex);
-      return CallToolResult.builder()
-          .content(List.of(new TextContent(
-              ex.getMessage() == null ? "MCP tool request failed" : ex.getMessage())))
-          .isError(true)
-          .build();
+      return McpToolResult.error(
+          ex.getMessage() == null ? "MCP tool request failed" : ex.getMessage());
     }
   }
 
-  private CallToolResult executeScript(final CallToolRequest request) {
+  private McpToolResult executeScript(final McpToolCall request) {
     try {
       final String script = this.requireString(this.arguments(request), "script");
       final List<SpriteCorrectorDsl.Command> commands = SpriteCorrectorDsl.parse(script);
@@ -502,8 +458,8 @@ public final class SpriteCorrectorMcpServer {
         return new ScriptImage(editor.makeMcpImage(), revision(data),
             this.frame.getMcpViewState());
       });
-      final List<Content> content = new ArrayList<>();
-      content.add(new TextContent(String.join("\n", results)
+      final List<McpToolContent> content = new ArrayList<>();
+      content.add(McpToolContent.text(String.join("\n", results)
           + (failure == null ? "" : "\n" + failure) + "\n"
           + "image=editor-view\nimageWidth=" + image.image().getWidth()
           + "\nimageHeight=" + image.image().getHeight()
@@ -515,24 +471,21 @@ public final class SpriteCorrectorMcpServer {
       for (final BufferedImage copiedImage : copiedImages) {
         content.add(this.makeImageContent(copiedImage));
       }
-      return CallToolResult.builder().content(content).isError(failure != null).build();
+      return new McpToolResult(content, failure != null);
     } catch (final RuntimeException ex) {
       LOGGER.log(Level.WARNING, "MCP editor script failed", ex);
-      return CallToolResult.builder()
-          .content(List.of(new TextContent(
-              ex.getMessage() == null ? "MCP editor script failed" : ex.getMessage())))
-          .isError(true)
-          .build();
+      return McpToolResult.error(
+          ex.getMessage() == null ? "MCP editor script failed" : ex.getMessage());
     }
   }
 
-  private ImageContent makeImageContent(final BufferedImage image) {
+  private McpToolContent makeImageContent(final BufferedImage image) {
     try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
       if (!ImageIO.write(image, "png", output)) {
         throw new IllegalStateException("PNG image encoding is unavailable");
       }
-      return new ImageContent(null, Base64.getEncoder().encodeToString(output.toByteArray()),
-          "image/png", null);
+      return McpToolContent.image(Base64.getEncoder().encodeToString(output.toByteArray()),
+          "image/png");
     } catch (final IOException ex) {
       throw new IllegalStateException("Unable to encode editor image", ex);
     }
@@ -776,8 +729,8 @@ public final class SpriteCorrectorMcpServer {
     this.requireOnlyArguments(arguments, Set.of("name", "confirm"));
     final String action = this.requireArgument(arguments, "name").toLowerCase(Locale.ROOT);
     final boolean confirmed = this.parseBoolean(arguments.getOrDefault("confirm", "false"));
-    final CallToolRequest actionRequest = new CallToolRequest("perform_document_action",
-        Map.of("action", action, "confirm", confirmed), null);
+    final McpToolCall actionRequest = new McpToolCall("perform_document_action",
+        Map.of("action", action, "confirm", confirmed));
     return this.performDocumentAction(actionRequest);
   }
 
@@ -791,7 +744,7 @@ public final class SpriteCorrectorMcpServer {
     }
     requestArguments.put("confirmReplace",
         this.parseBoolean(arguments.getOrDefault("confirm_replace", "false")));
-    return this.openDocument(new CallToolRequest("open_document", requestArguments, null));
+    return this.openDocument(new McpToolCall("open_document", requestArguments));
   }
 
   private String executeNew(final Map<String, String> arguments) {
@@ -805,7 +758,7 @@ public final class SpriteCorrectorMcpServer {
     requestArguments.put("baseDataBase64", this.requireArgument(arguments, "base64"));
     requestArguments.put("confirmReplace",
         this.parseBoolean(arguments.getOrDefault("confirm_replace", "false")));
-    return this.createDocument(new CallToolRequest("create_document", requestArguments, null));
+    return this.createDocument(new McpToolCall("create_document", requestArguments));
   }
 
   private String executeSave(final Map<String, String> arguments) {
@@ -813,7 +766,7 @@ public final class SpriteCorrectorMcpServer {
     final Map<String, Object> requestArguments = Map.of(
         "path", this.requireArgument(arguments, "path"),
         "overwrite", this.parseBoolean(arguments.getOrDefault("overwrite", "false")));
-    return this.saveProject(new CallToolRequest("save_project", requestArguments, null));
+    return this.saveProject(new McpToolCall("save_project", requestArguments));
   }
 
   private String executeExport(final Map<String, String> arguments) {
@@ -968,7 +921,7 @@ public final class SpriteCorrectorMcpServer {
     final Map<String, Object> toolArguments = Map.of(
         "offset", this.requireScriptInteger(arguments, "offset"),
         "length", this.requireScriptInteger(arguments, "length"));
-    return this.readMemory(new CallToolRequest("read_memory", toolArguments, null));
+    return this.readMemory(new McpToolCall("read_memory", toolArguments));
   }
 
   private String executePixelRead(final Map<String, String> arguments) {
@@ -976,7 +929,7 @@ public final class SpriteCorrectorMcpServer {
     final Rectangle area = this.scriptRectangle(arguments);
     final Map<String, Object> toolArguments = Map.of(
         "x", area.x, "y", area.y, "width", area.width, "height", area.height);
-    return this.inspectPixels(new CallToolRequest("inspect_pixels", toolArguments, null));
+    return this.inspectPixels(new McpToolCall("inspect_pixels", toolArguments));
   }
 
   private String executeScreenAttributes(final Map<String, String> arguments) {
@@ -1210,7 +1163,7 @@ public final class SpriteCorrectorMcpServer {
         + "viewSettings=" + this.frame.getMcpViewState());
   }
 
-  private String paintPixels(final CallToolRequest request) {
+  private String paintPixels(final McpToolCall request) {
     final Map<String, Object> arguments = this.arguments(request);
     final String tool = this.requireString(arguments, "tool");
     final int x = this.requireInteger(arguments, "x");
@@ -1240,7 +1193,7 @@ public final class SpriteCorrectorMcpServer {
     return "Applied " + tool + " to " + x + ',' + y + ' ' + width + 'x' + height;
   }
 
-  private String setViewSettings(final CallToolRequest request) {
+  private String setViewSettings(final McpToolCall request) {
     return this.setViewSettings(this.arguments(request));
   }
 
@@ -1287,7 +1240,7 @@ public final class SpriteCorrectorMcpServer {
     return "View settings updated: " + this.callOnEdt(this.frame::getMcpViewState);
   }
 
-  private String performDocumentAction(final CallToolRequest request) {
+  private String performDocumentAction(final McpToolCall request) {
     final Map<String, Object> arguments = this.arguments(request);
     final String action = this.requireString(arguments, "action");
     final boolean confirmed = this.optionalBoolean(arguments, "confirm", false);
@@ -1321,7 +1274,7 @@ public final class SpriteCorrectorMcpServer {
     });
   }
 
-  private String selectArea(final CallToolRequest request) {
+  private String selectArea(final McpToolCall request) {
     final Map<String, Object> arguments = this.arguments(request);
     final int x = this.requireInteger(arguments, "x");
     final int y = this.requireInteger(arguments, "y");
@@ -1338,7 +1291,7 @@ public final class SpriteCorrectorMcpServer {
     });
   }
 
-  private String copySelection(final CallToolRequest request) {
+  private String copySelection(final McpToolCall request) {
     final String source = this.requireString(this.arguments(request), "source");
     return this.callOnEdt(() -> {
       final var image = this.frame.getMcpEditor().getSelectedAreaAsImage("base".equals(source));
@@ -1361,7 +1314,7 @@ public final class SpriteCorrectorMcpServer {
     });
   }
 
-  private String pasteImage(final CallToolRequest request) {
+  private String pasteImage(final McpToolCall request) {
     final Map<String, Object> arguments = this.arguments(request);
     final String imageData = this.requireString(arguments, "pngBase64");
     final int x = this.requireInteger(arguments, "x");
@@ -1406,7 +1359,7 @@ public final class SpriteCorrectorMcpServer {
         .collect(java.util.stream.Collectors.joining("\n")));
   }
 
-  private String openDocument(final CallToolRequest request) {
+  private String openDocument(final McpToolCall request) {
     final Map<String, Object> arguments = this.arguments(request);
     final Path sourcePath = this.requirePath(arguments, "path");
     final String pluginUid = this.requireString(arguments, "pluginUid");
@@ -1441,7 +1394,7 @@ public final class SpriteCorrectorMcpServer {
     }
   }
 
-  private String createDocument(final CallToolRequest request) {
+  private String createDocument(final McpToolCall request) {
     final Map<String, Object> arguments = this.arguments(request);
     final String pluginUid = this.requireString(arguments, "pluginUid");
     final String name = this.requireString(arguments, "name");
@@ -1480,7 +1433,7 @@ public final class SpriteCorrectorMcpServer {
     return "Created document " + name + " with " + baseData.length + " base bytes";
   }
 
-  private String saveProject(final CallToolRequest request) {
+  private String saveProject(final McpToolCall request) {
     final Map<String, Object> arguments = this.arguments(request);
     Path targetPath = this.requirePath(arguments, "path");
     final boolean overwrite = this.optionalBoolean(arguments, "overwrite", false);
@@ -1543,7 +1496,7 @@ public final class SpriteCorrectorMcpServer {
     }
   }
 
-  private String readMemory(final CallToolRequest request) {
+  private String readMemory(final McpToolCall request) {
     final Map<String, Object> arguments = this.arguments(request);
     final int offset = this.requireInteger(arguments, "offset");
     final int length = this.requireInteger(arguments, "length");
@@ -1585,7 +1538,7 @@ public final class SpriteCorrectorMcpServer {
     });
   }
 
-  private String inspectScreenAttributes(final CallToolRequest request) {
+  private String inspectScreenAttributes(final McpToolCall request) {
     final Map<String, Object> arguments = this.arguments(request);
     final Integer requestedX = this.optionalInteger(arguments, "x");
     final Integer requestedY = this.optionalInteger(arguments, "y");
@@ -1646,7 +1599,7 @@ public final class SpriteCorrectorMcpServer {
     });
   }
 
-  private String inspectPixels(final CallToolRequest request) {
+  private String inspectPixels(final McpToolCall request) {
     final Map<String, Object> arguments = this.arguments(request);
     final int x = this.requireInteger(arguments, "x");
     final int y = this.requireInteger(arguments, "y");
@@ -1716,7 +1669,7 @@ public final class SpriteCorrectorMcpServer {
     });
   }
 
-  private String proposePatch(final CallToolRequest request) {
+  private String proposePatch(final McpToolCall request) {
     final Map<String, Object> arguments = this.arguments(request);
     final String expectedRevision = this.requireString(arguments, "revision");
     final List<ZXPolyPatch> patches = this.parsePatches(arguments.get("patches"));
@@ -1752,7 +1705,7 @@ public final class SpriteCorrectorMcpServer {
         + this.formatProposal(proposal);
   }
 
-  private String applyPatch(final CallToolRequest request) {
+  private String applyPatch(final McpToolCall request) {
     if (!this.patchConfirmationOpen.compareAndSet(false, true)) {
       throw new IllegalStateException("Another memory patch is awaiting confirmation");
     }
@@ -1764,7 +1717,7 @@ public final class SpriteCorrectorMcpServer {
     }
   }
 
-  private String applyConfirmedPatch(final CallToolRequest request) {
+  private String applyConfirmedPatch(final McpToolCall request) {
     final String proposalId = this.requireString(this.arguments(request), "proposalId");
     final PendingPatch proposal = this.pendingPatches.remove(proposalId);
     if (proposal == null) {
@@ -1872,7 +1825,7 @@ public final class SpriteCorrectorMcpServer {
         .toList();
   }
 
-  private Map<String, Object> arguments(final CallToolRequest request) {
+  private Map<String, Object> arguments(final McpToolCall request) {
     return request.arguments() == null ? Map.of() : request.arguments();
   }
 

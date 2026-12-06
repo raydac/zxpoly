@@ -18,7 +18,7 @@
 package com.igormaznitsa.zxpspritecorrector;
 
 import com.igormaznitsa.zxpspritecorrector.cmdline.SliceImageCmd;
-import io.modelcontextprotocol.server.McpSyncServer;
+import com.igormaznitsa.zxpspritecorrector.mcp.McpStdioServer;
 import java.awt.GraphicsEnvironment;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
@@ -78,7 +78,7 @@ public class Application {
               .getDefaultConfiguration(),
           true)));
       final SpriteCorrectorMainFrame frame = frameReference.get();
-      final McpSyncServer server = SpriteCorrectorMcpServer.create(frame);
+      final McpStdioServer server = SpriteCorrectorMcpServer.create(frame);
 
       SwingUtilities.invokeAndWait(() -> {
         frame.addWindowListener(new WindowAdapter() {
@@ -89,6 +89,7 @@ public class Application {
         });
         frame.setVisible(true);
       });
+      server.start();
     } catch (final InterruptedException ex) {
       Thread.currentThread().interrupt();
       reportMcpStartupFailure(ex);
