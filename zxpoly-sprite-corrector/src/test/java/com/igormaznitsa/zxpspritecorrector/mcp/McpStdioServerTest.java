@@ -39,62 +39,66 @@ public class McpStdioServerTest {
         call -> new McpToolResult(List.of(
             McpToolContent.text("painted " + call.arguments().get("color")),
             McpToolContent.image("cG5n", "image/png")), false));
-    final McpStdioServer server = new McpStdioServer("sprite-corrector", "1.0", List.of(tool));
-    final StringWriter output = new StringWriter();
-    server.serve(new StringReader(
-            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":"
-                + "{\"protocolVersion\":\"2024-11-05\",\"clientInfo\":{\"name\":\"test\","
-                + "\"version\":\"1\"},\"capabilities\":{}}}\n"
-                + "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n"
-                + "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n"
-                + "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":"
-                + "{\"name\":\"draw\",\"arguments\":{\"color\":\"green\"}}}\n"),
-        output);
+    try (final McpStdioServer server = new McpStdioServer("sprite-corrector", "1.0",
+        List.of(tool))) {
+      final StringWriter output = new StringWriter();
+      server.serve(new StringReader(
+              "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":"
+                  + "{\"protocolVersion\":\"2024-11-05\",\"clientInfo\":{\"name\":\"test\","
+                  + "\"version\":\"1\"},\"capabilities\":{}}}\n"
+                  + "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n"
+                  + "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n"
+                  + "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":"
+                  + "{\"name\":\"draw\",\"arguments\":{\"color\":\"green\"}}}\n"),
+          output);
 
-    final String[] responses = output.toString().strip().split("\\R");
-    assertEquals(3, responses.length);
-    final JsonObject initialize = JsonParser.parseString(responses[0]).getAsJsonObject();
-    assertEquals(McpStdioServer.PROTOCOL_VERSION,
-        initialize.getAsJsonObject("result").get("protocolVersion").getAsString());
-    assertEquals("sprite-corrector", initialize.getAsJsonObject("result")
-        .getAsJsonObject("serverInfo").get("name").getAsString());
+      final String[] responses = output.toString().strip().split("\\R");
+      assertEquals(3, responses.length);
+      final JsonObject initialize = JsonParser.parseString(responses[0]).getAsJsonObject();
+      assertEquals(McpStdioServer.PROTOCOL_VERSION,
+          initialize.getAsJsonObject("result").get("protocolVersion").getAsString());
+      assertEquals("sprite-corrector", initialize.getAsJsonObject("result")
+          .getAsJsonObject("serverInfo").get("name").getAsString());
 
-    final JsonObject list = JsonParser.parseString(responses[1]).getAsJsonObject();
-    assertEquals("draw", list.getAsJsonObject("result").getAsJsonArray("tools")
-        .get(0).getAsJsonObject().get("name").getAsString());
+      final JsonObject list = JsonParser.parseString(responses[1]).getAsJsonObject();
+      assertEquals("draw", list.getAsJsonObject("result").getAsJsonArray("tools")
+          .get(0).getAsJsonObject().get("name").getAsString());
 
-    final JsonObject call = JsonParser.parseString(responses[2]).getAsJsonObject();
-    final JsonArray content = call.getAsJsonObject("result").getAsJsonArray("content");
-    assertEquals("painted green", content.get(0).getAsJsonObject().get("text").getAsString());
-    assertEquals("cG5n", content.get(1).getAsJsonObject().get("data").getAsString());
-    assertEquals("image/png",
-        content.get(1).getAsJsonObject().get("mimeType").getAsString());
-    assertFalse(call.getAsJsonObject("result").get("isError").getAsBoolean());
+      final JsonObject call = JsonParser.parseString(responses[2]).getAsJsonObject();
+      final JsonArray content = call.getAsJsonObject("result").getAsJsonArray("content");
+      assertEquals("painted green", content.get(0).getAsJsonObject().get("text").getAsString());
+      assertEquals("cG5n", content.get(1).getAsJsonObject().get("data").getAsString());
+      assertEquals("image/png",
+          content.get(1).getAsJsonObject().get("mimeType").getAsString());
+      assertFalse(call.getAsJsonObject("result").get("isError").getAsBoolean());
+    }
   }
 
   @Test
   public void reportsMalformedRequestsUnknownToolsAndToolFailures() throws Exception {
     final McpTool tool = new McpTool("fail", "Fail the request", Map.of("type", "object"),
-        call -> {
+        _ -> {
           throw new IllegalStateException("expected failure");
         });
-    final McpStdioServer server = new McpStdioServer("sprite-corrector", "1.0", List.of(tool));
-    final StringWriter output = new StringWriter();
-    server.serve(new StringReader("not-json\n"
-        + "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\","
-        + "\"params\":{\"name\":\"missing\"}}\n"
-        + "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\","
-        + "\"params\":{\"name\":\"fail\"}}\n"), output);
+    try (final McpStdioServer server = new McpStdioServer("sprite-corrector", "1.0",
+        List.of(tool))) {
+      final StringWriter output = new StringWriter();
+      server.serve(new StringReader("not-json\n"
+          + "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\","
+          + "\"params\":{\"name\":\"missing\"}}\n"
+          + "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\","
+          + "\"params\":{\"name\":\"fail\"}}\n"), output);
 
-    final String[] responses = output.toString().strip().split("\\R");
-    assertEquals(3, responses.length);
-    assertEquals(-32700, JsonParser.parseString(responses[0]).getAsJsonObject()
-        .getAsJsonObject("error").get("code").getAsInt());
-    assertEquals(-32602, JsonParser.parseString(responses[1]).getAsJsonObject()
-        .getAsJsonObject("error").get("code").getAsInt());
-    final JsonObject failedCall = JsonParser.parseString(responses[2]).getAsJsonObject();
-    assertTrue(failedCall.getAsJsonObject("result").get("isError").getAsBoolean());
-    assertEquals("expected failure", failedCall.getAsJsonObject("result")
-        .getAsJsonArray("content").get(0).getAsJsonObject().get("text").getAsString());
+      final String[] responses = output.toString().strip().split("\\R");
+      assertEquals(3, responses.length);
+      assertEquals(-32700, JsonParser.parseString(responses[0]).getAsJsonObject()
+          .getAsJsonObject("error").get("code").getAsInt());
+      assertEquals(-32602, JsonParser.parseString(responses[1]).getAsJsonObject()
+          .getAsJsonObject("error").get("code").getAsInt());
+      final JsonObject failedCall = JsonParser.parseString(responses[2]).getAsJsonObject();
+      assertTrue(failedCall.getAsJsonObject("result").get("isError").getAsBoolean());
+      assertEquals("expected failure", failedCall.getAsJsonObject("result")
+          .getAsJsonArray("content").get(0).getAsJsonObject().get("text").getAsString());
+    }
   }
 }
