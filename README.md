@@ -121,6 +121,8 @@ is a very easy editor which shows images in data blocks and allows to redraw the
 snapshots and as the result it generates ZXP snapshots.   
 ![ZX-Poly Sprite Corrector screenshot](docs/zxpoly_sprite_editor.png)   
 Its pre-built versions can be found on [the latest release page](https://github.com/raydac/zxpoly/releases/tag/2.4.2).
+The sprite corrector can also expose supported documents to AI clients over MCP; see
+the [Sprite Corrector skill](SKILLS/zxpoly-sprite-corrector/SKILL.md) for setup and usage.
 
 ## "Official Father Christmas" (1989)
 Original look of the game   

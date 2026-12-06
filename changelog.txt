@@ -1,5 +1,8 @@
 __2.5.0 (unreleased)__
 
+- AI clients can control the sprite-corrector through MCP with a readable command script and receive the edited canvas as a PNG; decoded ZX Spectrum screen attributes, imports, exports (including per-export SPEC256 flags and ZX-Poly video modes), address navigation, view settings, and snapshot CPU parameters are available when launched with `--mcp`; canvas previews report their active view settings so attribute coloring is not mistaken for ZX-Poly pixel colors, and the skill includes dedicated ZX-Poly and SPEC256 graphics references
+- ZX Spectrum attribute colors in the sprite corrector now follow the standard BRIGHT bit
+- fixed carry propagation in Spec256 16-bit arithmetic
 - a CPU trace window opened while the emulator is paused shows that CPU's registers, flags and disassembly, and can copy them to the clipboard
 - TR-DOS demos that check for a General Sound card, including ANAMNESI, no longer stop on a white screen after the disk light goes out; the picture and AY music start
 - TR-DOS disk commands follow the VG93: a sector byte stays requested until the processor takes it, the track and sector numbers can be changed while a seek is still running, a deleted sector is reported on the next read, the Beta system port keeps its unused bits set, and step, multi-sector write and read address move to the right place

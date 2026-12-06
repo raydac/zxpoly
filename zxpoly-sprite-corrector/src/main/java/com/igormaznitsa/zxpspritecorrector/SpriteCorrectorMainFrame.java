@@ -78,6 +78,7 @@ import java.util.Dictionary;
 import java.util.Hashtable;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicReference;
@@ -1138,6 +1139,278 @@ public final class SpriteCorrectorMainFrame extends JFrame {
   private void setCurrentSZEFile(final File file) {
     this.szeFile = file;
     this.menuSave.setEnabled(file != null);
+  }
+
+  EditorComponent getMcpEditor() {
+    return this.mainEditor;
+  }
+
+  List<AbstractFilePlugin> getMcpFilePlugins() {
+    return this.container.getComponents(AbstractFilePlugin.class);
+  }
+
+  AbstractFilePlugin findMcpFilePlugin(final String pluginUid) {
+    return this.getMcpFilePlugins().stream()
+        .filter(plugin -> pluginUid.equals(plugin.getPluginUID()))
+        .findFirst()
+        .orElseThrow(() -> new IllegalArgumentException("Unknown file plugin: " + pluginUid));
+  }
+
+  void openMcpDocument(final AbstractFilePlugin plugin, final File sourceFile, final byte[] bytes,
+                       final int index, final boolean confirmReplace) throws IOException {
+    if (this.mainEditor.hasData() && !confirmReplace) {
+      throw new IllegalStateException("Replacing the open document requires confirmReplace=true");
+    }
+    this.loadFileWithPlugin(plugin, sourceFile, sourceFile.getName(), bytes, index);
+    this.updateAddressScrollBar();
+    this.updateRedoUndo();
+    this.refreshMenuAndToolState();
+    this.refreshEditMenuState();
+  }
+
+  void createMcpDocument(final AbstractFilePlugin plugin, final String name, final char type,
+                         final int startAddress, final byte[] baseData,
+                         final boolean confirmReplace) {
+    if (this.mainEditor.hasData() && !confirmReplace) {
+      throw new IllegalStateException("Replacing the open document requires confirmReplace=true");
+    }
+    final ZXPolyData data = new ZXPolyData(
+        new com.igormaznitsa.zxpspritecorrector.files.Info(name, type, startAddress,
+            baseData.length, 0, true),
+        plugin,
+        baseData);
+    this.mainEditor.setProcessingData(data);
+    this.mainEditor.setChanged(false);
+    this.setTitle(name);
+    this.setCurrentSZEFile(null);
+    this.resetOptions();
+    this.updateAndResetEditMenu();
+  }
+
+  SessionData makeMcpSessionData() {
+    return this.makeCurrentSessionData();
+  }
+
+  void setMcpSnapshotParameters(final Map<String, String> parameters) {
+    if (!this.mainEditor.hasData()
+        || !(this.mainEditor.getProcessingData().getPlugin() instanceof Z80InZXPOutPlugin)) {
+      throw new IllegalStateException("Snapshot CPU parameters require an imported Z80 snapshot");
+    }
+
+    final Map<String, Integer> registerWidths = Map.ofEntries(
+        Map.entry(CpuRegProperties.REG_A, 8),
+        Map.entry(CpuRegProperties.REG_F, 8),
+        Map.entry(CpuRegProperties.REG_BC, 16),
+        Map.entry(CpuRegProperties.REG_DE, 16),
+        Map.entry(CpuRegProperties.REG_HL, 16),
+        Map.entry(CpuRegProperties.REG_ALT_A, 8),
+        Map.entry(CpuRegProperties.REG_ALT_F, 8),
+        Map.entry(CpuRegProperties.REG_ALT_BC, 16),
+        Map.entry(CpuRegProperties.REG_ALT_DE, 16),
+        Map.entry(CpuRegProperties.REG_ALT_HL, 16),
+        Map.entry(CpuRegProperties.REG_IX, 16),
+        Map.entry(CpuRegProperties.REG_IY, 16),
+        Map.entry(CpuRegProperties.REG_IR, 16),
+        Map.entry(CpuRegProperties.REG_IM, 8),
+        Map.entry(CpuRegProperties.REG_PC, 16),
+        Map.entry(CpuRegProperties.REG_SP, 16),
+        Map.entry(CpuRegProperties.PORT_7FFD, 8));
+    final Map<String, String> validated = new java.util.LinkedHashMap<>();
+    for (final Map.Entry<String, String> entry : parameters.entrySet()) {
+      final String register = entry.getKey().toUpperCase(Locale.ROOT);
+      if (CpuRegProperties.IFF1.equals(register) || CpuRegProperties.IFF2.equals(register)) {
+        if (!"true".equalsIgnoreCase(entry.getValue())
+            && !"false".equalsIgnoreCase(entry.getValue())) {
+          throw new IllegalArgumentException(register + " must be true or false");
+        }
+        validated.put(register, entry.getValue().toLowerCase(Locale.ROOT));
+      } else {
+        final Integer width = registerWidths.get(register);
+        if (width == null) {
+          throw new IllegalArgumentException("Unknown snapshot CPU parameter: " + register);
+        }
+        final int value = parseMcpNumber(entry.getValue());
+        final int maximum = width == 8 ? 0xFF : 0xFFFF;
+        if (value < 0 || value > maximum) {
+          throw new IllegalArgumentException(register + " must be between 0 and " + maximum);
+        }
+        if (CpuRegProperties.REG_IM.equals(register) && value > 2) {
+          throw new IllegalArgumentException("IM must be between 0 and 2");
+        }
+        validated.put(register, Integer.toString(value));
+      }
+    }
+
+    validated.forEach(this.snapshotCpuOverrideValues::setProperty);
+    this.mainEditor.setChanged(true);
+  }
+
+  private static int parseMcpNumber(final String value) {
+    final String normalized = value.trim();
+    if (normalized.startsWith("#")) {
+      return Integer.parseInt(normalized.substring(1), 16);
+    }
+    if (normalized.startsWith("0x") || normalized.startsWith("0X")) {
+      return Integer.parseInt(normalized.substring(2), 16);
+    }
+    return Integer.parseInt(normalized);
+  }
+
+  Map<String, Object> getMcpViewState() {
+    return Map.ofEntries(
+        Map.entry("locked", this.buttonLock.isSelected()),
+        Map.entry("showGrid", this.mainEditor.isShowGrid()),
+        Map.entry("showColumns", this.mainEditor.isShowColumnBorders()),
+        Map.entry("invertBase", this.mainEditor.isInvertShowBaseData()),
+        Map.entry("zxScreenAddressing", this.mainEditor.isZXScreenMode()),
+        Map.entry("mode512x384", this.mainEditor.isMode512()),
+        Map.entry("attributeMode", this.mainEditor.getShowAttributes().name()),
+        Map.entry("columnMode", this.mainEditor.getColumnMode().name()),
+        Map.entry("columns", this.mainEditor.getColumns()),
+        Map.entry("viewAddressOffset", this.mainEditor.getAddress()),
+        Map.entry("zoom", this.mainEditor.getZoom()),
+        Map.entry("ink", this.colorSelector.getSelectedInk()),
+        Map.entry("paint", this.colorSelector.getSelectedPaint()));
+  }
+
+  void setMcpViewSettings(final Boolean showGrid, final Boolean showColumns,
+                          final Boolean invertBase, final Boolean zxScreenAddressing,
+                          final Boolean mode512, final String attributeMode,
+                          final String columnMode, final Integer columns,
+                          final Integer viewAddressOffset, final Integer zoom,
+                          final Integer ink, final Integer paint, final Boolean locked) {
+    if (locked != null) {
+      this.buttonLock.setSelected(locked);
+      this.updateAddressScrollBar();
+    }
+    if (showGrid != null) {
+      this.menuOptionsGrid.setSelected(showGrid);
+      this.mainEditor.setShowGrid(showGrid);
+    }
+    if (showColumns != null) {
+      this.menuOptionsColumns.setSelected(showColumns);
+      this.mainEditor.setShowColumnBorders(showColumns);
+    }
+    if (invertBase != null) {
+      this.menuOptionsInvertBase.setSelected(invertBase);
+      this.mainEditor.setInvertShowBaseData(invertBase);
+    }
+    if (zxScreenAddressing != null) {
+      this.menuOptionsZXScreen.setSelected(zxScreenAddressing);
+      this.mainEditor.setZXScreenMode(zxScreenAddressing);
+    }
+    if (mode512 != null) {
+      this.menuOptionsMode512.setSelected(mode512);
+      this.mainEditor.setMode512(mode512);
+      this.container.getComponents(AbstractTool.class)
+          .forEach(tool -> tool.setEnabled(!mode512 || tool.doesSupport512x384()));
+    }
+    if (attributeMode != null) {
+      final EditorComponent.AttributeMode selected =
+          EditorComponent.AttributeMode.valueOf(attributeMode);
+      this.menuOptionDontShowAttributes.setSelected(
+          selected == EditorComponent.AttributeMode.DONT_SHOW);
+      this.menuOptionsShowBaseAttributes.setSelected(
+          selected == EditorComponent.AttributeMode.SHOW_BASE);
+      this.menuOptionsShow512x384Attributes.setSelected(
+          selected == EditorComponent.AttributeMode.SHOW_512x384_ZXPOLY_PLANES);
+      this.mainEditor.setShowAttributes(selected);
+    }
+    if (columnMode != null) {
+      final EditorComponent.ColumnMode selected = EditorComponent.ColumnMode.valueOf(columnMode);
+      switch (selected) {
+        case ALL -> {
+          this.menuOptionsColumnsAll.setSelected(true);
+          this.sliderColumns.setModel(SLIDER_ALL_MODEL);
+          this.sliderColumns.setLabelTable(SLIDER_ALL_LABELS);
+        }
+        case ODD -> {
+          this.menuOptionsColumnsOdd.setSelected(true);
+          this.sliderColumns.setModel(SLIDER_ODD_OR_EVEN_MODEL);
+          this.sliderColumns.setLabelTable(SLIDER_ODD_LABELS);
+        }
+        case EVEN -> {
+          this.menuOptionsColumnsEven.setSelected(true);
+          this.sliderColumns.setModel(SLIDER_ODD_OR_EVEN_MODEL);
+          this.sliderColumns.setLabelTable(SLIDER_EVEN_LABELS);
+        }
+      }
+      this.mainEditor.setColumnMode(selected);
+    }
+    if (columns != null) {
+      this.mainEditor.setColumns(columns);
+      this.sliderColumns.setValue(this.mainEditor.getColumnMode() == EditorComponent.ColumnMode.ALL
+          ? columns : columns / 2);
+    }
+    if (viewAddressOffset != null) {
+      this.mainEditor.setAddress(viewAddressOffset);
+      this.updateAddressScrollBar();
+    }
+    if (zoom != null) {
+      this.mainEditor.setZoom(zoom);
+      this.updateBottomBar();
+    }
+    if (ink != null) {
+      this.colorSelector.setInkIndex(ink);
+    }
+    if (paint != null) {
+      this.colorSelector.setPaintIndex(paint);
+    }
+    this.mainEditor.repaint();
+  }
+
+  void applyMcpPaint(final String toolName, final Rectangle area, final boolean leftButton,
+                     final boolean control, final Integer colorIndex) {
+    if (!this.mainEditor.hasData()) {
+      throw new IllegalStateException("Open a document before painting");
+    }
+    final AbstractTool tool = this.container.getComponents(AbstractTool.class).stream()
+        .filter(candidate -> candidate.getClass().getSimpleName()
+            .equalsIgnoreCase("Tool" + toolName))
+        .findFirst()
+        .orElseThrow(() -> new IllegalArgumentException("Unknown paint tool: " + toolName));
+    if (!tool.doesSupport512x384() && this.mainEditor.isMode512()) {
+      throw new IllegalStateException(toolName + " is unavailable in 512x384 mode");
+    }
+    if (colorIndex != null) {
+      if (leftButton) {
+        this.colorSelector.setInkIndex(colorIndex);
+      } else {
+        this.colorSelector.setPaintIndex(colorIndex);
+      }
+    }
+    this.mainEditor.addUndo();
+    int buttons = leftButton ? AbstractTool.BUTTON_MOUSE_LEFT : AbstractTool.BUTTON_MOUSE_RIGHT;
+    if (control) {
+      buttons |= AbstractTool.BUTTON_CTRL;
+    }
+    tool.process(this.mainEditor, area, buttons);
+    this.mainEditor.setChanged(true);
+    this.updateRedoUndo();
+    this.refreshEditMenuState();
+  }
+
+  String getMcpToolNames() {
+    return this.container.getComponents(AbstractTool.class).stream()
+        .map(tool -> tool.getClass().getSimpleName().replaceFirst("^Tool", "").toLowerCase(Locale.ROOT))
+        .sorted()
+        .collect(joining(","));
+  }
+
+  boolean confirmMcpPatch(final String preview) {
+    final javax.swing.JTextArea textArea = new javax.swing.JTextArea(preview, 18, 72);
+    textArea.setEditable(false);
+    textArea.setCaretPosition(0);
+    final javax.swing.JScrollPane scrollPane = new javax.swing.JScrollPane(textArea);
+    return JOptionPane.showOptionDialog(this, scrollPane, "Apply AI-proposed memory patch",
+        JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null,
+        new Object[] {"Apply patch", "Cancel"}, "Cancel") == 0;
+  }
+
+  void applyMcpPatch(final List<EditorComponent.ZXPolyPatch> patches) {
+    this.mainEditor.applyZXPolyPatch(patches);
+    this.updateRedoUndo();
+    this.refreshEditMenuState();
   }
 
   public void loadFileWithPlugin(final AbstractFilePlugin plugin, final File sourceFile, final String name, final byte[] data,

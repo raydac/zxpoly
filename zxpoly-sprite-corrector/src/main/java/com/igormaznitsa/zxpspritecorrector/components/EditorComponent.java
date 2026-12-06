@@ -33,7 +33,10 @@ import java.awt.Stroke;
 import java.awt.image.BufferedImage;
 import java.awt.image.PixelGrabber;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.SpinnerModel;
@@ -196,6 +199,15 @@ public final class EditorComponent extends JComponent implements SpinnerModel {
 
   public ZXPolyData getProcessingData() {
     return this.processingData;
+  }
+
+  public BufferedImage makeMcpImage() {
+    final BufferedImage result =
+        new BufferedImage(this.image.getWidth(), this.image.getHeight(), BufferedImage.TYPE_INT_RGB);
+    final Graphics2D graphics = result.createGraphics();
+    graphics.drawImage(this.image, 0, 0, null);
+    graphics.dispose();
+    return result;
   }
 
   public void setProcessingData(final ZXPolyData data) {
@@ -541,6 +553,18 @@ public final class EditorComponent extends JComponent implements SpinnerModel {
     repaint();
   }
 
+  public void setSelectedArea(final Rectangle area) {
+    Objects.requireNonNull(area, "Selection area must not be null");
+    final int maxWidth = this.mode512 ? 512 : 256;
+    final int maxHeight = this.mode512 ? 384 : 192;
+    if (area.x < 0 || area.y < 0 || area.width < 1 || area.height < 1
+        || area.x > maxWidth - area.width || area.y > maxHeight - area.height) {
+      throw new IllegalArgumentException("Selection is outside the current display mode");
+    }
+    this.selectedArea = new Rectangle(area);
+    this.repaint();
+  }
+
   public int getZoom() {
     return this.zoom;
   }
@@ -797,6 +821,37 @@ public final class EditorComponent extends JComponent implements SpinnerModel {
     }
   }
 
+  public void stampImage(final BufferedImage image, final int x, final int y) {
+    Objects.requireNonNull(image, "Image must not be null");
+    if (this.processingData == null) {
+      throw new IllegalStateException("No document is open");
+    }
+    final int maxWidth = this.mode512 ? 512 : 256;
+    final int maxHeight = this.mode512 ? 384 : 192;
+    if (x < 0 || y < 0 || image.getWidth() < 1 || image.getHeight() < 1
+        || image.getWidth() > maxWidth || image.getHeight() > maxHeight
+        || x > maxWidth - image.getWidth() || y > maxHeight - image.getHeight()) {
+      throw new IllegalArgumentException("Image is outside the current display mode");
+    }
+
+    this.addUndo();
+    for (int dy = 0; dy < image.getHeight() && y + dy < maxHeight; dy++) {
+      for (int dx = 0; dx < image.getWidth() && x + dx < maxWidth; dx++) {
+        final int argb = image.getRGB(dx, dy);
+        if (((argb >>> 24) & 0xFF) == 0) {
+          continue;
+        }
+        final int colorIndex = this.mode512
+            ? intensity(argb) > 128 ? 0xF : 0
+            : ZXPalette.findNearestColorIndex(argb);
+        this.zxGraphics.setPoint(x + dx, y + dy, colorIndex);
+      }
+    }
+    this.changed = true;
+    this._updatePictureInBuffer();
+    this.repaint();
+  }
+
   public boolean hasDraggedImage() {
     return this.draggedImage != null;
   }
@@ -889,6 +944,50 @@ public final class EditorComponent extends JComponent implements SpinnerModel {
       this.processingData.copyPlansFromBase();
       _updatePictureInBuffer();
       repaint();
+    }
+  }
+
+  public void applyZXPolyPatch(final List<ZXPolyPatch> patches) {
+    Objects.requireNonNull(patches, "Patches must not be null");
+    if (this.processingData == null) {
+      throw new IllegalStateException("No document is open");
+    }
+    final List<ZXPolyPatch> patchEntries = List.copyOf(patches);
+    if (patchEntries.isEmpty()) {
+      throw new IllegalArgumentException("Patch must contain at least one byte");
+    }
+
+    final Set<Integer> patchedOffsets = new HashSet<>();
+    for (final ZXPolyPatch patch : patchEntries) {
+      Objects.requireNonNull(patch, "Patch entry must not be null");
+      if (patch.offset() >= this.processingData.length()) {
+        throw new IllegalArgumentException("Patch offset is outside the open document");
+      }
+      if (!patchedOffsets.add(patch.offset())) {
+        throw new IllegalArgumentException("Patch contains a duplicate offset");
+      }
+    }
+
+    this.addUndo();
+    for (final ZXPolyPatch patch : patchEntries) {
+      this.processingData.setZXPolyData(patch.offset(), patch.mask(), patch.cpu0(), patch.cpu1(),
+          patch.cpu2(), patch.cpu3());
+    }
+    this.changed = true;
+    this._updatePictureInBuffer();
+    this.repaint();
+  }
+
+  public record ZXPolyPatch(int offset, int mask, int cpu0, int cpu1, int cpu2, int cpu3) {
+
+    public ZXPolyPatch {
+      if (offset < 0) {
+        throw new IllegalArgumentException("Patch offset must not be negative");
+      }
+      if (mask < 0 || mask > 0xFF || cpu0 < 0 || cpu0 > 0xFF || cpu1 < 0 || cpu1 > 0xFF
+          || cpu2 < 0 || cpu2 > 0xFF || cpu3 < 0 || cpu3 > 0xFF) {
+        throw new IllegalArgumentException("Patch bytes must be between 0 and 255");
+      }
     }
   }
 

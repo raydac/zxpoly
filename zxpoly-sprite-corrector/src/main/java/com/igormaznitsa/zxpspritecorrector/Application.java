@@ -18,9 +18,14 @@
 package com.igormaznitsa.zxpspritecorrector;
 
 import com.igormaznitsa.zxpspritecorrector.cmdline.SliceImageCmd;
+import io.modelcontextprotocol.server.McpSyncServer;
 import java.awt.GraphicsEnvironment;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.lang.reflect.InvocationTargetException;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.UIManager.LookAndFeelInfo;
@@ -31,13 +36,26 @@ public class Application {
     if (args.length > 0) {
       if ("sliceImage".equals(args[0])) {
         System.exit(new SliceImageCmd().process(Arrays.copyOfRange(args, 1, args.length)));
+      } else if ("--mcp".equals(args[0]) && args.length == 1) {
+        configureSwing();
+        startMcpEditor();
       } else {
-        System.err.println("Unexpected command : " + args[0]);
+        System.err.println("Unexpected command or arguments: " + String.join(" ", args));
         System.exit(1);
       }
+      return;
     }
 
-    java.util.Locale.setDefault(Locale.ROOT);
+    configureSwing();
+    SwingUtilities.invokeLater(() -> new SpriteCorrectorMainFrame(
+        GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice()
+            .getDefaultConfiguration(),
+        true).setVisible(true));
+
+  }
+
+  private static void configureSwing() {
+    Locale.setDefault(Locale.ROOT);
 
     try {
       for (final LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
@@ -49,11 +67,41 @@ public class Application {
     } catch (Exception e) {
       e.printStackTrace();
     }
+  }
 
-    SwingUtilities.invokeLater(() -> new SpriteCorrectorMainFrame(
-        GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice()
-            .getDefaultConfiguration(),
-        true).setVisible(true));
+  private static void startMcpEditor() {
+    final AtomicReference<SpriteCorrectorMainFrame> frameReference = new AtomicReference<>();
 
+    try {
+      SwingUtilities.invokeAndWait(() -> frameReference.set(new SpriteCorrectorMainFrame(
+          GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice()
+              .getDefaultConfiguration(),
+          true)));
+      final SpriteCorrectorMainFrame frame = frameReference.get();
+      final McpSyncServer server = SpriteCorrectorMcpServer.create(frame);
+
+      SwingUtilities.invokeAndWait(() -> {
+        frame.addWindowListener(new WindowAdapter() {
+          @Override
+          public void windowClosed(final WindowEvent event) {
+            server.close();
+          }
+        });
+        frame.setVisible(true);
+      });
+    } catch (final InterruptedException ex) {
+      Thread.currentThread().interrupt();
+      reportMcpStartupFailure(ex);
+    } catch (final InvocationTargetException ex) {
+      reportMcpStartupFailure(ex.getCause());
+    } catch (final RuntimeException ex) {
+      reportMcpStartupFailure(ex);
+    }
+  }
+
+  private static void reportMcpStartupFailure(final Throwable error) {
+    System.err.println("Unable to start ZX-Poly Sprite Corrector MCP mode: " + error.getMessage());
+    error.printStackTrace(System.err);
+    System.exit(1);
   }
 }

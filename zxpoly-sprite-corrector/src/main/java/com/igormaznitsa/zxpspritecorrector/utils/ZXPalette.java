@@ -60,12 +60,12 @@ public final class ZXPalette {
   }
 
   public static Color extractInk(final int attribute) {
-    final int bright = (attribute & 0x40) == 0 ? 0x08 : 0x00;
+    final int bright = (attribute & 0x40) == 0 ? 0x00 : 0x08;
     return COLORS[bright | (attribute & 0x7)];
   }
 
   public static Color extractPaper(final int attribute) {
-    final int bright = (attribute & 0x40) == 0 ? 0x08 : 0x00;
+    final int bright = (attribute & 0x40) == 0 ? 0x00 : 0x08;
     return COLORS[bright | ((attribute >>> 3) & 0x7)];
   }
 

@@ -25,6 +25,7 @@ import com.igormaznitsa.jbbp.utils.JBBPUtils;
 import com.igormaznitsa.zxpspritecorrector.components.ZXPolyData;
 import com.igormaznitsa.zxpspritecorrector.files.FileNameDialog;
 import com.igormaznitsa.zxpspritecorrector.files.Info;
+import com.igormaznitsa.zxpspritecorrector.files.McpExportOptions;
 import com.igormaznitsa.zxpspritecorrector.files.SessionData;
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -238,6 +239,18 @@ public class TAPPlugin extends AbstractFilePlugin {
       final SessionData session,
       final Object... extraData
   ) throws IOException {
+    if (extraData.length > 0 && extraData[0] instanceof McpExportOptions options) {
+      final JBBPOut output = JBBPOut.BeginBin();
+      for (int cpuIndex = 0; cpuIndex < 4; cpuIndex++) {
+        final byte[] header = this.makeHeaderBlock(options.zxNames().get(cpuIndex),
+            data.getInfo().getStartAddress(), data.length());
+        final byte[] payload = this.makeDataBlock(data.getDataForCPU(cpuIndex));
+        output.Byte(this.wellTapBlock(header)).Byte(this.wellTapBlock(payload));
+      }
+      this.saveDataToFile(file, output.End().toByteArray());
+      return;
+    }
+
     final int saveAsSeparateFiles = JOptionPane
             .showConfirmDialog(this.spriteCorrectorMainFrame, "Save each block as separated file?", "Separate files",
                     JOptionPane.YES_NO_CANCEL_OPTION);

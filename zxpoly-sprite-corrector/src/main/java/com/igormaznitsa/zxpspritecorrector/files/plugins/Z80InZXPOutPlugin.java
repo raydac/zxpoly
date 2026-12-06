@@ -463,13 +463,23 @@ public final class Z80InZXPOutPlugin extends AbstractFilePlugin {
     }
     final CpuRegProperties cpuRegProperties = findCpu(sessionData);
 
-    final Z80ExportDialog dialog = new Z80ExportDialog(this.spriteCorrectorMainFrame);
-    dialog.setVisible(true);
-    if (!dialog.isAccepted()) {
-      return;
+    final int videoMode;
+    if (extraData.length > 0) {
+      if (!(extraData[0] instanceof Number requestedMode)) {
+        throw new IOException("Z80 export video mode must be a number");
+      }
+      videoMode = requestedMode.intValue();
+      if (videoMode < 0 || videoMode > 7) {
+        throw new IOException("Z80 export video mode must be between 0 and 7");
+      }
+    } else {
+      final Z80ExportDialog dialog = new Z80ExportDialog(this.spriteCorrectorMainFrame);
+      dialog.setVisible(true);
+      if (!dialog.isAccepted()) {
+        return;
+      }
+      videoMode = dialog.getVideoMode();
     }
-
-    final int videoMode = dialog.getVideoMode();
 
     final byte[] extra = data.getInfo().getExtra();
 

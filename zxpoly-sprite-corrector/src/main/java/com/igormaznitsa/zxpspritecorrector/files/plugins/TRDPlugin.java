@@ -28,6 +28,7 @@ import com.igormaznitsa.jbbp.utils.JBBPUtils;
 import com.igormaznitsa.zxpspritecorrector.components.ZXPolyData;
 import com.igormaznitsa.zxpspritecorrector.files.FileNameDialog;
 import com.igormaznitsa.zxpspritecorrector.files.Info;
+import com.igormaznitsa.zxpspritecorrector.files.McpExportOptions;
 import com.igormaznitsa.zxpspritecorrector.files.SessionData;
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -127,6 +128,11 @@ public class TRDPlugin extends AbstractFilePlugin {
       final Object... extraData
   ) throws IOException {
 
+    if (extraData.length > 0 && extraData[0] instanceof McpExportOptions options) {
+      this.writeTrd(file, data, options.zxNames(), options.zxTypes());
+      return;
+    }
+
     final String zxname = data.getInfo().getName();
     final String[] zxFileName =
         new String[] {prepareNameForTRD(zxname, 0), prepareNameForTRD(zxname, 1),
@@ -139,36 +145,36 @@ public class TRDPlugin extends AbstractFilePlugin {
                     new char[]{type, type, type, type});
     fileNameDialog.setVisible(true);
     if (fileNameDialog.approved()) {
-      final JBBPOut out = JBBPOut.BeginBin(JBBPByteOrder.LITTLE_ENDIAN);
-
-      final String[] fnames = fileNameDialog.getZxName();
-      final Character[] fchars = fileNameDialog.getZxType();
-
-      final int sectorslen = (data.length() >>> 8) + ((data.length() & 0xFF) == 0 ? 0 : 1);
-
-      int csector = 16;
-
-      for (int i = 0; i < 4; i++) {
-        out.Byte(fnames[i]).Byte(fchars[i])
-            .Short(data.getInfo().getStartAddress(), data.getInfo().getLength()).Byte(sectorslen)
-            .Byte(csector & 0xF).Byte(csector >>> 4);
-        csector += sectorslen;
-      }
-
-      out.Align(2048).ResetCounter();
-      out.Byte(0).Skip(224).Byte(csector & 0xF, csector >>> 4, 22, 4).Short(2560 - csector)
-          .Byte(16, 0, 0).Byte("         ").Byte(0, 0).Byte("ZXPOLY D").Byte(0, 0, 0);
-      out.Skip(1792);
-
-      out.ResetCounter();
-      for (int i = 0; i < 4; i++) {
-        final byte[] arr = data.getDataForCPU(i);
-        out.Byte(arr).Align(256);
-      }
-      out.Align(2544 * 256);
-
-      saveDataToFile(file, out.End().toByteArray());
+      this.writeTrd(file, data, List.of(fileNameDialog.getZxName()),
+          List.of(fileNameDialog.getZxType()));
     }
+  }
+
+  private void writeTrd(final File file, final ZXPolyData data, final List<String> fileNames,
+                        final List<Character> fileTypes) throws IOException {
+    final JBBPOut out = JBBPOut.BeginBin(JBBPByteOrder.LITTLE_ENDIAN);
+    final int sectorsLength = (data.length() >>> 8) + ((data.length() & 0xFF) == 0 ? 0 : 1);
+    int currentSector = 16;
+
+    for (int cpuIndex = 0; cpuIndex < 4; cpuIndex++) {
+      out.Byte(fileNames.get(cpuIndex)).Byte(fileTypes.get(cpuIndex))
+          .Short(data.getInfo().getStartAddress(), data.getInfo().getLength())
+          .Byte(sectorsLength).Byte(currentSector & 0xF).Byte(currentSector >>> 4);
+      currentSector += sectorsLength;
+    }
+
+    out.Align(2048).ResetCounter();
+    out.Byte(0).Skip(224).Byte(currentSector & 0xF, currentSector >>> 4, 22, 4)
+        .Short(2560 - currentSector).Byte(16, 0, 0).Byte("         ").Byte(0, 0)
+        .Byte("ZXPOLY D").Byte(0, 0, 0);
+    out.Skip(1792);
+
+    out.ResetCounter();
+    for (int cpuIndex = 0; cpuIndex < 4; cpuIndex++) {
+      out.Byte(data.getDataForCPU(cpuIndex)).Align(256);
+    }
+    out.Align(2544 * 256);
+    this.saveDataToFile(file, out.End().toByteArray());
   }
 
   @Override

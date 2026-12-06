@@ -1,11 +1,26 @@
 ## 1. Implementation Progress
 
+- Sprite corrector supports MCP stdio mode (`--mcp`) with a bounded line-oriented DSL, memory/pixel inspection, patches, Pencil/Eraser/Colorizer, selection/image transfer, document actions, all view settings, file-format discovery/import/create/export, SZE project save, and Z80 snapshot register overrides. Script results include an MCP PNG of the current pixel canvas.
+- Consolidated the Sprite Corrector MCP setup and agent workflow into `SKILLS/zxpoly-sprite-corrector/SKILL.md`; agents discover import/export support dynamically across all file plugins.
+- Added self-contained `ZX-POLY-GRAPHICS.md` and `SPEC256-GRAPHICS.md` references in the skill folder. Keep skill links within that folder; copied agent skill installations cannot rely on repository docs or source paths.
+- Skill explains Sprite Corrector's ZX Spectrum graphics/memory workflow and distinguishes ZX-Poly 256x192 16-color pixels, 512x384 two-color output with scaled Spectrum attribute cells, and SPEC256 export.
+- Sprite Corrector Maven profile `mcp` starts `Application` with `--mcp` through `exec:java`; build client-ready shaded JARs with `mvn -pl zxpoly-sprite-corrector -am package`, then configure the client to launch the JAR directly.
+- `run_editor_script` executes up to 100 sequential commands and returns text plus a rendered 256x192/512x384 PNG image; earlier edits remain if a later command fails. The PNG has no grid or selection overlays and now reports active view settings; `attributeMode=SHOW_BASE` colors base pixels from Spectrum attributes, so set `view attributes=off` to review ZX-Poly overlay colors directly.
+- SPEC256 DSL export accepts `spec256_`-prefixed CFG flags and numeric mix settings as per-export overrides; omitted settings retain editor-session values/defaults.
+- Z80-to-ZX-Poly snapshot DSL export supports all eight video modes by descriptive name or numeric mode code, defaulting to ZX-Poly 256x192.
+- DSL `goto address=#4000` or a decimal address scrolls to the corresponding logical address inside the loaded block; `view offset=N` still addresses block offsets directly.
+- MCP `status`/`inspect_document` reports the document start address, current view block offset and logical address, selected display-pixel rectangle, and revision; `inspectEditorTools` reports current editor toggle flags and tool availability.
+- For imported 48K SNA/Z80, `Info.startAddress` is snapshot PC while RAM data starts at #4000; logical goto/read addresses must use data base #4000 (offset 0). Banked snapshot physical mapping remains ambiguous in the editor.
+- Real MCP validation used `SantasXmasCapers.z80`: status/image returned, `goto #4000` mapped to offset 0, and read_memory confirmed #4000. Colorizer is bitmap-pixel-only (6144 bytes) and leaves the 768 following Spectrum attribute bytes unchanged; full-canvas paint requires twelve 64x64 tiles.
+- MCP now has `inspect_screen_attributes` and DSL `attributes` for a mapped #4000 screen: decoded 32x24 8x8 cells with base attribute bytes, editor palette indexes, bright/flash bits, and row logical addresses. Full-resolution PNG paste supports detailed 16-color ZX-Poly overlays without rewriting the base Spectrum attributes. End-to-end live-session validation confirmed the decoded original colors can guide the overlay and ZX-Poly 256x192 Z80S export.
+- Corrected Sprite Corrector's ZX attribute BRIGHT interpretation to match hardware/emulator semantics (bit 6 set selects the bright half); the old canvas decoder inverted it. Added palette and MCP decoding regression tests.
 - VG93 seek now completes its captured target even if TR-DOS writes the next track into the track register while the seek is active; ANAMNESI exposed a skipped physical step at track 11→12.
 - VG93 (FD1793) command engine: sticky DRQ until the data port is serviced, separate head position per drive, 1 MHz step rates (6/12/20/30 ms) and 30 ms settle, 300 rpm index, MFM 32 µs / FM 64 µs bytes. Step in increments the track. Seek and Restore do not rewrite the sector register. Restore presets the track register to FF, then writes 0 when the head reaches track 0. Read Address returns the next ID and stores its track in the sector register. A write with the deleted-mark bit, or a format data mark F8, is reported as record type on the next read. A bad sector CRC ends the read, including a multi-sector read. The head unloads after 15 index pulses while idle. Multi-sector write continues. Write protect and a missing ID end the command the way the datasheet describes. Port #FF bit 2 is active-low reset; bit 7 is INTRQ and bit 6 is the DRQ pin.
 - View → Video filter → Old TV B&W uses the color set's soft beam and faint scan lines, then shows luminance on a cool white tube. Colour does not trail or tint the picture. Animated GIF stays available.
 - ZX-Poly platform docs (`docs/ZXPOLY.MD`, `docs/zxpoly.mmd`) describe the machine: four Z80s on one 3.5 MHz clock, shared 512 KB heap, ports, and video. Section 3 of `ZXPOLY.MD` is the memory manager: slot adder, base-7 hole (no wrap), ROM chip selects, video port, per-CPU contention, bridge versus flat address. Colour planes are CPU0 green, CPU1 red, CPU2 blue, CPU3 bright. The rotating CPU call order is only the Java race simulation and is not part of the platform description.
 - Spec256 .CFG mix flags, BkOverFF white-ink exception, and GFXScreenXORBuffered are applied in SPEC256 mode. Background probe lines are still ignored.
 - Replaced 9-CPU parallel Spec256 simulation with a single `Z80` running an integrated 64-bit SWAR 8-bitplane `Z80Gfx` data path (`Z80_GFX` mode). Removed the 7 Spec256 register/ALU restoration callbacks from `Z80CPUBus`, deleted `spec256appbase.txt` and `zxpAlignRegs` syncing, added automatic cached detection of 256-byte bit-shift/bit-reverse sprite tables (including inverted tables with `AND (HL)` mask exclusion and runtime-generated shift tables), preserved ROM bitmaps for zeroed words in sparse `.GFB`/`.GFA` files, and populated natural GFX planes for 128K banks without `.GFn` files.
+- GFX `ADC HL,rr` and `SBC HL,rr` process the low byte before the high byte so lane carry propagates correctly; the natural-GFX Fuse equivalence test covers this.
 - Linux Mint + JDK 27: GTK chrome colors follow GNOME dark/light, and packing `MainForm` before the menu bar was finished could hide the JMenuBar. L&F is installed with fallback; the frame packs once after the bar is complete; Metal is used if the bar still has no height. Changing L&F hides the bar, updates UIs without `updateComponentTreeUI` (that repaint NPEs), then sets a concrete non-UIResource menu font so Synth uses it instead of a null GTK style font. A failed switch restores Metal so titles do not stay blank.
 - WAV capture toggle stayed off after choosing a file because the writer was parked for the save dialog and the menu/button were refreshed before it was restored. Recording now stays assigned through suspend/resume, stop actually closes the file, and the UI is refreshed after resume.
 - Flattened Z80 opcode decode to four 256-way switches (unprefixed, CB, ED, DDCB/FDCB) and stored 8-bit registers as `int` fields instead of `byte[8]`.
@@ -34,6 +49,10 @@
 
 ## 2. Architecture & Technical Discoveries
 
+- Sprite-corrector MCP uses the Java SDK stdio transport in a dedicated `--mcp` process; normal launches expose no server. MCP reads/writes the editor's `ZXPolyData` block on the Swing EDT. The block has base bytes, a mask, and four CPU planes; logical addresses come from `Info`, but physical 128K bank mapping is not generally retained. The emulator-launched editor receives a snapshot copy, so MCP edits do not write to live emulator RAM. Byte patches require a UI confirmation; paint and DSL commands execute directly and remain undoable.
+- MCP export bypasses UI dialogs using explicit paths and defaults; CPU names/types can be overridden per plane. Z80 exports default to ZX-Poly 256x192; snapshot register overrides are stored in session properties. SCR export produces one file per CPU plane.
+- `SKILLS/zxpoly-sprite-corrector/SKILL.md` documents the portable agent workflow; it does not configure or launch the MCP server by itself.
+- MCP substitutes base64 PNGs and explicit file paths/format IDs for clipboard and file dialogs. Import replacement, overwrite, clear, and copy-base-to-planes require explicit confirmation arguments. Script commands run sequentially, not transactionally; failed later commands do not undo earlier successful edits. SPEC256 export settings can be overridden for a single export without changing session preferences.
 - ZX-Poly heap address is `(R0[2:0] << 16) + (bank << 14) + offset`, not eight independent 64 KB blocks. Banks 4–7 sit in the next slot, so base 7 has no screen and must not wrap into base 0. Contention is per CPU window (`4000–7FFF`, or `C000–FFFF` when `#7FFD` bit 0 is set) and is not a shared RAM-busy signal. Bridge and flat I/O cycles do not take that memory delay.
 - Do not `pack()` / realize `MainForm` until `setJMenuBar`, glue, fast buttons, and menu visibility are done. A second pack after that is wasted; `menuBar.setVisible` after the peer exists is what JDK 27 GTK mishandles. Keep `JFrame.setDefaultLookAndFeelDecorated(false)` so GTK client-side decorations do not swallow the bar. Do not `setLookAndFeel` while a menu is posted. Synth `style.getFont()` is null for GTK UIResource fonts — set a plain `java.awt.Font` on menus after `updateUI`, and do not call `SwingUtilities.updateComponentTreeUI` (it repaints mid-switch).
 - JDK 27 GTK L&F (JDK-8365313) applies GNOME `prefer-dark` on gnome desktops with shell ≥ 47. Cinnamon often reports `sun.desktop=gnome`, which changes form colors vs JDK 26.
@@ -80,6 +99,7 @@
 
 ## 4. Current Work In Progress
 
+- MCP tests and stdio initialize/tools calls pass. A single visible editor was kept open through 48K Z80 import → decoded attributes → 256x192 PNG paste → ZX-Poly Z80S export; the canvas was reviewed with `attributeMode=DONT_SHOW`, the export was verified, and the source snapshot remained unchanged. The editor session has been stopped. External MCP-host integration and GUI confirmation dialogs remain untested.
 - ANAMNESI.TRD verified running through track 14 after the seek fix on ZX-128 + PENTAGON128 + VTR-DOS; temporary FINE diagnostics were removed after reproduction.
 - ANAMNESI `RUN` hang is fixed: the GS status poll reads port #FF one T-state after the I/O cycle starts. Before that it sat on an idle cycle, always read #FF, and never left the white screen.
 - VG93 timing is the 1 MHz Beta Disk clock. Byte DRQ is 32 µs MFM / 64 µs FM and INTRQ rises when the command finishes (TR-DOS 5.03 #3FE5 / #2F57). Sector search is capped at 4 ms so a read issued a frame later does not wait out the rest of the 200 ms revolution. The track and sector registers stay writable during a command; TR-DOS loaders store the next sector while a seek is still busy. The physical head stops at cylinder 86; the track register can still count past that. Beta ports #9F/#BF/#DF/#FF read 0x3F with DRQ in bit 6 and INTRQ in bit 7, matching UnrealSpeccyP. A deleted mark lives only in the running session: a TRD file has nowhere to store it. TRD still has no ID track that differs from the geometric track.
@@ -95,6 +115,7 @@
 
 ## 5. Known Issues & Limitations
 
+- MCP runs in a separate editor process launched by the client; it cannot attach to an already-running editor or access live emulator RAM. Keep the same process alive while working interactively: restarting the client/editor discards unsaved editor state. Snapshot edits remain in the editor until the user saves/exports them.
 - Default timing profile is still PENTAGON128. 48K-timed demos need the SPECTRUM48 profile (Preferences → Timing).
 - macOS bundle versions follow `${project.version.raw}` in `Info.plist`. Bump that property with the release; never put `-SNAPSHOT` in `CFBundleVersion`.
 - Single-instance lock uses `kill -0` on the saved PID (works on Linux and macOS; a reused PID can still false-positive).
@@ -110,13 +131,15 @@
 
 ## 7. Useful References
 
+- Sprite Corrector MCP setup, tools, DSL, supported plugin discovery, and image contract: `SKILLS/zxpoly-sprite-corrector/SKILL.md`.
 - ZX-Poly mode (ports, video, four CPUs): `docs/ZXPOLY.MD` and `docs/zxpoly.mmd`.
 - Spec256 behaviour, zip layout, and `.CFG` flags: `docs/SPEC256.MD`.
 - Emulator assemblies: `zxpoly-emul/src/assembly/{linux,linux_aarch,windows,mac,mac_aarch}.xml` plus `linux-appimage/`.
 - Sprite zip: `zxpoly-sprite-corrector/src/assemble/zip.xml`; publish zip name is `${project.build.finalName}` (versioned, same as emulator).
 - Publish emulator: Maven `install` with JRE profiles; AppImage extra profile `appimage`.
 - Publish sprite corrector: profile `publish`.
-- Maven on this machine: `mvn22`.
+- Use `mvn22` for Maven builds and tests in this environment.
+- Sprite Corrector MCP build/run instructions and AI client config: `SKILLS/zxpoly-sprite-corrector/SKILL.md`.
 - UnrealSpeccyP Z80 core: https://github.com/djdron/UnrealSpeccyP/tree/master/z80
 
 ## 8. User Advice and Recommendations

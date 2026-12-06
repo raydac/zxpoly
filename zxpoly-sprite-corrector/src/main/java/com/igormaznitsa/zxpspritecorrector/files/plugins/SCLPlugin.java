@@ -27,6 +27,7 @@ import com.igormaznitsa.jbbp.utils.JBBPUtils;
 import com.igormaznitsa.zxpspritecorrector.components.ZXPolyData;
 import com.igormaznitsa.zxpspritecorrector.files.FileNameDialog;
 import com.igormaznitsa.zxpspritecorrector.files.Info;
+import com.igormaznitsa.zxpspritecorrector.files.McpExportOptions;
 import com.igormaznitsa.zxpspritecorrector.files.SessionData;
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -141,6 +142,11 @@ public class SCLPlugin extends AbstractFilePlugin {
       final Object... extraData
   ) throws IOException {
 
+    if (extraData.length > 0 && extraData[0] instanceof McpExportOptions options) {
+      this.writeScl(file, data, options.zxNames(), options.zxTypes());
+      return;
+    }
+
     final String zxname = data.getInfo().getName();
     final String[] zxFileName =
         new String[] {prepareNameForTRD(zxname, 0), prepareNameForTRD(zxname, 1),
@@ -153,26 +159,27 @@ public class SCLPlugin extends AbstractFilePlugin {
                     new char[]{type, type, type, type});
     fileNameDialog.setVisible(true);
     if (fileNameDialog.approved()) {
-      final JBBPOut out = JBBPOut.BeginBin();
-      out.Long(0x53494E434C414952L).ByteOrder(JBBPByteOrder.LITTLE_ENDIAN).Byte(4);
-
-      final String[] fnames = fileNameDialog.getZxName();
-      final Character[] fchars = fileNameDialog.getZxType();
-
-      final int sectors = (data.length() >>> 8) + ((data.length() & 0xFF) == 0 ? 0 : 1);
-
-      for (int i = 0; i < 4; i++) {
-        out.Byte(fnames[i]).Byte(fchars[i])
-            .Short(data.getInfo().getStartAddress(), data.getInfo().getLength()).Byte(sectors);
-      }
-
-      out.ResetCounter();
-      for (int i = 0; i < 4; i++) {
-        final byte[] arr = data.getDataForCPU(i);
-        out.Byte(arr).Align(256);
-      }
-      saveDataToFile(file, out.End().toByteArray());
+      this.writeScl(file, data, List.of(fileNameDialog.getZxName()),
+          List.of(fileNameDialog.getZxType()));
     }
+  }
+
+  private void writeScl(final File file, final ZXPolyData data, final List<String> fileNames,
+                        final List<Character> fileTypes) throws IOException {
+    final JBBPOut out = JBBPOut.BeginBin();
+    out.Long(0x53494E434C414952L).ByteOrder(JBBPByteOrder.LITTLE_ENDIAN).Byte(4);
+
+    final int sectors = (data.length() >>> 8) + ((data.length() & 0xFF) == 0 ? 0 : 1);
+    for (int cpuIndex = 0; cpuIndex < 4; cpuIndex++) {
+      out.Byte(fileNames.get(cpuIndex)).Byte(fileTypes.get(cpuIndex))
+          .Short(data.getInfo().getStartAddress(), data.getInfo().getLength()).Byte(sectors);
+    }
+
+    out.ResetCounter();
+    for (int cpuIndex = 0; cpuIndex < 4; cpuIndex++) {
+      out.Byte(data.getDataForCPU(cpuIndex)).Align(256);
+    }
+    this.saveDataToFile(file, out.End().toByteArray());
   }
 
   @Override
