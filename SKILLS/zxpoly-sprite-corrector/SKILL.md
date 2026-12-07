@@ -188,9 +188,13 @@ protocol traffic in clients that capture both output streams.
 `run_editor_script` executes a bounded, readable DSL with one command per line and
 returns text plus the current canvas as MCP `image/png` image content. MCP transports
 the PNG bytes as base64 image data; image-capable clients can show it directly. The
-image is the native 256x192 or 512x384 pixel canvas, without grid, selection, or UI
-overlays, rendered with the active editor view settings; the response includes those
-settings. `attributeMode=SHOW_BASE` displays base Spectrum attribute colors and can
+image contains the active column area, without grid, selection, or UI overlays,
+rendered with the active editor view settings; its width is the effective number of
+visible columns (8 pixels per column in 256x192 mode, 16 in 512x384 mode), and its
+height is 192 or 384 pixels respectively. For example, `columns=2` with
+`columnMode=ALL` returns a 16-pixel-wide PNG in 256x192 mode; `ODD` or `EVEN` shows
+half the configured columns. The response includes the resulting image dimensions
+and view settings. `attributeMode=SHOW_BASE` displays base Spectrum attribute colors and can
 obscure the colors of a ZX-Poly overlay. Set `view attributes=off` (`DONT_SHOW`) before
 reviewing ZX-Poly overlay colors. There is no separate current-canvas image tool: run
 a no-edit command such as `status` to get the current canvas. `copy` can return

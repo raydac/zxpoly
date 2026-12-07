@@ -107,7 +107,7 @@ public class EditorComponentPatchTest {
   }
 
   @Test
-  public void makesPngCanvasCopiesAtNativeResolution() throws Exception {
+  public void cropsMcpPngToVisibleColumnWidth() throws Exception {
     SwingUtilities.invokeAndWait(() -> {
       final EditorComponent editor = createEditor();
 
@@ -115,10 +115,23 @@ public class EditorComponentPatchTest {
       assertEquals(256, standardCanvas.getWidth());
       assertEquals(192, standardCanvas.getHeight());
 
+      editor.setColumns(2);
+      assertEquals(16, editor.makeMcpImage().getWidth());
+
+      editor.setColumnMode(EditorComponent.ColumnMode.ODD);
+      assertEquals(8, editor.makeMcpImage().getWidth());
+
+      editor.setColumnMode(EditorComponent.ColumnMode.EVEN);
+      assertEquals(8, editor.makeMcpImage().getWidth());
+
+      editor.setColumnMode(EditorComponent.ColumnMode.ALL);
       editor.setMode512(true);
       final BufferedImage highResolutionCanvas = editor.makeMcpImage();
-      assertEquals(512, highResolutionCanvas.getWidth());
+      assertEquals(32, highResolutionCanvas.getWidth());
       assertEquals(384, highResolutionCanvas.getHeight());
+
+      editor.setColumnMode(EditorComponent.ColumnMode.ODD);
+      assertEquals(16, editor.makeMcpImage().getWidth());
     });
   }
 

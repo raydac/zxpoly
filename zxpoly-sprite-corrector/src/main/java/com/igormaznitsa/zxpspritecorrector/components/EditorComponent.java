@@ -223,11 +223,16 @@ public final class EditorComponent extends JComponent implements SpinnerModel {
   }
 
   public BufferedImage makeMcpImage() {
+    final int visibleColumns =
+        this.columnMode == ColumnMode.ALL ? this.columns : this.columns >> 1;
+    final int pixelsPerColumn = this.mode512 ? 16 : 8;
+    final int resultWidth = Math.clamp(visibleColumns * pixelsPerColumn, 1,
+        this.image.getWidth());
     final BufferedImage result =
-        new BufferedImage(this.image.getWidth(), this.image.getHeight(),
-            BufferedImage.TYPE_INT_RGB);
+        new BufferedImage(resultWidth, this.image.getHeight(), BufferedImage.TYPE_INT_RGB);
     final Graphics2D graphics = result.createGraphics();
-    graphics.drawImage(this.image, 0, 0, null);
+    graphics.drawImage(this.image, 0, 0, resultWidth, this.image.getHeight(),
+        0, 0, resultWidth, this.image.getHeight(), null);
     graphics.dispose();
     return result;
   }

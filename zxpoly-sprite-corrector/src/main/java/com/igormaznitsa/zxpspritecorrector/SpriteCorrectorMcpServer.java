@@ -463,6 +463,7 @@ public final class SpriteCorrectorMcpServer {
           + (failure == null ? "" : "\n" + failure) + "\n"
           + "image=editor-view\nimageWidth=" + image.image().getWidth()
           + "\nimageHeight=" + image.image().getHeight()
+          + "\nimageScope=visible-column-area"
           + "\nrevision=" + image.revision()
           + "\nviewSettings=" + image.viewSettings()
           + "\nThe PNG is rendered with the listed view settings. Set view attributes=off "

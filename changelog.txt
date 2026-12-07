@@ -1,6 +1,6 @@
 __2.5.0 (unreleased)__
 
-- AI clients can control the sprite-corrector through MCP with a readable command script and receive the edited canvas as a PNG; decoded ZX Spectrum screen attributes, imports, exports (including per-export SPEC256 flags and ZX-Poly video modes), address navigation, view settings, and snapshot CPU parameters are available when launched with `--mcp`; canvas previews report their active view settings so attribute coloring is not mistaken for ZX-Poly pixel colors, and the skill includes dedicated ZX-Poly and SPEC256 graphics references
+- AI clients can control the sprite-corrector through MCP with a readable command script and receive the edited canvas as a PNG cropped to the active column area; decoded ZX Spectrum screen attributes, imports, exports (including per-export SPEC256 flags and ZX-Poly video modes), address navigation, view settings, and snapshot CPU parameters are available when launched with `--mcp`; canvas previews report their active view settings so attribute coloring is not mistaken for ZX-Poly pixel colors, and the skill includes dedicated ZX-Poly and SPEC256 graphics references
 - the MCP-enabled sprite-corrector package is about 1.8 MB instead of 8 MB, with the same editor tools
 - ZX Spectrum attribute colors in the sprite corrector now follow the standard BRIGHT bit
 - fixed carry propagation in Spec256 16-bit arithmetic
