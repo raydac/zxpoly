@@ -34,6 +34,10 @@ attributes first. The attribute cells (8x8 source pixels) are useful color and
 composition clues, not per-cell restrictions in this mode. Keep source edges and
 fine detail aligned to the 256x192 canvas. Use a full-resolution PNG paste when
 coloring many individual pixels; transparent pixels preserve existing plane edits.
+If a needed hue is not in the 16-color palette, distribute nearby colors across
+neighboring pixels to create a perceived intermediate hue (spatial dithering). This
+is a visual mix, not a new palette color; consider the pattern at the intended
+display scale.
 
 ## 512x384 attribute-based pixels
 
@@ -48,7 +52,9 @@ phase can exchange those colors.
 An attribute at source cell `(x,y)` covers 8x8 source pixels, corresponding to a
 16x16 output region. Use this mode when four related Spectrum screens or
 attribute-selected colors are intended, rather than when the artwork requires an
-arbitrary 16-color value at every output pixel.
+arbitrary 16-color value at every output pixel. The doubled resolution does not
+provide independent color mixing per output pixel; colors remain limited by each
+CPU screen's ink/paper attributes.
 
 ## Export video-mode names
 

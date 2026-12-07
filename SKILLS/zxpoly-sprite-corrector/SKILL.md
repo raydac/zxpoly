@@ -31,11 +31,80 @@ SPEC256 is a separate extended graphics export with its own CFG flags and graphi
 data. Use the `spec256_` DSL options to set per-export flags; do not assume ZX-Poly
 video-mode options configure SPEC256.
 
+If the exact desired hue is unavailable, patterned color mixing (dithering) can
+create the appearance of an intermediate color by distributing available colors
+across neighboring pixels. This is useful in ZX-Poly `zxpoly_256x192` and SPEC256.
+It does not create a new palette entry; choose a pattern appropriate to the artwork
+and viewing scale. This technique does not apply to ZX-Poly `zxpoly_512x384`, whose
+colors come from Spectrum ink/paper attributes: that mode increases graphics
+resolution but does not provide free per-pixel color mixing.
+
 See [ZX-Poly Graphics Modes](ZX-POLY-GRAPHICS.md) for mode semantics and
 [SPEC256 Graphics](SPEC256-GRAPHICS.md) for the SPEC256 pixel model, package
 requirements, and export limitations. These companion files are included in this
 skill folder so the references remain available when it is copied into an agent's
 skill directory.
+
+## Choose the right colorization target
+
+The editor is commonly used for two kinds of work: colorizing a ZX Spectrum screen
+area and colorizing game sprites stored elsewhere in memory. Inspect the document
+and its mapping before painting; memory offsets are not automatically screen
+coordinates.
+
+### ZX Spectrum screen areas
+
+When searching for screen graphics in memory, enable the editor's ZX screen
+addressing option from its menu so the search/view uses Spectrum screen addressing.
+For a normally mapped 48K screen, block offset 0 corresponds to address `#4000`,
+the start of the bitmap; the bitmap occupies `#4000..#57FF`, followed by attributes
+at `#5800..#5AFF`. In a 128K snapshot, another RAM page may hold the secondary
+screen. Do not assume which page is displayed or mapped: inspect the document,
+logical address range, and screen-page selection before editing or exporting.
+
+Use the screen-addressing view to locate the intended screen, then inspect its
+bitmap and attributes before colorizing. Preserve the underlying screen bytes when
+the task is specifically to add a ZX-Poly overlay; the 256x192 ZX-Poly mode can
+provide finer color detail than the original 8x8 Spectrum attribute cells.
+
+### Game sprites and mask layouts
+
+Sprites in a game commonly share the same width and height, so use repeated
+dimensions and patterns as clues when locating a sprite set. Different-sized sprites
+also occur, but are less common; do not assume every sprite has identical dimensions.
+Adjust the editor's screen-columns control to inspect the data at the likely sprite
+width, and compare nearby memory to identify sprite boundaries and repeated patterns.
+Some games store sprite mask data alongside sprite pixels in alternating odd/even
+columns. Toggle visibility of only the odd or even columns to distinguish the mask
+from the image. Normally preserve mask columns while colorizing the visible sprite
+pixels; do not recolor them unless the user specifically asks to edit the mask.
+
+Fonts are often stored closer to the end of a game's data and commonly use one- or
+two-column character graphics. Treat this as a search hint, not a rule: font width
+and location vary by game, and some games use wide fonts. Inspect character
+repetition and spacing while adjusting the screen-columns control rather than
+rejecting a candidate because it does not match the common narrow layout.
+
+Inspect the sprite's leading bytes and edges before painting. A sprite may contain
+special information at its start, so do not assume every byte or pixel in the
+displayed rectangle is ordinary artwork. Verify the result with both column
+visibility settings and retain the original data for comparison.
+
+### Check whether ZX-Poly is suitable
+
+ZX-Poly changes how graphics are displayed; it does not change the game's executable
+code to understand colorized graphics. Some games read back screen memory and use
+those pixel or attribute values in game logic. If the four CPU screens/planes then
+contain different values, CPUs can make different decisions and become
+desynchronized. In that case the result may look correct but play incorrectly in
+ZX-Poly mode.
+
+For games that depend on screen readback, consider SPEC256 instead: its graphics
+are additional color data while the original screen and executable remain
+available to the game logic. This can avoid the specific ZX-Poly screen-data
+divergence, but does not guarantee every game or export will work; verify the
+resulting package in its intended runtime. See [SPEC256 Graphics](SPEC256-GRAPHICS.md)
+for the editor's export-only support and limitations.
 
 ## Connect to the editor
 
