@@ -106,6 +106,35 @@ divergence, but does not guarantee every game or export will work; verify the
 resulting package in its intended runtime. See [SPEC256 Graphics](SPEC256-GRAPHICS.md)
 for the editor's export-only support and limitations.
 
+## Recommended game-colorization workflow
+
+For a full game, use a staged workflow whether the goal is SPEC256 colorization,
+ZX-Poly 256x192 colorization, or ZX-Poly 512x384 resolution enhancement:
+
+1. **Start with the title or splash screen.** Locate the screen shown before
+   gameplay, inspect its bitmap and attributes, and make a small, representative
+   enhancement first. This gives a stable, visible place to check palette choices,
+   screen addressing, export settings, and the target runtime before changing many
+   assets.
+2. **Find and adapt the font.** Search likely data areas, often toward the end of
+   the game image, while remembering that fonts may be narrow or wide. Update the
+   font for the selected graphics mode so menu and in-game text remains legible and
+   visually consistent with the new palette or resolution. Check several different
+   characters and text backgrounds, not just one glyph.
+3. **Locate and process sprite sets.** Use repeated dimensions, screen-column
+   settings, and odd/even visibility to identify sprite data and masks. Colorize
+   related sprites consistently, then inspect individual parts and leading data
+   before editing; preserve masks and non-graphic metadata.
+4. **Inspect repetitive or noisy-looking graphics.** Patterns that look like noise
+   in memory may be ground, terrain, or another repeating game surface. Compare
+   repeated blocks and check them in the running game before treating them as
+   unused data or colorizing them like character sprites.
+5. **Validate in stages.** After each asset group, inspect the edited canvas and
+   test the game in the intended runtime. Check title/menu text, sprites against
+   backgrounds, scrolling or animated areas, and any gameplay that reads screen
+   memory. Do not colorize the entire image before confirming the selected mode
+   behaves correctly.
+
 ## Connect to the editor
 
 The editor exposes MCP over stdio only when launched with `--mcp`. Configure the AI
