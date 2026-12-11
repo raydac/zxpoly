@@ -17,6 +17,11 @@ This differs from ZX-Poly's 16-color CPU-plane encoding. The Sprite Corrector
 SPEC256 exporter converts the current ZX-Poly plane colors to the nearest SPEC256
 palette entries. Editing the normal screen through the editor's 16-color palette
 therefore does not provide direct selection of all 256 SPEC256 entries.
+When colorizing for SPEC256, use the original Spectrum attributes as visual
+references rather than treating each 8x8 cell as a hard two-color limit. The
+Sprite Corrector lets you place its 16 available colors across individual pixels;
+shape highlights, shadows, and transitions smoothly instead of automatically
+creating solid attribute-sized color blocks.
 When an exact hue is unavailable in the editor palette, a spatial pattern of nearby
 colors can create a perceived intermediate hue in the resulting image. This is
 dithering, not creation of a new palette entry; inspect the pattern at the intended

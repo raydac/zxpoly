@@ -66,6 +66,14 @@ Use the screen-addressing view to locate the intended screen, then inspect its
 bitmap and attributes before colorizing. Preserve the underlying screen bytes when
 the task is specifically to add a ZX-Poly overlay; the 256x192 ZX-Poly mode can
 provide finer color detail than the original 8x8 Spectrum attribute cells.
+For ZX-Poly 256x192 and SPEC256, treat existing Spectrum attributes as references
+for the original palette, lighting, and composition, not as a two-color-per-cell
+limit: use the available 16 editor colors across individual sprite and background
+pixels. Build smooth-looking shading, outlines, and transitions where the artwork
+calls for them instead of simply filling each original 8x8 attribute cell as a solid
+block. Keep the original cell boundaries only where blocky styling is intentional.
+This freedom does not apply to ZX-Poly 512x384, whose output colors remain selected
+by Spectrum ink/paper attributes; that mode is for increasing graphics resolution.
 
 ### Game sprites and mask layouts
 
@@ -89,6 +97,23 @@ Inspect the sprite's leading bytes and edges before painting. A sprite may conta
 special information at its start, so do not assume every byte or pixel in the
 displayed rectangle is ordinary artwork. Verify the result with both column
 visibility settings and retain the original data for comparison.
+
+### Use an emulator to identify ambiguous graphics
+
+If a candidate sprite or background is unclear in the memory view, run the original
+game snapshot in a ZX Spectrum emulator such as Fuse. Its command-line options and
+debugging facilities can help start the game in a controlled state and inspect
+gameplay, screen contents, memory, or execution while graphics are being used.
+Observe the suspected data during relevant scenes, such as when a sprite appears,
+the ground scrolls, or a background changes, then correlate those observations
+with the editor's memory offsets and candidate graphics.
+
+Use the emulator to understand where and when an asset appears, not as proof that
+the candidate bytes are graphics: games can generate, transform, or reuse data at
+runtime. Keep the original snapshot unchanged, record the state or scene being
+inspected, and return to the editor to compare the candidate data before editing.
+Validate the final colorized output in its intended runtime as well; a standard
+Spectrum emulator may not reproduce ZX-Poly or SPEC256 rendering behavior.
 
 ### Check whether ZX-Poly is suitable
 
@@ -128,7 +153,9 @@ ZX-Poly 256x192 colorization, or ZX-Poly 512x384 resolution enhancement:
 4. **Inspect repetitive or noisy-looking graphics.** Patterns that look like noise
    in memory may be ground, terrain, or another repeating game surface. Compare
    repeated blocks and check them in the running game before treating them as
-   unused data or colorizing them like character sprites.
+   unused data or colorizing them like character sprites. If their purpose or
+   location is unclear, run the source snapshot in an emulator such as Fuse and use
+   its available command-line/debug tools to inspect the relevant gameplay state.
 5. **Validate in stages.** After each asset group, inspect the edited canvas and
    test the game in the intended runtime. Check title/menu text, sprites against
    backgrounds, scrolling or animated areas, and any gameplay that reads screen

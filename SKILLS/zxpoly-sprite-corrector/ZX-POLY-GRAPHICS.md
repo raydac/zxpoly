@@ -34,6 +34,10 @@ attributes first. The attribute cells (8x8 source pixels) are useful color and
 composition clues, not per-cell restrictions in this mode. Keep source edges and
 fine detail aligned to the 256x192 canvas. Use a full-resolution PNG paste when
 coloring many individual pixels; transparent pixels preserve existing plane edits.
+Use all 16 editor colors as needed for sprite and background pixels. Work color
+through shapes with deliberate highlights, shadows, and transitions; do not copy
+the original 8x8 attribute-cell boundaries as solid color blocks unless that
+blocky look is intentional.
 If a needed hue is not in the 16-color palette, distribute nearby colors across
 neighboring pixels to create a perceived intermediate hue (spatial dithering). This
 is a visual mix, not a new palette color; consider the pattern at the intended
