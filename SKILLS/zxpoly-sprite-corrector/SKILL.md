@@ -1,6 +1,6 @@
 ---
 name: zxpoly-sprite-corrector
-description: Use the ZX-Poly Sprite Corrector MCP to inspect, edit, visualize, import, and export any file type supported by the editor.
+description: Use the ZX-Poly Sprite Corrector MCP to inspect, locate, colorize, visualize, import, and export files supported by the editor.
 ---
 
 # ZX-Poly Sprite Corrector
@@ -45,7 +45,52 @@ requirements, and export limitations. These companion files are included in this
 skill folder so the references remain available when it is copied into an agent's
 skill directory.
 
+## Agent operating rules
+
+1. **Establish the task scope and target first.** Distinguish inspection from editing,
+   and a single screen/sprite from a whole-game colorization. Identify the intended
+   output: ZX-Poly 256x192, ZX-Poly 512x384, another ZX-Poly video mode, or SPEC256.
+   These targets are not interchangeable. If the requested output mode is genuinely
+   ambiguous and would change the editing strategy, ask one focused question rather
+   than silently choosing.
+2. **Preserve the source.** Keep the original snapshot or memory file unchanged. Use
+   an `.sze` project as the editable working master and export to a separate output
+   path. Do not overwrite an existing source, project, or export unless the user has
+   explicitly authorized that overwrite.
+3. **Identify an asset before editing it.** A visually plausible block in a memory
+   view is only a candidate. Correlate its address, dimensions, repeated structure,
+   mask layout, and appearance in the running game where possible. If the evidence is
+   incomplete, record the uncertainty and do not describe the asset as confirmed.
+4. **Work incrementally.** Make a small representative edit first, inspect the
+   resulting canvas, and check nearby data before continuing to a large sprite set or
+   full screen. Scripts are not transactional: commands that succeeded before a later
+   failure remain applied.
+5. **Keep a factual work log.** For multi-step game projects, use the project layout
+   and resume protocol in [Project organization and resumable work](#project-organization-and-resumable-work).
+   Record asset locations, decisions, edits, exports, and validation results in
+   `colorization_progress.md`. Do not put private reasoning or speculative claims in the log.
+6. **Report only what was verified.** Distinguish an inspected canvas from a tested
+   game, an export call from a verified output file, and a plausible asset location
+   from one confirmed in gameplay. Do not claim whole-game coverage after editing
+   only selected screens or sprite groups.
+
 ## Choose the right colorization target
+
+The main choices have different graphics limits and export paths:
+
+| Target                            | Graphics behavior                                                                                            | Choose it when                                                                                                       |
+|-----------------------------------|--------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------|
+| ZX-Poly `zxpoly_256x192` (mode 4) | Four CPU bitmap planes form a 16-color index for each 256x192 pixel.                                         | The artwork needs pixel-level color overlays while retaining the original screen layout and resolution.              |
+| ZX-Poly `zxpoly_512x384` (mode 5) | Four CPU screens form a doubled 512x384 image; colors remain constrained by each CPU's ink/paper attributes. | The intended effect is higher apparent resolution or a four-screen chess arrangement, not arbitrary 16-color pixels. |
+| ZX-Poly modes 6 and 7             | Mode 4-style colors are combined with special behavior controlled by CPU0 attributes.                        | The game needs the documented ink/paper or FLASH-mask behavior; inspect CPU0 attributes before choosing these modes. |
+| SPEC256                           | Adds separate extended color data and is exported as a SPEC256 package.                                      | The requested target/runtime is SPEC256 or preserving the original screen data is important for game logic.          |
+
+For details, see the two companion references. Do not infer the export mode from the
+editor's zoom or canvas view settings. In particular, `view mode512=on` changes the
+editor's view mapping; the exported Z80S snapshot needs its own `video_mode` setting.
+SPEC256 uses its own export plugin and `spec256_` options, not `video_mode`.
+
+## Choose the right colorization target in memory
 
 The editor is commonly used for two kinds of work: colorizing a ZX Spectrum screen
 area and colorizing game sprites stored elsewhere in memory. Inspect the document
@@ -75,6 +120,11 @@ block. Keep the original cell boundaries only where blocky styling is intentiona
 This freedom does not apply to ZX-Poly 512x384, whose output colors remain selected
 by Spectrum ink/paper attributes; that mode is for increasing graphics resolution.
 
+When a user asks to colorize a displayed screen, verify that the active view is the
+intended screen page and covers the complete 256x192 bitmap. Do not mistake a partial
+column view or an arbitrary memory block for the full Spectrum screen. Inspect the
+attribute grid separately; it is not part of the 6144-byte bitmap canvas.
+
 ### Game sprites and mask layouts
 
 Sprites in a game commonly share the same width and height, so use repeated
@@ -86,6 +136,22 @@ Some games store sprite mask data alongside sprite pixels in alternating odd/eve
 columns. Toggle visibility of only the odd or even columns to distinguish the mask
 from the image. Normally preserve mask columns while colorizing the visible sprite
 pixels; do not recolor them unless the user specifically asks to edit the mask.
+
+Do not assume the number of visible columns is the sprite's true width. Try a few
+plausible column counts and compare multiple neighboring records. Check whether the
+candidate is a single frame, a sequence of animation frames, a mirrored/shared image,
+or a mask-plus-image pair. A change to a shared or mirrored sprite may affect more
+than one character direction or animation state; inspect those uses before deciding
+the edit is safe.
+
+Before editing a sprite set, keep a compact asset inventory in the progress log:
+
+- candidate name or visual description;
+- block offset and logical address, when available;
+- dimensions/column count and suspected frame stride;
+- whether a mask or other leading/trailing metadata is present;
+- evidence that links the memory block to an in-game object;
+- confidence level and any unresolved uncertainty.
 
 Fonts are often stored closer to the end of a game's data and commonly use one- or
 two-column character graphics. Treat this as a search hint, not a rule: font width
@@ -112,8 +178,14 @@ Use the emulator to understand where and when an asset appears, not as proof tha
 the candidate bytes are graphics: games can generate, transform, or reuse data at
 runtime. Keep the original snapshot unchanged, record the state or scene being
 inspected, and return to the editor to compare the candidate data before editing.
+The Sprite Corrector MCP does not access live emulator RAM. Emulator inspection is
+therefore a separate investigation step; do not imply that the editor and emulator
+are sharing a live memory image.
+
 Validate the final colorized output in its intended runtime as well; a standard
-Spectrum emulator may not reproduce ZX-Poly or SPEC256 rendering behavior.
+Spectrum emulator may not reproduce ZX-Poly or SPEC256 rendering behavior. If no
+suitable emulator/runtime is available, state that runtime validation remains
+unverified rather than treating an editor preview as proof of gameplay correctness.
 
 ### Check whether ZX-Poly is suitable
 
@@ -131,36 +203,195 @@ divergence, but does not guarantee every game or export will work; verify the
 resulting package in its intended runtime. See [SPEC256 Graphics](SPEC256-GRAPHICS.md)
 for the editor's export-only support and limitations.
 
+## Project organization and resumable work
+
+For a multi-step game conversion, keep one clearly identified project root for the
+source game. The root should be separate from the original input and should contain
+the working project, a concise progress ledger, optional references, and generated
+exports. Avoid scattering `.sze` files, screenshots, and exports across the source
+game folder.
+
+A practical layout is:
+
+```text
+<GameName>-colorization/
+  colorization_progress.md
+  working/
+    <GameName>.sze
+  references/                 # optional; keep only useful comparison material
+  exports/
+    zxpoly-256x192/
+    zxpoly-512x384/
+    spec256/
+```
+
+Create only the directories that are needed. Keep the original snapshot or memory
+file at its original location and treat it as read-only; record its path in the
+progress file instead of making another copy just for tidiness. Create a `source/`
+copy only when the user explicitly requests one or the workflow genuinely requires
+a separate, preserved input copy. Keep the editable `.sze` in `working/` and use it
+as the single working master. Treat files under `exports/` as generated outputs, not
+as the next editing source. Store screenshots, palette references, or intermediate
+PNGs in `references/` only when they help later comparison or resumption; do not save
+every inspection image or temporary artifact.
+
+Normally use one project root and one canonical `.sze` for a game. If the user asks
+for separate colorization variants that require different underlying edits, create
+clearly named variant projects rather than silently replacing the master. For example,
+`working/<GameName>-zxpoly.sze` and
+`working/<GameName>-spec256.sze` are appropriate only when the actual edits diverge;
+do not fork projects merely because the exports use different formats.
+
+### Progress file: concise state, not a transcript
+
+Use `colorization_progress.md` as the handover document between agent sessions. Keep
+it short enough to scan before every editing session. It should answer: what is the
+source, what is the intended output, which project is authoritative, what has already
+been inspected or changed, what remains, and what was actually validated?
+
+A useful structure is:
+
+```markdown
+# <GameName> colorization progress
+
+## Project
+- Source: <path and source format; original is read-only>
+- Target: <ZX-Poly mode or SPEC256>
+- Working project: <path to canonical .sze>
+- Export/runtime notes: <plugin, intended runtime, known limitations>
+- Current focus: <next concrete task>
+
+## Asset ledger
+| ID | Asset | Location and layout | Evidence | Status | Notes |
+|---|---|---|---|---|---|
+| SCR-TITLE | Title screen | #4000; 256x192 bitmap | Seen at game startup | runtime-tested | Palette reference |
+| SPR-PLAYER | Player sprites | offset/address; width x height; frame stride | Appears during gameplay | confirmed | Mask in even columns |
+
+## Recent work
+- <date>: <asset ID/area> — <change or inspection>; <saved project/export>; <validation result>
+
+## Pending / blocked
+- <next task or unresolved question>
+```
+
+The rows above are examples only; replace them with observations from the current
+game. Use stable asset IDs such as `SCR-TITLE`, `FONT-MAIN`, `SPR-PLAYER`, and
+`BG-GROUND` so the same asset can be recognized across sessions and log entries.
+Do not assign a new ID to an asset just because it is being revisited. Record the
+logical address and block offset separately when both are known; never substitute
+one for the other. Include dimensions, frame stride, mask placement, and related
+in-game uses when they matter to identifying or safely editing the asset.
+
+Use these status values consistently:
+
+- `uninspected` — not yet examined;
+- `candidate` — a possible asset, not yet confirmed;
+- `confirmed` — evidence links the memory region to the intended asset;
+- `in-progress` — editing has started but is not yet reviewed;
+- `edited` — changes were made and saved to the working project;
+- `reviewed` — the edited region was visually inspected in the editor;
+- `exported` — an export operation completed; this alone does not mean the file was independently checked or
+  runtime-tested;
+- `runtime-tested` — the exported result was actually opened and checked in the intended runtime;
+- `blocked` — progress depends on missing evidence, unsupported functionality, or a user decision.
+
+Do not promote an item to `confirmed` merely because its memory pattern looks sprite-like.
+Do not use `edited`, `reviewed`, `exported`, and `runtime-tested` interchangeably.
+A title-screen test does not mean all sprites or levels are validated.
+
+### Resume protocol: inspect before repeating
+
+At the start of every session, and after any interrupted or failed operation:
+
+1. Read the progress file and identify the canonical `.sze`, source file, selected
+   target, current focus, and last completed asset IDs. Do not start a fresh import
+   just because a new agent session has begun.
+2. Open the recorded working `.sze` and inspect the current document before editing.
+   Check the relevant addresses, pixels, masks, and view mapping against the ledger.
+   The log is a handover aid, not proof that the current document still contains the
+   recorded edits.
+3. Reconcile discrepancies before proceeding. The open document is the authority
+   for its current editable state; the log is the authority for recorded intent and
+   history. If they disagree, inspect the affected region, preserve existing work,
+   and add a short correction to the log. Do not blindly replay a logged command.
+4. Identify the exact asset ID and region for the next operation. Check whether the
+   intended change is already present. If it is, inspect and validate it instead of
+   repainting it. If the current state is ambiguous, make a backup/save milestone
+   before a potentially destructive edit and ask the user when intent cannot be
+   established safely.
+5. After a meaningful edit group, inspect the affected region, save the `.sze`, and
+   update the asset status and recent-work entry. Record what changed, where it
+   changed, and what was actually checked. If a script fails part-way through, inspect
+   the document because earlier commands may already have taken effect; do not rerun
+   the entire script without checking for partial application.
+6. Before exporting, check the intended output path using available file/workspace
+   access. Do not overwrite an existing export unless the user authorized it. Prefer
+   a new versioned filename or a separate variant directory. After export, distinguish
+   a successful export response from independent file verification and runtime
+   testing; record each separately.
+
+Keep the log factual and compact. Record decisions and outcomes, not private chain-of-
+thought, long speculative analysis, or a chronological transcript of every tool call.
+Use short milestone entries and update existing asset rows instead of appending the
+same discovery repeatedly. If an asset is revisited, amend its existing row and add a
+new recent-work entry only for a meaningful new change or validation result.
+
 ## Recommended game-colorization workflow
 
 For a full game, use a staged workflow whether the goal is SPEC256 colorization,
 ZX-Poly 256x192 colorization, or ZX-Poly 512x384 resolution enhancement:
 
-1. **Start with the title or splash screen.** Locate the screen shown before
-   gameplay, inspect its bitmap and attributes, and make a small, representative
-   enhancement first. This gives a stable, visible place to check palette choices,
-   screen addressing, export settings, and the target runtime before changing many
-   assets.
-2. **Find and adapt the font.** Search likely data areas, often toward the end of
+1. **Confirm scope and output target.** Establish whether the user wants a screen,
+   selected sprites, or a broader game conversion. Choose the correct ZX-Poly mode or
+   SPEC256 package path before making edits. If two targets remain equally plausible,
+   ask rather than silently committing to one.
+2. **Resume the project before editing.** Locate the game's dedicated colorization
+   project root and read `colorization_progress.md` if it exists. Follow the resume
+   protocol above: identify the canonical `.sze`, inspect its actual state, and check
+   completed asset IDs before repeating any operation. If no progress file exists,
+   inspect the available files and create a concise ledger only when the work is
+   substantial enough to benefit from resumption.
+3. **Open or create the working project.** If continuing, open the recorded `.sze`
+   rather than restarting from the original snapshot. If starting fresh, import the
+   source with a plugin that supports it, then create the project root and save the
+   `.sze` under `working/`. Keep exports under the target-specific `exports/` folders.
+   Do not overwrite an existing project without explicit authorization.
+4. **Inspect before initializing planes.** Determine whether the open document is a
+   fresh imported base snapshot or already contains intentional per-plane edits. For a
+   fresh base snapshot, initialize all four CPU planes as described below. Do not repeat
+   this action on an already-customized project because it could discard intentional
+   work.
+5. **Start with a representative screen.** Locate the title or splash screen shown
+   before gameplay, inspect its bitmap and attributes, and make a small enhancement
+   first. Use it to check palette choices, screen addressing, export settings, and the
+   target runtime before changing many assets. If the user has not specified a palette,
+   derive a coherent one from the original attributes and state the creative choice.
+6. **Find and adapt the font.** Search likely data areas, often toward the end of
    the game image, while remembering that fonts may be narrow or wide. Update the
    font for the selected graphics mode so menu and in-game text remains legible and
    visually consistent with the new palette or resolution. Check several different
    characters and text backgrounds, not just one glyph.
-3. **Locate and process sprite sets.** Use repeated dimensions, screen-column
-   settings, and odd/even visibility to identify sprite data and masks. Colorize
-   related sprites consistently, then inspect individual parts and leading data
-   before editing; preserve masks and non-graphic metadata.
-4. **Inspect repetitive or noisy-looking graphics.** Patterns that look like noise
+7. **Locate and process sprite sets.** Use repeated dimensions, screen-column
+   settings, and odd/even visibility to identify sprite data and masks. Record the
+   candidate layout before editing. Colorize related sprites consistently, then
+   inspect individual parts and leading data; preserve masks and non-graphic metadata.
+8. **Inspect repetitive or noisy-looking graphics.** Patterns that look like noise
    in memory may be ground, terrain, or another repeating game surface. Compare
    repeated blocks and check them in the running game before treating them as
    unused data or colorizing them like character sprites. If their purpose or
    location is unclear, run the source snapshot in an emulator such as Fuse and use
    its available command-line/debug tools to inspect the relevant gameplay state.
-5. **Validate in stages.** After each asset group, inspect the edited canvas and
-   test the game in the intended runtime. Check title/menu text, sprites against
-   backgrounds, scrolling or animated areas, and any gameplay that reads screen
-   memory. Do not colorize the entire image before confirming the selected mode
-   behaves correctly.
+9. **Validate in stages and save milestones.** After each asset group, inspect the
+   edited canvas and test the game in the intended runtime where possible. Check
+   title/menu text, sprites against backgrounds, scrolling or animated areas, and any
+   gameplay that reads screen memory. Save the SZE and update the progress log after
+   meaningful milestones. Do not colorize the entire image before confirming the
+   selected mode behaves correctly.
+10. **Export and report precisely.** Discover the live export plugin UID, use an
+    explicit destination, and select the target-specific settings. Keep exports
+    separate from the source and working SZE. State which areas were edited, which
+    files were exported, and whether the result was actually launched and tested in
+    the intended runtime.
 
 ## Connect to the editor
 
@@ -186,8 +417,8 @@ Use Java 22 or newer. The client-launched editor is a visible, separate process.
 user and agent can work in the same window and observe each other's edits. MCP cannot
 attach to an editor started separately, and it does not access live emulator RAM.
 Normal launches without `--mcp` do not start an MCP server or network listener. The
-skill provides instructions only; the MCP server still needs to be configured in the
-client.
+skill provides instructions only; the MCP server still needs to be configured in
+the client.
 
 ### Build from source
 
@@ -221,9 +452,11 @@ protocol traffic in clients that capture both output streams.
 2. Call `list_file_formats` and inspect each plugin's UID and import/export
    capabilities. Choose an import-capable plugin appropriate to the user's file.
    Recheck the live listing rather than relying on a remembered list of formats.
-3. Use `open_document` or DSL `open` with the explicit path and plugin UID. If a
-   container exposes multiple entries, use the listed entries and select the intended
-   entry index. Replacing an already-open document requires explicit confirmation.
+3. Check whether the editor already has a document open. If the requested file differs,
+   replacing the open document requires explicit user authorization; do not discard an
+   unsaved or customized session silently. Use `open_document` or DSL `open` with the
+   explicit path and plugin UID. If a container exposes multiple entries, use the
+   listed entries and select the intended entry index.
 4. Call `inspect_document` before editing. Check the logical address range, display
    mapping, document `startAddress`, current `viewAddressOffset` and corresponding
    `viewLogicalAddress`, selection rectangle in display-pixel coordinates, and
@@ -238,6 +471,17 @@ protocol traffic in clients that capture both output streams.
    bytes, edit masks, and effective CPU0–CPU3 bytes. Set mask bits use the
    corresponding CPU plane; clear bits use the base byte. Reads are limited to the
    requested range; there is no complete changed-range list or unsaved-state tool.
+6. Before the first graphics edit to a fresh imported game snapshot, initialize all
+   four ZX-Poly CPU planes from the base data with
+   `action name=copy_base_to_planes confirm=yes`. ZX-Poly CPUs execute synchronously
+   in an SIMD-like arrangement, so keep executable code identical in CPU0–CPU3;
+   introduce plane differences only in graphics data intended for colorization.
+   Check for an already-customized editor document before copying so intentional
+   per-plane work is not discarded. For SPEC256 preparation, this copy is also a
+   useful preferred first step when starting from a base snapshot, but it does not
+   replace SPEC256's distinct export and graphics-data requirements.
+7. Before a large edit, save a working `.sze` project if one has not yet been created.
+   Keep the source file untouched and use separate paths for project and exports.
 
 ## Edit and visualize
 
@@ -250,8 +494,12 @@ visible columns (8 pixels per column in 256x192 mode, 16 in 512x384 mode), and i
 height is 192 or 384 pixels respectively. For example, `columns=2` with
 `columnMode=ALL` returns a 16-pixel-wide PNG in 256x192 mode; `ODD` or `EVEN` shows
 half the configured columns. The response includes the resulting image dimensions
-and view settings. `attributeMode=SHOW_BASE` displays base Spectrum attribute colors and can
-obscure the colors of a ZX-Poly overlay. Set `view attributes=off` (`DONT_SHOW`) before
+and view settings. The returned PNG may therefore be only a partial-width view of the
+memory block; check its dimensions and current column settings before treating it as
+a complete screen or sprite sheet.
+
+`attributeMode=SHOW_BASE` displays base Spectrum attribute colors and can obscure
+the colors of a ZX-Poly overlay. Set `view attributes=off` (`DONT_SHOW`) before
 reviewing ZX-Poly overlay colors. There is no separate current-canvas image tool: run
 a no-edit command such as `status` to get the current canvas. `copy` can return
 selected-area PNG content.
@@ -285,7 +533,9 @@ Available DSL commands:
 - `select`, `copy`, `paste`: select or transfer image data. `paste` accepts a quoted
   PNG path or base64 PNG data. A 256x192 PNG can set each ZX-Poly pixel to one of the
   16 palette colors in a single paste; fully transparent pixels are skipped and any
-  nontransparent pixel replaces the overlay color without alpha blending.
+  nontransparent pixel replaces the overlay color without alpha blending. Use exact
+  target dimensions and fully transparent pixels where existing overlay values must
+  be preserved; partial alpha is not a blending instruction.
 - `action name=undo|redo|clear|copy_base_to_planes|clear_selection`: run document
   actions. Clear and copy-base-to-planes require `confirm=yes`.
 - `patch`: propose byte changes; the user must accept the editor confirmation dialog.
@@ -307,8 +557,8 @@ accept `video_mode` as a number 0–7 or one of `zx_256x192_cpu0` through
 `zxpoly_256x192`.
 
 SPEC256 exports accept per-export `spec256_` overrides for all supported CFG flags.
-Boolean values accept `on/off`, `yes/no`, or `true/false`; `spec256_up_colors_mixed`
-and `spec256_down_colors_mixed` accept 0–64, while
+Boolean values accept `on/off`, `yes/no`, or `true/false`;
+`spec256_up_colors_mixed` and `spec256_down_colors_mixed` accept 0–64, while
 `spec256_up_mix_chg_bright` and `spec256_down_mix_chg_bright` accept 0–100. For
 example:
 
@@ -317,10 +567,12 @@ export format=S2ZP path="/tmp/sprite.zip" spec256_gfx_screen_xor_buffered=on spe
 export format=Z80S path="/tmp/sprite.zxp" video_mode=zxpoly_512x384
 ```
 
-Unspecified SPEC256 settings use the current editor settings, falling back to
-defaults; supplied overrides affect only that export. Check `list_file_formats` for
-the actual plugin UID and whether each format supports export. Unsupported operations
-and plugin errors should be reported accurately.
+The format names in these examples are illustrative: use the exact plugin UID
+reported by the current `list_file_formats` result. Unspecified SPEC256 settings use
+the current editor settings, falling back to defaults; supplied overrides affect only
+that export. Check `list_file_formats` for the actual plugin UID and whether each
+format supports export. Unsupported operations and plugin errors should be reported
+accurately.
 
 Scripts are limited to 100 commands and 64 KiB. Commands run sequentially, not
 transactionally: if a later command fails, earlier successful edits remain. Review
@@ -362,10 +614,12 @@ creative choice before editing.
   discover plugins, import supported files, create documents, and save SZE projects.
 - `run_editor_script`: run the DSL and receive the rendered canvas PNG.
 
-Import replacement and file overwrites require explicit confirmation arguments.
-Some export plugins create multiple files, one per CPU plane. Respect each plugin's
-capabilities and report unsupported format conversions rather than implying that an
-SZE project save exported a standard snapshot.
+Use the actual tool schemas exposed by the connected MCP server; do not invent tool
+names, parameter names, or capabilities from the DSL examples. Import replacement
+and file overwrites require explicit confirmation arguments. Some export plugins
+create multiple files, one per CPU plane. Respect each plugin's capabilities and
+report unsupported format conversions rather than implying that an SZE project save
+exported a standard snapshot.
 
 ## Important constraints
 
@@ -377,5 +631,7 @@ SZE project save exported a standard snapshot.
 - The image shows rendered base/ZX-Poly pixels, not memory masks, selection borders,
   or the full UI. Use memory and pixel inspection when exact state matters.
 - Byte patches edit ZX-Poly CPU planes, not base data. Accepted edits are undoable.
+- Do not infer that a successful canvas preview proves that the game remains playable.
+  Runtime testing is a separate step and must use the intended ZX-Poly or SPEC256 mode.
 - Avoid broad or irreversible operations unless requested. Ask for confirmation if
-  the target document or intended effect is unclear.
+  the target document, intended effect, or overwrite behavior is unclear.
