@@ -1,6 +1,6 @@
 ## 1. Implementation Progress
 
-- Sprite corrector supports MCP stdio mode (`--mcp`) with a bounded line-oriented DSL, memory/pixel inspection, patches, Pencil/Eraser/Colorizer, selection/image transfer, document actions, all view settings, file-format discovery/import/create/export, SZE project save, and Z80 snapshot register overrides. Script results include an MCP PNG of the current pixel canvas.
+- Sprite corrector supports MCP stdio mode (`--mcp`) with a bounded line-oriented DSL, memory/pixel inspection, patches, Pencil/Eraser/Colorizer, selection/image transfer, document actions, all view settings, file-format discovery/import/create/export, SZE project save, and Z80 snapshot register overrides. Script results include an MCP PNG of the current pixel canvas. `edit_sprite_sheet` opens one memory area of up to 64KB, with the four CPU planes, in 256x192 or 512x384. Addressing and mode stay fixed. A taller sheet scrolls. File → Done or Cancel finishes it.
 - Consolidated the Sprite Corrector MCP setup and agent workflow into `SKILLS/zxpoly-sprite-corrector/SKILL.md`; agents discover import/export support dynamically across all file plugins.
 - Added self-contained `ZX-POLY-GRAPHICS.md` and `SPEC256-GRAPHICS.md` references in the skill folder. Keep skill links within that folder; copied agent skill installations cannot rely on repository docs or source paths.
 - Skill explains Sprite Corrector's ZX Spectrum graphics/memory workflow and distinguishes ZX-Poly 256x192 16-color pixels, 512x384 two-color output with scaled Spectrum attribute cells, and SPEC256 export.
@@ -138,6 +138,7 @@
 ## 7. Useful References
 
 - Sprite Corrector MCP setup, tools, DSL, supported plugin discovery, and image contract: `SKILLS/zxpoly-sprite-corrector/SKILL.md`.
+- `SKILLS/zxpoly-sprite-corrector/scripts/sprite_sheet.py` packs sprites for `edit_sprite_sheet` and reads the painted PNG back. The plan JSON is shared by both commands.
 - ZX-Poly mode (ports, video, four CPUs): `docs/ZXPOLY.MD` and `docs/zxpoly.mmd`.
 - Spec256 behaviour, zip layout, and `.CFG` flags: `docs/SPEC256.MD`.
 - Emulator assemblies: `zxpoly-emul/src/assembly/{linux,linux_aarch,windows,mac,mac_aarch}.xml` plus `linux-appimage/`.

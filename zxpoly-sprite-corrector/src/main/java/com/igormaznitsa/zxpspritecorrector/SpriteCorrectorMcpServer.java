@@ -66,6 +66,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -227,13 +228,18 @@ public final class SpriteCorrectorMcpServer {
 
   private static final Map<String, Object> CREATE_DOCUMENT_SCHEMA = Map.of(
       "type", "object",
-      "properties", Map.of(
-          "pluginUid", Map.of("type", "string"),
-          "name", Map.of("type", "string"),
-          "type", Map.of("type", "string", "minLength", 1, "maxLength", 1),
-          "startAddress", Map.of("type", "integer"),
-          "baseDataBase64", Map.of("type", "string"),
-          "confirmReplace", Map.of("type", "boolean")),
+      "properties", Map.ofEntries(
+          Map.entry("pluginUid", Map.of("type", "string")),
+          Map.entry("name", Map.of("type", "string")),
+          Map.entry("type", Map.of("type", "string", "minLength", 1, "maxLength", 1)),
+          Map.entry("startAddress", Map.of("type", "integer")),
+          Map.entry("baseDataBase64", Map.of("type", "string")),
+          Map.entry("maskBase64", Map.of("type", "string")),
+          Map.entry("cpu0Base64", Map.of("type", "string")),
+          Map.entry("cpu1Base64", Map.of("type", "string")),
+          Map.entry("cpu2Base64", Map.of("type", "string")),
+          Map.entry("cpu3Base64", Map.of("type", "string")),
+          Map.entry("confirmReplace", Map.of("type", "boolean"))),
       "required", List.of("pluginUid", "name", "type", "startAddress", "baseDataBase64"),
       "additionalProperties", false);
 
@@ -243,6 +249,18 @@ public final class SpriteCorrectorMcpServer {
           "path", Map.of("type", "string"),
           "overwrite", Map.of("type", "boolean")),
       "required", List.of("path", "overwrite"),
+      "additionalProperties", false);
+
+  private static final Map<String, Object> SHEET_SCHEMA = Map.of(
+      "type", "object",
+      "properties", Map.of(
+          "address", Map.of("type", "integer", "minimum", 0, "maximum", 65535),
+          "columns",
+          Map.of("type", "integer", "minimum", 1, "maximum", SpriteSheetArea.MAX_COLUMNS),
+          "rows", Map.of("type", "integer", "minimum", 1, "maximum", SpriteSheetArea.MAX_BYTES),
+          "mode", Map.of("type", "string", "enum", List.of("256x192", "512x384")),
+          "zxScreen", Map.of("type", "boolean")),
+      "required", List.of("address", "columns", "rows", "mode", "zxScreen"),
       "additionalProperties", false);
 
   private static final Map<String, Object> SCRIPT_SCHEMA = Map.of(
@@ -315,6 +333,9 @@ public final class SpriteCorrectorMcpServer {
         new McpTool("save_project",
             "Save the current editor project as an SZE file at an explicit path.",
             SAVE_PROJECT_SCHEMA, request -> tools.handle(() -> tools.saveProject(request))),
+        new McpTool("edit_sprite_sheet",
+            "Show one memory area as a sprite sheet and wait while the user paints it. Opens in the requested 256x192 or 512x384 mode. Addressing and mode stay locked. A sheet taller than one screen scrolls inside its memory. File → Done returns the whole area as a PNG. File → Cancel closes it.",
+            SHEET_SCHEMA, tools::editSpriteSheet),
         new McpTool("run_editor_script",
             "Run a bounded Sprite Corrector DSL script and return the resulting editable view as a PNG image.",
             SCRIPT_SCHEMA, tools::executeScript)
@@ -431,6 +452,76 @@ public final class SpriteCorrectorMcpServer {
       LOGGER.log(Level.WARNING, "MCP tool request failed", ex);
       return McpToolResult.error(
           ex.getMessage() == null ? "MCP tool request failed" : ex.getMessage());
+    }
+  }
+
+  private McpToolResult editSpriteSheet(final McpToolCall request) {
+    final CountDownLatch finished = new CountDownLatch(1);
+    try {
+      final Map<String, Object> arguments = this.arguments(request);
+      final String mode = this.requireString(arguments, "mode");
+      final boolean mode512 = switch (mode) {
+        case "256x192" -> false;
+        case "512x384" -> true;
+        default -> throw new IllegalArgumentException("mode must be 256x192 or 512x384");
+      };
+      final boolean zxScreen = this.optionalBoolean(arguments, "zxScreen", false);
+      if (!arguments.containsKey("zxScreen")) {
+        throw new IllegalArgumentException("zxScreen is required");
+      }
+      final SpriteSheetArea sheet = SpriteSheetArea.of(
+          this.requireInteger(arguments, "address"),
+          this.requireInteger(arguments, "columns"),
+          this.requireInteger(arguments, "rows"),
+          mode512);
+      this.callOnEdt(() -> {
+        final ZXPolyData data = this.requireData();
+        final Integer base = logicalAddressBase(data);
+        if (base == null) {
+          throw new IllegalStateException("The open document has no logical address range");
+        }
+        final int offset = logicalAddressToOffset(sheet.address(), base, data.length());
+        this.frame.beginSpriteSheetEdit(sheet, offset, zxScreen, finished::countDown);
+        return null;
+      });
+      finished.await();
+      if (this.callOnEdt(this.frame::consumeSpriteSheetCancellation)) {
+        this.callOnEdt(() -> {
+          this.frame.discardFinishedSpriteSheet();
+          return null;
+        });
+        return McpToolResult.error("Sprite sheet edit was cancelled");
+      }
+
+      final BufferedImage image = this.callOnEdt(this.frame::takeFinishedSpriteSheet);
+      final String documentRevision = this.callOnEdt(() -> revision(this.requireData()));
+      final List<McpToolContent> content = new ArrayList<>();
+      content.add(McpToolContent.text(
+          "spriteSheet=edited\naddress=" + formatLogicalAddress(sheet.address())
+              + "\ncolumns=" + sheet.columns()
+              + "\nrows=" + sheet.rows()
+              + "\nimageWidth=" + image.getWidth()
+              + "\nimageHeight=" + image.getHeight()
+              + "\nmode=" + sheet.modeName()
+              + "\nzxScreen=" + zxScreen
+              + "\nrevision=" + documentRevision
+              + "\nThe PNG is the whole sheet memory after the user chose File → Done. "
+              +
+              "Addressing and video mode stayed fixed. Attributes are off, so the colors are the ZX-Poly pixel indexes."));
+      content.add(this.makeImageContent(image));
+      return new McpToolResult(content, false);
+    } catch (final InterruptedException ex) {
+      Thread.currentThread().interrupt();
+      this.callOnEdt(() -> {
+        this.frame.cancelSpriteSheetEdit();
+        this.frame.discardFinishedSpriteSheet();
+        return null;
+      });
+      return McpToolResult.error("Sprite sheet edit was interrupted");
+    } catch (final RuntimeException ex) {
+      LOGGER.log(Level.WARNING, "MCP sprite sheet edit failed", ex);
+      return McpToolResult.error(
+          ex.getMessage() == null ? "MCP sprite sheet edit failed" : ex.getMessage());
     }
   }
 
@@ -1423,15 +1514,45 @@ public final class SpriteCorrectorMcpServer {
     if (baseData.length == 0) {
       throw new IllegalArgumentException("baseDataBase64 must contain at least one byte");
     }
+    final byte[] mask = this.optionalPlane(arguments, "maskBase64", baseData.length);
+    final byte[] cpu0 = this.optionalPlane(arguments, "cpu0Base64", baseData.length);
+    final byte[] cpu1 = this.optionalPlane(arguments, "cpu1Base64", baseData.length);
+    final byte[] cpu2 = this.optionalPlane(arguments, "cpu2Base64", baseData.length);
+    final byte[] cpu3 = this.optionalPlane(arguments, "cpu3Base64", baseData.length);
+    final boolean planesPresent =
+        mask != null || cpu0 != null || cpu1 != null || cpu2 != null || cpu3 != null;
+    if (planesPresent && (mask == null || cpu0 == null || cpu1 == null || cpu2 == null
+        || cpu3 == null)) {
+      throw new IllegalArgumentException(
+          "maskBase64 and cpu0Base64..cpu3Base64 must be provided together");
+    }
     final boolean confirmReplace = this.optionalBoolean(arguments, "confirmReplace", false);
     final AbstractFilePlugin plugin =
         this.callOnEdt(() -> this.frame.findMcpFilePlugin(pluginUid));
     this.callOnEdt(() -> {
       this.frame.createMcpDocument(plugin, name, type.charAt(0), startAddress, baseData,
+          planesPresent ? mask : null,
+          planesPresent ? new byte[][] {cpu0, cpu1, cpu2, cpu3} : null,
           confirmReplace);
       return null;
     });
     return "Created document " + name + " with " + baseData.length + " base bytes";
+  }
+
+  private byte[] optionalPlane(final Map<?, ?> arguments, final String name, final int length) {
+    if (!arguments.containsKey(name)) {
+      return null;
+    }
+    final byte[] decoded;
+    try {
+      decoded = Base64.getDecoder().decode(this.requireStringOrEmpty(arguments, name));
+    } catch (final IllegalArgumentException ex) {
+      throw new IllegalArgumentException(name + " must contain valid base64", ex);
+    }
+    if (decoded.length != length) {
+      throw new IllegalArgumentException(name + " must contain " + length + " bytes");
+    }
+    return decoded;
   }
 
   private String saveProject(final McpToolCall request) {

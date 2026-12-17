@@ -148,6 +148,9 @@ public final class SpriteCorrectorMainFrame extends JFrame {
   private ButtonModel toolArmedBeforeMenu;
   private ButtonGroup attributesButtonGroup;
   private JToggleButton buttonLock;
+  private SpriteSheetEdit spriteSheetEdit;
+  private BufferedImage finishedSpriteSheet;
+  private boolean spriteSheetCancelled;
   private ZXColorSelector colorSelector;
   private ButtonGroup columnModeGroup;
   private Filler filler1;
@@ -422,6 +425,10 @@ public final class SpriteCorrectorMainFrame extends JFrame {
   }
 
   private void refreshMenuAndToolState() {
+    if (this.spriteSheetEdit != null) {
+      this.spriteSheetEdit.holdEditingOnly();
+      return;
+    }
     this.menuEditSelectArea.setEnabled(this.mainEditor.hasData());
     this.menuEditPasteImage.setEnabled(this.mainEditor.hasData());
     this.menuEditCopySelectedBaseAsImage.setEnabled(this.mainEditor.hasSelectedArea());
@@ -1107,6 +1114,9 @@ public final class SpriteCorrectorMainFrame extends JFrame {
   }
 
   private void applicationClosing(java.awt.event.WindowEvent evt) {
+    if (this.spriteSheetEdit != null) {
+      this.spriteSheetEdit.finish(false);
+    }
     if (this.mainEditor.hasData()) {
       if (showConfirmDialog(this, "Close application?", "Confirmation",
           JOptionPane.YES_NO_OPTION) == JOptionPane.NO_OPTION) {
@@ -1117,6 +1127,9 @@ public final class SpriteCorrectorMainFrame extends JFrame {
   }
 
   private void buttonLockActionPerformed(java.awt.event.ActionEvent evt) {
+    if (this.spriteSheetEdit != null) {
+      this.buttonLock.setSelected(true);
+    }
     this.updateAddressScrollBar();
   }
 
@@ -1181,16 +1194,17 @@ public final class SpriteCorrectorMainFrame extends JFrame {
   }
 
   void createMcpDocument(final AbstractFilePlugin plugin, final String name, final char type,
-                         final int startAddress, final byte[] baseData,
-                         final boolean confirmReplace) {
+                         final int startAddress, final byte[] baseData, final byte[] mask,
+                         final byte[][] planes, final boolean confirmReplace) {
     if (this.mainEditor.hasData() && !confirmReplace) {
       throw new IllegalStateException("Replacing the open document requires confirmReplace=true");
     }
-    final ZXPolyData data = new ZXPolyData(
+    final com.igormaznitsa.zxpspritecorrector.files.Info info =
         new com.igormaznitsa.zxpspritecorrector.files.Info(name, type, startAddress,
-            baseData.length, 0, true),
-        plugin,
-        baseData);
+            baseData.length, 0, true);
+    final ZXPolyData data = mask == null
+        ? new ZXPolyData(info, plugin, baseData)
+        : new ZXPolyData(info, plugin, baseData, mask, planes);
     this.mainEditor.setProcessingData(data);
     this.mainEditor.setChanged(false);
     this.setTitle(name);
@@ -1512,7 +1526,14 @@ public final class SpriteCorrectorMainFrame extends JFrame {
   }
 
   private void scrollBarAddressAdjustmentValueChanged(java.awt.event.AdjustmentEvent evt) {
-    final int address = evt.getValue();
+    int address = evt.getValue();
+    if (this.spriteSheetEdit != null) {
+      address = this.spriteSheetEdit.clampAddress(address);
+      if (address != evt.getValue()) {
+        this.scrollBarAddress.setValue(address);
+        return;
+      }
+    }
     this.mainEditor.setAddress(address);
   }
 
@@ -1534,7 +1555,7 @@ public final class SpriteCorrectorMainFrame extends JFrame {
 
   private Rectangle updateToolRectangle(final Point editorPoint) {
     final int width = this.sliderPenWidth.getValue();
-    final Rectangle rect;
+    Rectangle rect;
     if (width <= 1) {
       rect = new Rectangle(editorPoint.x, editorPoint.y, 1, 1);
     } else {
@@ -1542,7 +1563,11 @@ public final class SpriteCorrectorMainFrame extends JFrame {
           new Rectangle(editorPoint.x - (width >> 1), editorPoint.y - (width >> 1), width, width);
     }
 
-    if (this.currentAbstractTool.get() == null) {
+    if (this.spriteSheetEdit != null) {
+      rect = rect.intersection(this.spriteSheetEdit.pixelBounds());
+    }
+
+    if (this.currentAbstractTool.get() == null || rect.isEmpty()) {
       this.mainEditor.setCursor(Cursor.getPredefinedCursor(Cursor.CROSSHAIR_CURSOR));
       this.mainEditor.setCursorPoint(rect.getLocation());
       this.mainEditor.setToolArea(null);
@@ -1627,11 +1652,23 @@ public final class SpriteCorrectorMainFrame extends JFrame {
   }
 
   private void menuOptionsMode512StateChanged(javax.swing.event.ChangeEvent evt) {
+    if (this.spriteSheetEdit != null) {
+      if (this.menuOptionsMode512.isSelected() != this.spriteSheetEdit.usesMode512()) {
+        this.menuOptionsMode512.setSelected(this.spriteSheetEdit.usesMode512());
+      }
+      return;
+    }
     this.mainEditor.resetSelectArea();
     this.mainEditor.setMode512(this.menuOptionsMode512.isSelected());
   }
 
   private void menuOptionsZXScreenStateChanged(javax.swing.event.ChangeEvent evt) {
+    if (this.spriteSheetEdit != null) {
+      if (this.menuOptionsZXScreen.isSelected() != this.spriteSheetEdit.usesZxScreen()) {
+        this.menuOptionsZXScreen.setSelected(this.spriteSheetEdit.usesZxScreen());
+      }
+      return;
+    }
     this.mainEditor.setZXScreenMode(this.menuOptionsZXScreen.isSelected());
   }
 
@@ -1833,6 +1870,10 @@ public final class SpriteCorrectorMainFrame extends JFrame {
   }
 
   private void refreshEditMenuState() {
+    if (this.spriteSheetEdit != null) {
+      this.spriteSheetEdit.holdEditingOnly();
+      return;
+    }
     this.menuEditSelectArea.setEnabled(this.mainEditor.hasData());
     this.menuEditPasteImage.setEnabled(GfxUtils.doesClipboardHasImage());
     this.menuEditCopySelectedBaseAsImage.setEnabled(this.mainEditor.hasSelectedArea());
@@ -1868,6 +1909,10 @@ public final class SpriteCorrectorMainFrame extends JFrame {
   }
 
   private void updateAddressScrollBar() {
+    if (this.spriteSheetEdit != null) {
+      this.spriteSheetEdit.applyScrollRange();
+      return;
+    }
     final boolean navigationEnabled = !this.buttonLock.isSelected();
     this.sliderColumns.setEnabled(navigationEnabled);
     this.scrollBarAddress.setMinimum(0);
@@ -1883,6 +1928,201 @@ public final class SpriteCorrectorMainFrame extends JFrame {
       this.scrollBarAddress.setVisibleAmount(this.mainEditor.getColumns() * 192);
     }
     this.scrollBarAddress.repaint();
+  }
+
+  void beginSpriteSheetEdit(final SpriteSheetArea sheet, final int offset,
+                            final boolean zxScreen, final Runnable onFinished) {
+    if (this.spriteSheetEdit != null) {
+      throw new IllegalStateException("A sprite sheet edit is already open");
+    }
+    if (!this.mainEditor.hasData()) {
+      throw new IllegalStateException("Open a snapshot or sprite-corrector document first");
+    }
+
+    sheet.requireFits(offset, this.mainEditor.getProcessingData().length());
+    final Map<String, Object> previousView = this.getMcpViewState();
+    this.setMcpViewSettings(null, null, null, zxScreen, sheet.isMode512(), "DONT_SHOW", "ALL",
+        sheet.columns(), offset, null, null, null, true);
+    this.selectAreaMode = false;
+    this.mainEditor.resetSelectArea();
+    this.mainEditor.setDraggedImage(null);
+    this.spriteSheetEdit = new SpriteSheetEdit(sheet, offset, zxScreen, previousView, onFinished);
+    this.spriteSheetEdit.holdEditingOnly();
+    this.updateAddressScrollBar();
+    final Class<? extends AbstractTool> paintTool =
+        sheet.isMode512() ? ToolPencil.class : ToolColorizer.class;
+    this.container.getComponents(paintTool).stream().findFirst()
+        .ifPresent(tool -> tool.setSelected(true));
+    this.toFront();
+  }
+
+  void cancelSpriteSheetEdit() {
+    if (this.spriteSheetEdit != null) {
+      this.spriteSheetEdit.finish(false);
+    }
+  }
+
+  boolean consumeSpriteSheetCancellation() {
+    final boolean cancelled = this.spriteSheetCancelled;
+    this.spriteSheetCancelled = false;
+    return cancelled;
+  }
+
+  void discardFinishedSpriteSheet() {
+    this.finishedSpriteSheet = null;
+  }
+
+  BufferedImage takeFinishedSpriteSheet() {
+    final BufferedImage image = this.finishedSpriteSheet;
+    if (image == null) {
+      throw new IllegalStateException("The sprite sheet edit has not finished");
+    }
+    this.finishedSpriteSheet = null;
+    return image;
+  }
+
+  private final class SpriteSheetEdit {
+
+    private final SpriteSheetArea sheet;
+    private final int offset;
+    private final boolean zxScreen;
+    private final Map<String, Object> previousView;
+    private final Runnable onFinished;
+    private final Component[] fileMenuItems;
+    private boolean closed;
+    private boolean fileMenuReplaced;
+
+    private SpriteSheetEdit(final SpriteSheetArea sheet, final int offset, final boolean zxScreen,
+                            final Map<String, Object> previousView, final Runnable onFinished) {
+      this.sheet = sheet;
+      this.offset = offset;
+      this.zxScreen = zxScreen;
+      this.previousView = previousView;
+      this.onFinished = onFinished;
+      this.fileMenuItems = SpriteCorrectorMainFrame.this.menuFile.getMenuComponents();
+      this.installFileMenu();
+    }
+
+    private void installFileMenu() {
+      final JMenu menu = SpriteCorrectorMainFrame.this.menuFile;
+      final JMenuItem done = new JMenuItem("Done");
+      final JMenuItem cancel = new JMenuItem("Cancel");
+      done.addActionListener(event -> this.finish(true));
+      cancel.addActionListener(event -> this.finish(false));
+      menu.removeAll();
+      menu.add(done);
+      menu.add(cancel);
+      menu.setEnabled(true);
+      this.fileMenuReplaced = true;
+    }
+
+    private void restoreFileMenu() {
+      if (!this.fileMenuReplaced) {
+        return;
+      }
+      final JMenu menu = SpriteCorrectorMainFrame.this.menuFile;
+      menu.removeAll();
+      for (final Component item : this.fileMenuItems) {
+        menu.add(item);
+      }
+      menu.setEnabled(true);
+      this.fileMenuReplaced = false;
+    }
+
+    private Rectangle pixelBounds() {
+      return this.sheet.pixelBounds();
+    }
+
+    private boolean usesMode512() {
+      return this.sheet.isMode512();
+    }
+
+    private boolean usesZxScreen() {
+      return this.zxScreen;
+    }
+
+    private int clampAddress(final int address) {
+      final int columns = this.sheet.columns();
+      final int maxRow = Math.max(0, this.sheet.rows() - SpriteSheetArea.VISIBLE_ROWS);
+      final int row = Math.clamp((address - this.offset + columns / 2) / columns, 0, maxRow);
+      return this.offset + row * columns;
+    }
+
+    private void applyScrollRange() {
+      final JScrollBar bar = SpriteCorrectorMainFrame.this.scrollBarAddress;
+      final int columns = this.sheet.columns();
+      bar.setValues(
+          this.clampAddress(SpriteCorrectorMainFrame.this.mainEditor.getAddress()),
+          this.sheet.scrollExtent(),
+          this.offset,
+          this.sheet.lastAddress(this.offset));
+      bar.setUnitIncrement(columns);
+      bar.setBlockIncrement(columns * 16);
+      bar.setEnabled(this.sheet.scrolls());
+    }
+
+    private void holdEditingOnly() {
+      SpriteCorrectorMainFrame.this.menuFile.setEnabled(true);
+      SpriteCorrectorMainFrame.this.menuOptions.setEnabled(false);
+      SpriteCorrectorMainFrame.this.menuEditSelectArea.setEnabled(false);
+      SpriteCorrectorMainFrame.this.menuEditPasteImage.setEnabled(false);
+      SpriteCorrectorMainFrame.this.menuEditCopySelectedBaseAsImage.setEnabled(false);
+      SpriteCorrectorMainFrame.this.menuEditCopySelectedZxPolyAsImage.setEnabled(false);
+      SpriteCorrectorMainFrame.this.menuEditCopyBaseToPlans.setEnabled(false);
+      SpriteCorrectorMainFrame.this.menuEditClear.setEnabled(false);
+      SpriteCorrectorMainFrame.this.menuEditEditStartParameters.setEnabled(false);
+      SpriteCorrectorMainFrame.this.buttonLock.setEnabled(false);
+      SpriteCorrectorMainFrame.this.buttonLock.setSelected(true);
+      SpriteCorrectorMainFrame.this.menuOptionsZXScreen.setEnabled(false);
+      SpriteCorrectorMainFrame.this.menuOptionsMode512.setEnabled(false);
+      SpriteCorrectorMainFrame.this.sliderColumns.setEnabled(false);
+      SpriteCorrectorMainFrame.this.spinnerCurrentAddress.setEnabled(false);
+      this.applyScrollRange();
+    }
+
+    private void finish(final boolean accepted) {
+      if (this.closed) {
+        return;
+      }
+      this.closed = true;
+      final EditorComponent editor = SpriteCorrectorMainFrame.this.mainEditor;
+      if (accepted) {
+        SpriteCorrectorMainFrame.this.finishedSpriteSheet = this.sheet.render(
+            editor.getProcessingData(),
+            this.offset,
+            editor.getColorPixelOn(),
+            editor.getColorPixelOff(),
+            editor.getColorZX512On(),
+            editor.getColorZX512Off());
+      } else {
+        SpriteCorrectorMainFrame.this.spriteSheetCancelled = true;
+      }
+      this.restoreFileMenu();
+      SpriteCorrectorMainFrame.this.spriteSheetEdit = null;
+      SpriteCorrectorMainFrame.this.menuOptions.setEnabled(true);
+      SpriteCorrectorMainFrame.this.menuOptionsZXScreen.setEnabled(true);
+      SpriteCorrectorMainFrame.this.menuOptionsMode512.setEnabled(true);
+      SpriteCorrectorMainFrame.this.buttonLock.setEnabled(true);
+      SpriteCorrectorMainFrame.this.spinnerCurrentAddress.setEnabled(true);
+      SpriteCorrectorMainFrame.this.setMcpViewSettings(
+          null,
+          null,
+          null,
+          (Boolean) this.previousView.get("zxScreenAddressing"),
+          (Boolean) this.previousView.get("mode512x384"),
+          (String) this.previousView.get("attributeMode"),
+          (String) this.previousView.get("columnMode"),
+          (Integer) this.previousView.get("columns"),
+          (Integer) this.previousView.get("viewAddressOffset"),
+          null,
+          null,
+          null,
+          (Boolean) this.previousView.get("locked"));
+      SpriteCorrectorMainFrame.this.refreshMenuAndToolState();
+      SpriteCorrectorMainFrame.this.refreshEditMenuState();
+      SpriteCorrectorMainFrame.this.updateRedoUndo();
+      this.onFinished.run();
+    }
   }
 
 }

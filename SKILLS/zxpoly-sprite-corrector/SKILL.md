@@ -1,6 +1,6 @@
 ---
 name: zxpoly-sprite-corrector
-description: Use the ZX-Poly Sprite Corrector MCP to inspect, locate, colorize, visualize, import, and export files supported by the editor.
+description: Use the ZX-Poly Sprite Corrector MCP to inspect, locate, colorize, visualize, import, and export files supported by the editor. Includes scripts/z80_tools.py to decode a 48K Z80, disassemble, trace executed addresses, and render sprites so colorization does not rewrite game code. Includes scripts/sprite_sheet.py to pack those sprites into one sheet the editor can paint and to read the painted sheet back.
 ---
 
 # ZX-Poly Sprite Corrector
@@ -45,6 +45,90 @@ requirements, and export limitations. These companion files are included in this
 skill folder so the references remain available when it is copied into an agent's
 skill directory.
 
+## Z80 tools
+
+Do not write a snapshot decoder, disassembler, or instruction tracer. Use
+`scripts/z80_tools.py` in this skill folder (`z80dasm` must be on `PATH` for
+`disasm`).
+
+```text
+python3 scripts/z80_tools.py decode SNAP.z80 -o ram.bin
+python3 scripts/z80_tools.py disasm ram.bin --org 0x878A --length 64
+python3 scripts/z80_tools.py trace ram.bin --root 0x81BC --root 0x8141 --ignore-call 0xC000 -o executed.txt
+python3 scripts/z80_tools.py pointers ram.bin --root 0x81BC --range 0xC000:0xE000
+python3 scripts/z80_tools.py render ram.bin --address 0xC000 --layout sprite16x16 --count 16 -o sheet.png
+```
+
+`decode` writes a 64K image with 48K RAM at `#4000` (v2/v3, hardware byte 0).
+`trace` is a recursive descent from `--root`. Every address in `executed.txt` is
+fetched as an instruction: do not paint it. `--ignore-call` skips a `CALL` whose
+target is another RAM bank (typical sequence: `OUT (C),#7FFD` then `CALL`).
+`pointers` lists traced immediates in a range. A `LD BC/DE/HL,nn` used by the
+next `IN`/`OUT (C)` is a port number and is omitted. Render layouts are
+`sprite16x16` (32 bytes, column of 16 then the next column), `sprite32x16`
+(64 bytes, four columns of 16), `tile8` (8 linear bytes), and `zx-third`
+(2048 bytes in Spectrum third order).
+
+## Colorization scenario
+
+Do these steps in order. Do not paint the game until the user has accepted the colors.
+
+1. Start the game in the emulator and save screenshots of play, not only the title.
+2. Move the main character, including turning, so its frames are visible. That is how the character and its sprites are
+   identified.
+3. Color the main character completely first, every frame of that one item, before other objects.
+4. When the sprite blocks are known, render them as one PNG contact sheet (`scripts/z80_tools.py render`) and make a
+   first coloring of that sheet.
+5. Ask the user to check the sheet and to edit the colors in a graphics editor. Across the top of that sheet, draw the
+   16 ZX-Poly colors in index order 0–15 as a horizontal row of 2×2 squares, using the exact RGB values from the fast
+   path, so the user picks colors from those squares. The same edit can be done in the sprite corrector.
+   `scripts/sprite_sheet.py prepare` packs the chosen sprites into a row-major picture and writes a plan JSON plus a
+   byte file. The plan records mode `256x192` and linear addressing. Give the editor that memory, at most 64KB, with the
+   mask and four CPU planes already filled. Call `edit_sprite_sheet` with the plan's address, columns, rows, mode, and
+   zxScreen. The session opens in the requested 256x192 or 512x384 mode. Addressing and mode stay fixed. A sheet taller
+   than one screen scrolls through the rest of that memory. File → Done returns the whole area as a PNG, and File →
+   Cancel closes it. `scripts/sprite_sheet.py overlay` reads that PNG with the same plan and writes the game-memory
+   overlay. Use one plan for both commands; do not invent a second layout.
+6. Paint the game sprites from the sheet the user agreed to. Keep every frame of one item on the colors agreed for that
+   item.
+
+## Colorization fast path
+
+- If the sprite-corrector namespace is not connected, launch
+  `java -jar <shaded-jar> --mcp` and speak JSON-RPC `2024-11-05`, one object per
+  line: `initialize`, `notifications/initialized`, then `tools/call`. Drain stderr.
+  Do not search for an MCP config or rebuild the editor when that JAR is present.
+- Plugin `Z80S` imports `.z80` and exports `.zxp`. Plugin `SZEP` opens a project.
+  Resume the existing `.sze`; do not re-import the snapshot.
+- On a fresh import only, run `action name=copy_base_to_planes confirm=yes` once.
+- Paint with one PNG in the editor's column map. Use these exact RGB values so
+  the nearest palette index is exact: `0 (0,0,0), 1 (0,0,190), 2 (190,0,0),
+  3 (190,0,190), 4 (0,190,0), 5 (0,190,190), 6 (190,190,0), 7 (190,190,190),
+  8 (16,16,16), 9 (0,0,255), 10 (255,0,0), 11 (255,0,255), 12 (0,255,0),
+  13 (0,255,255), 14 (255,255,0), 15 (255,255,255)`. Alpha 0 leaves a pixel unchanged.
+- Screen: `view zx_screen=on mode512=off attributes=off column_count=32` then
+  `goto address=#4000`. Linear graphics: `zx_screen=off` and `column_count` equal
+  to the bytes per row, then `goto` the first byte. View height is 192 rows.
+- Read the blit before choosing which bits are the picture. Some games draw a
+  set bit (`LD (screen),A`, `OR (HL)`, `BIT n` then `JR Z` skips). Other games
+  draw a reset bit (`AND` a mask, or `BIT n` then `JR NZ` skips). Color only the
+  polarity that reaches the screen. A mask byte must stay identical on CPU0–CPU3.
+  Do not paint preshift tables or any address from `trace`.
+- Export `format=Z80S video_mode=zxpoly_256x192`. The file starts `C0 BA 01 00`
+  and offset 8 is `91` (mode 4). Keep the source snapshot unchanged.
+- Group sprites into game items before painting. Frames of one item are stored
+  one after another, including the mirrored direction. Check a real game screen,
+  or a screenshot the user provides, and color every sprite and tile that builds
+  one visible object with the same color. A floor made of several tile shapes is
+  still one object.
+- Use one bright flat color for that object. A white or gray fill looks uncolored
+  in the running game, and a light pixel on every top edge turns a 16-pixel
+  sprite white. Indexes 0 and 8 both render black, so a set pixel painted with
+  either one disappears.
+- Trace every root you can reach, including a routine that falls through into a
+  graphic block. A conditional jump into that block does not stop the following
+  bytes from being code. Leave those addresses unpainted.
+
 ## Agent operating rules
 
 1. **Establish the task scope and target first.** Distinguish inspection from editing,
@@ -73,6 +157,9 @@ skill directory.
    game, an export call from a verified output file, and a plausible asset location
    from one confirmed in gameplay. Do not claim whole-game coverage after editing
    only selected screens or sprite groups.
+7. **Do not change executable code.** Plane overrides belong on graphic bytes the
+   blit reads. Skip every address from `scripts/z80_tools.py trace`. Leave mask
+   bytes and lookup tables identical on CPU0–CPU3.
 
 ## Choose the right colorization target
 
@@ -134,8 +221,11 @@ Adjust the editor's screen-columns control to inspect the data at the likely spr
 width, and compare nearby memory to identify sprite boundaries and repeated patterns.
 Some games store sprite mask data alongside sprite pixels in alternating odd/even
 columns. Toggle visibility of only the odd or even columns to distinguish the mask
-from the image. Normally preserve mask columns while colorizing the visible sprite
-pixels; do not recolor them unless the user specifically asks to edit the mask.
+from the image. The rendered polarity is not the same in every game: a set bit is
+the picture in some blits, and a reset bit is the picture in others. Disassemble
+the plot (`AND` / `OR` / `BIT` / a plain copy) and color only the bits that are
+written to the screen. Keep the mask itself identical on CPU0–CPU3. Do not recolor
+mask columns unless the user specifically asks to edit the mask.
 
 Do not assume the number of visible columns is the sprite's true width. Try a few
 plausible column counts and compare multiple neighboring records. Check whether the
