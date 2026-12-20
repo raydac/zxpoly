@@ -1,3 +1,5 @@
+__2.5.1 (unreleased)__
+
 __2.5.0 (20-dec-2026)__
 
 - AI clients can control the sprite-corrector through MCP with a readable command script and receive the edited canvas as a PNG cropped to the active column area; decoded ZX Spectrum screen attributes, imports, exports (including per-export SPEC256 flags and ZX-Poly video modes), address navigation, view settings, and snapshot CPU parameters are available when launched with `--mcp`; a sprite sheet can be opened as one memory area of up to 64KB with the four CPU planes, in 256x192 or 512x384, scrolling when it is taller than one screen; addressing and mode stay fixed, and File → Done or Cancel finishes the edit; canvas previews report their active view settings so attribute coloring is not mistaken for ZX-Poly pixel colors, and the skill includes dedicated ZX-Poly and SPEC256 graphics references
