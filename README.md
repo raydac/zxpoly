@@ -6,14 +6,14 @@
 
 # Changelog
 
-__2.4.2 (02-dec-2026)__
+__2.5.0 (20-dec-2026)__
 
-- keyboard shortcuts can be changed in Preferences
-- .pok trainers can be edited and applied from the Service menu
-- menus, dialogs, and the sprite corrector pause the machine until they close
-- CPU trace follows the running CPUs and can edit memory
-- beeper stays clean with the sound filter off
-- Spec256 colours follow the snapshot settings and the mode uses less CPU
+- sprite corrector can be controlled by AI clients over MCP, including sprite sheets
+- TR-DOS demos that wait for General Sound start, and disk commands follow the VG93
+- 48K, 128K and Pentagon timing follow the selected profile
+- Old TV filters follow a modest Spectrum television, including black-and-white
+- Spec256 16-bit arithmetic carries correctly
+- shrinking the window no longer crashes
 
 full [change log](changelog.txt)
 
@@ -42,19 +42,19 @@ under [GNU GPL3 license](https://www.gnu.org/licenses/gpl-3.0.html).
 
 # Pre-built versions
 
-![The Main Window of the Emulator](docs/screenshots/zxpoly242_spec256knlore.png)
+![The Main Window of the Emulator](docs/screenshots/zxpoly250_vibes.png)
 
 | OS                                           | Download link                                                                                                                          | 
 |----------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|
-| ![Windows](assets/icons/win64x64.png)        | __[for Windows x64 (JRE included)](https://github.com/raydac/zxpoly/releases/download/2.4.2/zxpoly-emul-2.4.2-windows-amd64-jdk.zip)__ |
-| ![OSX](assets/icons/macos64x64.png)          | __[for OSX x64 (JRE included)](https://github.com/raydac/zxpoly/releases/download/2.4.2/zxpoly-emul-2.4.2-macos-amd64-jdk.zip)__       |
-| ![OSX Arm64](assets/icons/macosarm64x64.png) | __[for OSX Arm64 (JRE included)](https://github.com/raydac/zxpoly/releases/download/2.4.2/zxpoly-emul-2.4.2-macos-aarch64-jdk.zip)__   |
-| ![Linux](assets/icons/linux64x64.png)        | __[for Linux x64 (JRE included)](https://github.com/raydac/zxpoly/releases/download/2.4.2/zxpoly-emul-2.4.2-linux-amd64-jdk.tar.gz)__  |
-| ![Linux](assets/icons/appimage64x64.png)     | __[Linux AppImage x64 (JRE included)](https://github.com/raydac/zxpoly/releases/download/2.4.2/zxpoly-emul-2.4.2-x86_64.AppImage)__    |
-| ![Java](assets/icons/java64x64.png)          | __[cross-platform JAR file](https://github.com/raydac/zxpoly/releases/download/2.4.2/zxpoly-emul-2.4.2.jar)__                          | 
+| ![Windows](assets/icons/win64x64.png)        | __[for Windows x64 (JRE included)](https://github.com/raydac/zxpoly/releases/download/2.5.0/zxpoly-emul-2.5.0-windows-amd64-jdk.zip)__ |
+| ![OSX](assets/icons/macos64x64.png)          | __[for OSX x64 (JRE included)](https://github.com/raydac/zxpoly/releases/download/2.5.0/zxpoly-emul-2.5.0-macos-amd64-jdk.zip)__       |
+| ![OSX Arm64](assets/icons/macosarm64x64.png) | __[for OSX Arm64 (JRE included)](https://github.com/raydac/zxpoly/releases/download/2.5.0/zxpoly-emul-2.5.0-macos-aarch64-jdk.zip)__   |
+| ![Linux](assets/icons/linux64x64.png)        | __[for Linux x64 (JRE included)](https://github.com/raydac/zxpoly/releases/download/2.5.0/zxpoly-emul-2.5.0-linux-amd64-jdk.tar.gz)__  |
+| ![Linux](assets/icons/appimage64x64.png)     | __[Linux AppImage x64 (JRE included)](https://github.com/raydac/zxpoly/releases/download/2.5.0/zxpoly-emul-2.5.0-x86_64.AppImage)__    |
+| ![Java](assets/icons/java64x64.png)          | __[cross-platform JAR file](https://github.com/raydac/zxpoly/releases/download/2.5.0/zxpoly-emul-2.5.0.jar)__                          | 
 
 Because the emulator is written in Java, its JAR file can be started just through command
-line `java -jar zxpoly-emul-2.4.2.jar`   
+line `java -jar zxpoly-emul-2.5.0.jar`   
 By default it starts embedded ZX-Poly Test ROM image, but it can be replaced by ZX-128 SOS in __File->Options->Active
 ROM__, the ROM will be downloaded from one of remote network resources.   
 ![Test-ROM](docs/screenshots/testromscr1.png)
@@ -120,7 +120,7 @@ To adapt old games, I have developed special utility called ZX-Poly Sprite corre
 is a very easy editor which shows images in data blocks and allows to redraw them. It supports import from Z80 and SNA
 snapshots and as the result it generates ZXP snapshots.   
 ![ZX-Poly Sprite Corrector screenshot](docs/zxpoly_sprite_editor.png)   
-Its pre-built versions can be found on [the latest release page](https://github.com/raydac/zxpoly/releases/tag/2.4.2).
+Its pre-built versions can be found on [the latest release page](https://github.com/raydac/zxpoly/releases/tag/2.5.0).
 The sprite corrector can also expose supported documents to AI clients over MCP; see
 the [Sprite Corrector skill](SKILLS/zxpoly-sprite-corrector/SKILL.md) for setup and usage.
 
