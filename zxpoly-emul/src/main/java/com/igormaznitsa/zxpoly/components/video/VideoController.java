@@ -169,7 +169,6 @@ public final class VideoController extends JComponent
   private Dimension size = new Dimension(SCREEN_WIDTH, SCREEN_HEIGHT);
   private volatile float zoom = 1.0f;
   private volatile int portFEw = 0;
-  private volatile int presentedBorderRgb;
   private volatile boolean mouseTrapActive = false;
   private volatile boolean mouseTrapEnabled = false;
   private volatile boolean showVkb = false;
@@ -186,8 +185,17 @@ public final class VideoController extends JComponent
   private int pendingBorderFrom = -1;
   private int pendingBorderTo;
   private int pendingBorderColor;
-  private int cachedWindowBorderRgb = Integer.MIN_VALUE;
-  private Color cachedWindowBorderColor = Color.BLACK;
+  private BufferedImage leftBorderFadeStrip;
+  private int[] leftBorderFadeRgb;
+  private BufferedImage rightBorderFadeStrip;
+  private int[] rightBorderFadeRgb;
+  private int[] leftBorderFadeEdgeRgb = new int[0];
+  private int[] rightBorderFadeEdgeRgb = new int[0];
+  private int[] sampledBorderFadeEdgeRgb = new int[0];
+  private int[] borderFadeWeights = new int[0];
+  private int cachedLeftBorderFadeWidth;
+  private int cachedRightBorderFadeWidth;
+  private int cachedBorderFadeHeight;
   private Rectangle lastVirtualKeyboardWindowPosition = null;
 
   public VideoController(
@@ -268,7 +276,6 @@ public final class VideoController extends JComponent
         BufferedImage.TYPE_INT_RGB);
     this.borderImageRgbData = rgbBank(this.borderImage);
     this.presentedBorderRgbData = rgbBank(this.presentedBorderImage);
-    this.presentedBorderRgb = this.resolveBorderRgb();
 
     this.addMouseWheelListener(this);
     this.addMouseListener(new MouseAdapter() {
@@ -1605,34 +1612,174 @@ public final class VideoController extends JComponent
   ) {
     this.lockOutputImage.lock();
     try {
-      g2.setColor(this.presentedWindowBorderColor());
+      g2.setColor(Color.BLACK);
       g2.fillRect(0, 0, this.getWidth(), this.getHeight());
-      this.drawPresentedBorder(g2, screenOffsetX, screenOffsetY);
+      final TimingProfile.BorderBlit blit = this.timingProfile.alignBorderToPaper(
+          screenOffsetX,
+          screenOffsetY,
+          this.size.width,
+          this.size.height);
+      this.drawPresentedBorder(g2, blit);
+      this.fadePresentedBorderSides(g2, blit);
     } finally {
       this.lockOutputImage.unlock();
     }
   }
 
-  private Color presentedWindowBorderColor() {
-    final int rgb = this.presentedBorderRgb;
-    if (rgb != this.cachedWindowBorderRgb) {
-      this.cachedWindowBorderRgb = rgb;
-      this.cachedWindowBorderColor = new Color(rgb);
+  private void fadePresentedBorderSides(
+      final Graphics2D g2,
+      final TimingProfile.BorderBlit blit
+  ) {
+    final int crtLeft = blit.visibleX();
+    final int crtRight = blit.visibleX() + blit.visibleWidth();
+    final int fadeTop = Math.max(0, blit.visibleY());
+    final int fadeBottom = Math.min(this.getHeight(), blit.visibleY() + blit.visibleHeight());
+    final int fadeHeight = fadeBottom - fadeTop;
+    if (fadeHeight <= 0) {
+      return;
     }
-    return this.cachedWindowBorderColor;
+
+    this.paintBorderSideFade(g2, blit, crtLeft, fadeTop, fadeHeight, true);
+    this.paintBorderSideFade(g2, blit, crtRight, fadeTop, fadeHeight, false);
+    this.cachedBorderFadeHeight = fadeHeight;
+  }
+
+  private void paintBorderSideFade(
+      final Graphics2D g2,
+      final TimingProfile.BorderBlit blit,
+      final int crtEdgeX,
+      final int fadeTop,
+      final int fadeHeight,
+      final boolean leftSide
+  ) {
+    final int leftover = leftSide ? crtEdgeX : this.getWidth() - crtEdgeX;
+    final int fadeWidth = BorderSideFade.bandWidth(leftover, this.zoom);
+    if (fadeWidth <= 0) {
+      return;
+    }
+
+    this.ensureBorderFadeBuffers(fadeWidth, fadeHeight, leftSide);
+    this.sampleBorderEdge(blit, leftSide ? crtEdgeX : crtEdgeX - 1, fadeTop, fadeHeight);
+    if (this.needsBorderFadeRefresh(fadeWidth, fadeHeight, leftSide)) {
+      this.refreshBorderFadeStrip(fadeWidth, fadeHeight, leftSide);
+    }
+    g2.drawImage(
+        leftSide ? this.leftBorderFadeStrip : this.rightBorderFadeStrip,
+        leftSide ? crtEdgeX - fadeWidth : crtEdgeX,
+        fadeTop,
+        null);
+  }
+
+  private boolean needsBorderFadeRefresh(
+      final int fadeWidth,
+      final int fadeHeight,
+      final boolean leftSide
+  ) {
+    return
+        fadeWidth != (leftSide ? this.cachedLeftBorderFadeWidth : this.cachedRightBorderFadeWidth)
+            || fadeHeight != this.cachedBorderFadeHeight
+            || !BorderSideFade.sameEdge(
+            this.sampledBorderFadeEdgeRgb,
+            leftSide ? this.leftBorderFadeEdgeRgb : this.rightBorderFadeEdgeRgb,
+            fadeHeight);
+  }
+
+  private void refreshBorderFadeStrip(
+      final int fadeWidth,
+      final int fadeHeight,
+      final boolean leftSide
+  ) {
+    BorderSideFade.fillWeights(this.borderFadeWeights, fadeWidth, !leftSide);
+    BorderSideFade.fillStrip(
+        leftSide ? this.leftBorderFadeRgb : this.rightBorderFadeRgb,
+        fadeWidth,
+        fadeHeight,
+        this.sampledBorderFadeEdgeRgb,
+        this.borderFadeWeights);
+    System.arraycopy(
+        this.sampledBorderFadeEdgeRgb,
+        0,
+        leftSide ? this.leftBorderFadeEdgeRgb : this.rightBorderFadeEdgeRgb,
+        0,
+        fadeHeight);
+    if (leftSide) {
+      this.cachedLeftBorderFadeWidth = fadeWidth;
+    } else {
+      this.cachedRightBorderFadeWidth = fadeWidth;
+    }
+  }
+
+  private void sampleBorderEdge(
+      final TimingProfile.BorderBlit blit,
+      final int screenX,
+      final int fadeTop,
+      final int fadeHeight
+  ) {
+    if (this.sampledBorderFadeEdgeRgb.length < fadeHeight) {
+      this.sampledBorderFadeEdgeRgb = new int[fadeHeight];
+    }
+
+    final int srcX = this.borderSourceIndex(
+        screenX - blit.imageX(),
+        blit.imageWidth(),
+        this.timingProfile.tstatesPerLine);
+    final int lineStride = this.timingProfile.tstatesPerLine;
+    for (int row = 0; row < fadeHeight; row++) {
+      final int srcY = this.borderSourceIndex(
+          fadeTop + row - blit.imageY(),
+          blit.imageHeight(),
+          this.timingProfile.scanLines);
+      this.sampledBorderFadeEdgeRgb[row] = this.presentedBorderRgbData[srcY * lineStride + srcX];
+    }
+  }
+
+  private int borderSourceIndex(final int screenOffset, final int imageSize, final int sourceSize) {
+    if (imageSize <= 0) {
+      return 0;
+    }
+    return Math.clamp(screenOffset * sourceSize / imageSize, 0, sourceSize - 1);
+  }
+
+  private void ensureBorderFadeBuffers(
+      final int fadeWidth,
+      final int fadeHeight,
+      final boolean leftSide
+  ) {
+    if (this.borderFadeWeights.length < fadeWidth) {
+      this.borderFadeWeights = new int[fadeWidth];
+    }
+    if (this.leftBorderFadeEdgeRgb.length < fadeHeight) {
+      this.leftBorderFadeEdgeRgb = new int[fadeHeight];
+      this.rightBorderFadeEdgeRgb = new int[fadeHeight];
+      this.cachedBorderFadeHeight = 0;
+    }
+
+    if (leftSide) {
+      if (this.leftBorderFadeStrip != null
+          && this.leftBorderFadeStrip.getWidth() == fadeWidth
+          && this.leftBorderFadeStrip.getHeight() == fadeHeight) {
+        return;
+      }
+      this.leftBorderFadeStrip = screenImage(fadeWidth, fadeHeight, BufferedImage.TYPE_INT_RGB);
+      this.leftBorderFadeRgb = rgbBank(this.leftBorderFadeStrip);
+      this.cachedLeftBorderFadeWidth = 0;
+      return;
+    }
+
+    if (this.rightBorderFadeStrip != null
+        && this.rightBorderFadeStrip.getWidth() == fadeWidth
+        && this.rightBorderFadeStrip.getHeight() == fadeHeight) {
+      return;
+    }
+    this.rightBorderFadeStrip = screenImage(fadeWidth, fadeHeight, BufferedImage.TYPE_INT_RGB);
+    this.rightBorderFadeRgb = rgbBank(this.rightBorderFadeStrip);
+    this.cachedRightBorderFadeWidth = 0;
   }
 
   private void drawPresentedBorder(
       final Graphics2D g2,
-      final int screenOffsetX,
-      final int screenOffsetY
+      final TimingProfile.BorderBlit blit
   ) {
-    final TimingProfile.BorderBlit blit = this.timingProfile.alignBorderToPaper(
-        screenOffsetX,
-        screenOffsetY,
-        this.size.width,
-        this.size.height);
-
     final Shape previousClip = g2.getClip();
     g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
         RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
@@ -1843,7 +1990,6 @@ public final class VideoController extends JComponent
           this.presentedBorderRgbData,
           0,
           this.presentedBorderRgbData.length);
-      this.presentedBorderRgb = this.resolveBorderRgb();
     } finally {
       this.lockOutputImage.unlock();
     }
