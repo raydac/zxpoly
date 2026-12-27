@@ -28,6 +28,8 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import org.junit.Test;
 
 public class McpStdioServerTest {
@@ -83,11 +85,11 @@ public class McpStdioServerTest {
     try (final McpStdioServer server = new McpStdioServer("sprite-corrector", "1.0",
         List.of(tool))) {
       final StringWriter output = new StringWriter();
-      server.serve(new StringReader("not-json\n"
+      this.serveWithoutHandlerWarning(server, "not-json\n"
           + "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\","
           + "\"params\":{\"name\":\"missing\"}}\n"
           + "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\","
-          + "\"params\":{\"name\":\"fail\"}}\n"), output);
+          + "\"params\":{\"name\":\"fail\"}}\n", output);
 
       final String[] responses = output.toString().strip().split("\\R");
       assertEquals(3, responses.length);
@@ -99,6 +101,21 @@ public class McpStdioServerTest {
       assertTrue(failedCall.getAsJsonObject("result").get("isError").getAsBoolean());
       assertEquals("expected failure", failedCall.getAsJsonObject("result")
           .getAsJsonArray("content").get(0).getAsJsonObject().get("text").getAsString());
+    }
+  }
+
+  private void serveWithoutHandlerWarning(
+      final McpStdioServer server,
+      final String requests,
+      final StringWriter output
+  ) throws Exception {
+    final Logger logger = Logger.getLogger(McpStdioServer.class.getName());
+    final Level previous = logger.getLevel();
+    logger.setLevel(Level.OFF);
+    try {
+      server.serve(new StringReader(requests), output);
+    } finally {
+      logger.setLevel(previous);
     }
   }
 }
