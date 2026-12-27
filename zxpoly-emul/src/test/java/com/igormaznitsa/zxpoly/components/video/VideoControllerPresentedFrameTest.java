@@ -18,12 +18,16 @@
 package com.igormaznitsa.zxpoly.components.video;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import com.igormaznitsa.zxpoly.components.BoardMode;
 import com.igormaznitsa.zxpoly.components.Motherboard;
 import com.igormaznitsa.zxpoly.components.RomData;
 import com.igormaznitsa.zxpoly.components.sound.VolumeProfile;
 import com.igormaznitsa.zxpoly.components.video.timings.TimingProfile;
+import com.igormaznitsa.zxpoly.components.video.tvfilters.TvFilterChain;
+import com.igormaznitsa.zxpoly.components.video.tvfilters.TvFilterOldTv;
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
@@ -52,6 +56,39 @@ public class VideoControllerPresentedFrameTest {
     final BufferedImage shown = this.paint(video);
     assertEquals(0xFF00BE00, shown.getRGB(2, 2));
     assertEquals(0xFFBEBEBE, shown.getRGB(16, 16));
+  }
+
+  @Test
+  public void testOldTvTonesThePublishedBorder() throws IOException {
+    final Motherboard board = this.newBoard();
+    final VideoController video = board.getVideoController();
+    video.setVideoMode(VideoController.VIDEOMODE_ZX48_CPU0);
+    video.setTvFilterChain(TvFilterChain.OLDTV);
+
+    this.paintWholeBorder(video, 0);
+    video.publishPresentedFrame();
+
+    final BufferedImage shown = this.paint(video);
+    final int beam = TvFilterOldTv.getInstance().applyBorderColor(Color.BLACK).getRGB();
+    final int gap = TvFilterOldTv.getInstance().applyBorderGapColor(Color.BLACK).getRGB();
+    assertTrue(this.containsBorderPair(shown, beam, gap));
+    assertTrue((beam & 0xFFFFFF) > 0);
+    assertTrue((gap & 0xFFFFFF) < (beam & 0xFFFFFF));
+  }
+
+  private boolean containsBorderPair(
+      final BufferedImage shown,
+      final int beam,
+      final int gap
+  ) {
+    boolean sawBeam = false;
+    boolean sawGap = false;
+    for (int y = 0; y < shown.getHeight(); y++) {
+      final int pixel = shown.getRGB(2, y);
+      sawBeam |= pixel == beam;
+      sawGap |= pixel == gap;
+    }
+    return sawBeam && sawGap;
   }
 
   private Motherboard newBoard() throws IOException {

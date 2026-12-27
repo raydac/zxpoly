@@ -9,10 +9,12 @@ import java.util.Arrays;
 public abstract class AbstractMonochromeOldTvFilter extends TvFilterOldTv {
 
   private final Color[] borderColors;
+  private final Color[] borderGapColors;
 
   AbstractMonochromeOldTvFilter() {
     super();
-    this.borderColors = this.precalculateEightBorderColors();
+    this.borderColors = this.precalculateEightBorderColors(false);
+    this.borderGapColors = this.precalculateEightBorderColors(true);
   }
 
   public static int rgb2y(final int r, final int g, final int b) {
@@ -44,14 +46,11 @@ public abstract class AbstractMonochromeOldTvFilter extends TvFilterOldTv {
     return result;
   }
 
-  private Color[] precalculateEightBorderColors() {
-    final Color[] result = new Color[8];
-    for (int i = 0; i < 8; i++) {
-      final Color color = VideoController.PALETTE_ZXPOLY_COLORS[i];
-      final int y = rgb2y(color.getRed(), color.getGreen(), color.getBlue());
-      result[i] = new Color(y2rgb(y));
-    }
-    return result;
+  private static int borderIndex(final Color borderColor) {
+    final int rgb = borderColor.getRGB();
+    return (((rgb >> 16) & 0xFF) == 0 ? 0 : 0b100)
+        | (((rgb >> 8) & 0xFF) == 0 ? 0 : 0b010)
+        | ((rgb & 0xFF) == 0 ? 0 : 0b001);
   }
 
   @Override
@@ -170,12 +169,24 @@ public abstract class AbstractMonochromeOldTvFilter extends TvFilterOldTv {
     }
   }
 
+  private Color[] precalculateEightBorderColors(final boolean gap) {
+    final Color[] result = new Color[8];
+    for (int i = 0; i < 8; i++) {
+      final Color color = VideoController.PALETTE_ZXPOLY_COLORS[i];
+      final int y = rgb2y(color.getRed(), color.getGreen(), color.getBlue());
+      final int level = gap ? CrtScanGap.scale(y, y, CrtScanGap.PHOSPHOR_FULL) : y;
+      result[i] = new Color(this.y2rgb(level));
+    }
+    return result;
+  }
+
   @Override
   public Color applyBorderColor(final Color borderColor) {
-    final int rgb = borderColor.getRGB();
-    final int index = (((rgb >> 16) & 0xFF) == 0 ? 0 : 0b100)
-        | (((rgb >> 8) & 0xFF) == 0 ? 0 : 0b010)
-        | ((rgb & 0xFF) == 0 ? 0 : 0b001);
-    return this.borderColors[index];
+    return this.borderColors[borderIndex(borderColor)];
+  }
+
+  @Override
+  public Color applyBorderGapColor(final Color borderColor) {
+    return this.borderGapColors[borderIndex(borderColor)];
   }
 }

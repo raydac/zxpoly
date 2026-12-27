@@ -154,8 +154,9 @@ public final class VideoController extends JComponent
   private final int[] borderImageRgbData;
   private final BufferedImage presentedPaperImage;
   private final int[] presentedPaperRgb;
-  private final BufferedImage presentedBorderImage;
-  private final int[] presentedBorderRgbData;
+  private final int[] presentedRawBorderRgbData;
+  private BufferedImage presentedBorderImage;
+  private int[] presentedBorderRgbData;
   private final BufferedImage filterSourceImage;
   private final int[] filterSourceRgb;
   private final BufferedImage filterPresentImage;
@@ -270,12 +271,9 @@ public final class VideoController extends JComponent
         this.timingProfile.tstatesPerLine,
         this.timingProfile.scanLines,
         BufferedImage.TYPE_INT_RGB);
-    this.presentedBorderImage = screenImage(
-        this.timingProfile.tstatesPerLine,
-        this.timingProfile.scanLines,
-        BufferedImage.TYPE_INT_RGB);
     this.borderImageRgbData = rgbBank(this.borderImage);
-    this.presentedBorderRgbData = rgbBank(this.presentedBorderImage);
+    this.presentedRawBorderRgbData = new int[this.borderImageRgbData.length];
+    this.ensurePresentedBorderRaster();
 
     this.addMouseWheelListener(this);
     this.addMouseListener(new MouseAdapter() {
@@ -1213,6 +1211,12 @@ public final class VideoController extends JComponent
 
   public void setTvFilterChain(final TvFilterChain chain) {
     this.tvFilterChain = chain == null ? TvFilterChain.NONE : chain;
+    this.lockOutputImage.lock();
+    try {
+      this.tonePresentedBorder();
+    } finally {
+      this.lockOutputImage.unlock();
+    }
   }
 
   public boolean isVkbShow() {
@@ -1728,7 +1732,7 @@ public final class VideoController extends JComponent
       final int srcY = this.borderSourceIndex(
           fadeTop + row - blit.imageY(),
           blit.imageHeight(),
-          this.timingProfile.scanLines);
+          this.presentedBorderImage.getHeight());
       this.sampledBorderFadeEdgeRgb[row] = this.presentedBorderRgbData[srcY * lineStride + srcX];
     }
   }
@@ -1987,12 +1991,88 @@ public final class VideoController extends JComponent
       System.arraycopy(
           this.borderImageRgbData,
           0,
-          this.presentedBorderRgbData,
+          this.presentedRawBorderRgbData,
           0,
-          this.presentedBorderRgbData.length);
+          this.presentedRawBorderRgbData.length);
+      this.tonePresentedBorder();
     } finally {
       this.lockOutputImage.unlock();
     }
+  }
+
+  private void tonePresentedBorder() {
+    this.ensurePresentedBorderRaster();
+    if (this.tvFilterChain.hasBorderScanGap()) {
+      this.tonePresentedBorderScanGap();
+      return;
+    }
+
+    System.arraycopy(
+        this.presentedRawBorderRgbData,
+        0,
+        this.presentedBorderRgbData,
+        0,
+        this.presentedRawBorderRgbData.length);
+    if (this.tvFilterChain.isEmpty()) {
+      return;
+    }
+
+    int raw = Integer.MIN_VALUE;
+    int toned = 0;
+    for (int i = 0; i < this.presentedBorderRgbData.length; i++) {
+      final int pixel = this.presentedBorderRgbData[i];
+      if (pixel != raw) {
+        raw = pixel;
+        toned = this.tvFilterChain.applyBorderColor(new Color(pixel)).getRGB();
+      }
+      this.presentedBorderRgbData[i] = toned;
+    }
+  }
+
+  private void tonePresentedBorderScanGap() {
+    final int stride = this.timingProfile.tstatesPerLine;
+    for (int line = 0; line < this.timingProfile.scanLines; line++) {
+      this.tonePresentedBorderScanGapLine(line * stride, (line << 1) * stride, stride);
+    }
+  }
+
+  private void tonePresentedBorderScanGapLine(
+      final int rawRow,
+      final int beamRow,
+      final int stride
+  ) {
+    final int gapRow = beamRow + stride;
+    int raw = Integer.MIN_VALUE;
+    int beam = 0;
+    int gap = 0;
+    for (int x = 0; x < stride; x++) {
+      final int pixel = this.presentedRawBorderRgbData[rawRow + x];
+      if (pixel != raw) {
+        raw = pixel;
+        final Color source = new Color(pixel);
+        beam = this.tvFilterChain.applyBorderColor(source).getRGB();
+        gap = this.tvFilterChain.applyBorderGapColor(source).getRGB();
+      }
+      this.presentedBorderRgbData[beamRow + x] = beam;
+      this.presentedBorderRgbData[gapRow + x] = gap;
+    }
+  }
+
+  private void ensurePresentedBorderRaster() {
+    final int height = this.timingProfile.scanLines
+        * (this.tvFilterChain.hasBorderScanGap() ? 2 : 1);
+    if (this.presentedBorderImage != null && this.presentedBorderImage.getHeight() == height) {
+      return;
+    }
+
+    this.presentedBorderImage = screenImage(
+        this.timingProfile.tstatesPerLine,
+        height,
+        BufferedImage.TYPE_INT_RGB);
+    this.presentedBorderRgbData = rgbBank(this.presentedBorderImage);
+    this.cachedBorderFadeHeight = 0;
+    this.cachedLeftBorderFadeWidth = 0;
+    this.cachedRightBorderFadeWidth = 0;
   }
 
   public void drawBuffer(
@@ -2050,7 +2130,7 @@ public final class VideoController extends JComponent
           this.filterSourceRgb,
           0,
           this.filterSourceRgb.length);
-      return this.presentedBorderRgbData[this.presentedBorderRgbData.length / 2];
+      return this.presentedRawBorderRgbData[this.presentedRawBorderRgbData.length / 2];
     } finally {
       this.lockOutputImage.unlock();
     }
@@ -2144,11 +2224,9 @@ public final class VideoController extends JComponent
 
   private int resolveBorderRgb() {
     if (this.ulaPlus == null || !this.ulaPlus.isActive()) {
-      return this.tvFilterChain.applyBorderColor(PALETTE_ZXPOLY_COLORS[this.portFEw & 7]).getRGB();
+      return PALETTE_ZXPOLY_COLORS[this.portFEw & 7].getRGB();
     }
-    return this.tvFilterChain.applyBorderColor(
-            this.ulaPlus.findColorForIndex((this.portFEw & 7) | 8))
-        .getRGB();
+    return this.ulaPlus.findColorForIndex((this.portFEw & 7) | 8).getRGB();
   }
 
   @Override

@@ -154,6 +154,30 @@ public class TvFilterOldTvTest {
   }
 
   @Test
+  public void testBorderColourMatchesTheSettledPaper() {
+    this.assertBorderMatchesPaper(0xFF000000);
+    this.assertBorderMatchesPaper(0xFFBE0000);
+    this.assertBorderMatchesPaper(0xFFFFFFFF);
+    assertTrue((TvFilterOldTv.getInstance().applyBorderColor(Color.BLACK).getRGB() & 0xFFFFFF) > 0);
+  }
+
+  @Test
+  public void testBorderGapMatchesThePaperGroove() {
+    this.assertBorderGapMatchesPaper(0xFF000000);
+    this.assertBorderGapMatchesPaper(0xFFBE0000);
+    this.assertBorderGapMatchesPaper(0xFFFFFFFF);
+    assertTrue(TvFilterOldTv.getInstance().hasBorderScanGap());
+    assertTrue(TvFilterBwCrt.getInstance().hasBorderScanGap());
+    assertTrue(TvFilterAmberCrt.getInstance().hasBorderScanGap());
+    assertTrue(
+        this.level(TvFilterBwCrt.getInstance().applyBorderGapColor(Color.WHITE).getRGB())
+            < this.level(TvFilterBwCrt.getInstance().applyBorderColor(Color.WHITE).getRGB()));
+    assertTrue(
+        this.level(TvFilterAmberCrt.getInstance().applyBorderGapColor(Color.WHITE).getRGB())
+            < this.level(TvFilterAmberCrt.getInstance().applyBorderColor(Color.WHITE).getRGB()));
+  }
+
+  @Test
   public void testByteRasterMatchesTheScreen() {
     final BufferedImage image = this.filled(0xFF00BE00);
     final int[] pixels = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
@@ -324,6 +348,25 @@ public class TvFilterOldTvTest {
     return blue(rgb) >= green(rgb)
         && green(rgb) >= red(rgb)
         && blue(rgb) - red(rgb) < 20;
+  }
+
+  private void assertBorderMatchesPaper(final int rgb) {
+    final BufferedImage image = this.filled(rgb);
+    TvFilterOldTv.getInstance().apply(image, 1.0f, rgb, false);
+    assertEquals(
+        image.getRGB(256, 100) & 0xFFFFFF,
+        TvFilterOldTv.getInstance().applyBorderColor(new Color(rgb)).getRGB() & 0xFFFFFF);
+  }
+
+  private void assertBorderGapMatchesPaper(final int rgb) {
+    final BufferedImage image = this.filled(rgb);
+    TvFilterOldTv.getInstance().apply(image, 1.0f, rgb, false);
+    assertEquals(
+        image.getRGB(256, 101) & 0xFFFFFF,
+        TvFilterOldTv.getInstance().applyBorderGapColor(new Color(rgb)).getRGB() & 0xFFFFFF);
+    assertTrue(
+        this.level(TvFilterOldTv.getInstance().applyBorderGapColor(new Color(rgb)).getRGB())
+            < this.level(image.getRGB(256, 100)));
   }
 
   private BufferedImage filled(final int rgb) {

@@ -25,6 +25,14 @@ public interface TvFilter {
     return borderColor;
   }
 
+  default Color applyBorderGapColor(final Color borderColor) {
+    return applyBorderColor(borderColor);
+  }
+
+  default boolean hasBorderScanGap() {
+    return false;
+  }
+
   default BufferedImage apply(
       final BufferedImage srcImageArgb512x384,
       final float zoom,

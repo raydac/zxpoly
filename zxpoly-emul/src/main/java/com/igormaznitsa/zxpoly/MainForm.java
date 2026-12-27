@@ -1890,7 +1890,8 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
 
           lastFullScreen.getContentPane().add(vc, BorderLayout.CENTER);
           lastFullScreen.setUndecorated(true);
-          lastFullScreen.setResizable(false);
+          // GNOME grants _NET_WM_STATE_FULLSCREEN only when the frame stays resizable.
+          lastFullScreen.setResizable(true);
 
           this.currentFullScreen.set(lastFullScreen);
 

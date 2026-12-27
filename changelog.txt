@@ -1,6 +1,8 @@
 __2.5.1 (unreleased)__
 
 - full screen keeps a black surround, and the left and right border edges fade out so a changing border no longer flashes the whole display
+- full screen covers the whole monitor, including the Ubuntu top bar
+- Old TV Color tones the border with the same tube as the picture, including the scan-line groove, so a black surround no longer draws a hard edge around the screen
 
 __2.5.0 (20-dec-2026)__
 

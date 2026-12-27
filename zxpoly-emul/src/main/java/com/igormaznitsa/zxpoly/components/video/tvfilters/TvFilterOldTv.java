@@ -1,5 +1,6 @@
 package com.igormaznitsa.zxpoly.components.video.tvfilters;
 
+import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.util.Arrays;
@@ -58,6 +59,37 @@ public class TvFilterOldTv implements TvFilter {
 
   public static TvFilterOldTv getInstance() {
     return INSTANCE;
+  }
+
+  private static SettledBeam settledBeam(final int rgb) {
+    final int red = (rgb >> 16) & 0xFF;
+    final int green = (rgb >> 8) & 0xFF;
+    final int blue = rgb & 0xFF;
+    final int lifted = liftBlackLevel(rgb2y(red, green, blue));
+    final int chromaU = rgb2u(red, green, blue);
+    final int chromaV = rgb2v(red, green, blue);
+    final int scale = PalHeadroom.chromaScale(lifted, chromaU, chromaV, CrtScanGap.COLOR_FULL);
+    return new SettledBeam(lifted, (chromaU * scale) >> 8, (chromaV * scale) >> 8);
+  }
+
+  @Override
+  public Color applyBorderColor(final Color borderColor) {
+    final SettledBeam beam = settledBeam(borderColor.getRGB());
+    return new Color(this.beamColor(beam.lifted(), beam.chromaU(), beam.chromaV()));
+  }
+
+  @Override
+  public Color applyBorderGapColor(final Color borderColor) {
+    final SettledBeam beam = settledBeam(borderColor.getRGB());
+    return new Color(this.gapColor(beam.lifted(), beam.chromaU(), beam.chromaV()));
+  }
+
+  @Override
+  public boolean hasBorderScanGap() {
+    return true;
+  }
+
+  private record SettledBeam(int lifted, int chromaU, int chromaV) {
   }
 
   private static void softenRow(final int[] argb, final int row, final int width) {

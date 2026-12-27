@@ -42,6 +42,21 @@ public enum TvFilterChain {
     return result;
   }
 
+  public Color applyBorderGapColor(final Color borderColor) {
+    if (this.filterChain.length == 0) {
+      return borderColor;
+    }
+    Color result = borderColor;
+    for (final TvFilter f : this.filterChain) {
+      result = f.applyBorderGapColor(result);
+    }
+    return result;
+  }
+
+  public boolean hasBorderScanGap() {
+    return of(this.filterChain).anyMatch(TvFilter::hasBorderScanGap);
+  }
+
   public boolean isGifCompatible() {
     return of(this.filterChain).allMatch(TvFilter::isGifCompatible);
   }
