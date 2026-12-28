@@ -7,11 +7,16 @@ final class CrtScanAlign {
   private CrtScanAlign() {
   }
 
-  static int sourceRow(final int dest, final int destSize, final int sourceSize) {
-    if (destSize <= 0 || sourceSize <= 0) {
-      return 0;
-    }
-    return Math.clamp(Math.floorDiv(dest * sourceSize, destSize), 0, sourceSize - 1);
+  static double scaleY(final int paperHeight) {
+    return paperHeight / (double) VideoController.SCREEN_HEIGHT;
+  }
+
+  static double borderOriginY(
+      final int paperY,
+      final int paperHeight,
+      final int firstPaperLine
+  ) {
+    return paperY - firstPaperLine * ROWS_PER_SCAN_GAP_LINE * scaleY(paperHeight);
   }
 
   static int borderSourceRow(
@@ -21,50 +26,12 @@ final class CrtScanAlign {
       final int firstPaperLine,
       final int borderSourceHeight
   ) {
-    final int paperSource = paperHeight <= 0
-        ? 0
-        : Math.floorDiv((screenY - paperY) * VideoController.SCREEN_HEIGHT, paperHeight);
-    return Math.clamp(
-        firstPaperLine * ROWS_PER_SCAN_GAP_LINE + paperSource,
-        0,
-        Math.max(0, borderSourceHeight - 1));
-  }
-
-  static void stretchRows(
-      final int[] source,
-      final int width,
-      final int sourceHeight,
-      final int[] dest,
-      final int destHeight
-  ) {
-    for (int destY = 0; destY < destHeight; destY++) {
-      System.arraycopy(
-          source,
-          sourceRow(destY, destHeight, sourceHeight) * width,
-          dest,
-          destY * width,
-          width);
+    if (paperHeight <= 0 || borderSourceHeight <= 0) {
+      return 0;
     }
-  }
 
-  static void copyLockedBorderRows(
-      final int[] source,
-      final int width,
-      final int sourceHeight,
-      final int[] dest,
-      final int destTop,
-      final int destHeight,
-      final int paperY,
-      final int paperHeight,
-      final int firstPaperLine
-  ) {
-    for (int row = 0; row < destHeight; row++) {
-      System.arraycopy(
-          source,
-          borderSourceRow(destTop + row, paperY, paperHeight, firstPaperLine, sourceHeight) * width,
-          dest,
-          row * width,
-          width);
-    }
+    final int source = (int) Math.floor(
+        (screenY - borderOriginY(paperY, paperHeight, firstPaperLine)) / scaleY(paperHeight));
+    return Math.clamp(source, 0, borderSourceHeight - 1);
   }
 }

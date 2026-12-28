@@ -50,6 +50,7 @@ import java.awt.event.MouseWheelEvent;
 import java.awt.event.MouseWheelListener;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.awt.image.RenderedImage;
@@ -161,10 +162,7 @@ public final class VideoController extends JComponent
   private final int[] filterSourceRgb;
   private final BufferedImage filterPresentImage;
   private final int[] filterPresentRgb;
-  private BufferedImage scanLockedPaperImage;
-  private int[] scanLockedPaperRgb;
-  private BufferedImage scanLockedBorderImage;
-  private int[] scanLockedBorderRgb;
+  private final AffineTransform scanLockTransform = new AffineTransform();
   private final BorderWidth borderWidth;
   private final boolean virtualKeyboardUndecorated;
   private final UlaPlusContainer ulaPlus;
@@ -1825,37 +1823,21 @@ public final class VideoController extends JComponent
       final TimingProfile.BorderBlit blit,
       final int paperY
   ) {
-    this.ensureScanLockedBorder(blit.imageHeight());
-    CrtScanAlign.copyLockedBorderRows(
-        this.presentedBorderRgbData,
-        this.timingProfile.tstatesPerLine,
-        this.presentedBorderImage.getHeight(),
-        this.scanLockedBorderRgb,
-        blit.imageY(),
-        blit.imageHeight(),
-        paperY,
-        this.size.height,
-        this.timingProfile.tstatesFirstPaperLine);
-    this.drawNearestImage(
-        g2,
-        this.scanLockedBorderImage,
+    g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+        RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+    g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
+    this.scanLockTransform.setToIdentity();
+    this.scanLockTransform.translate(
         blit.imageX(),
-        blit.imageY(),
-        blit.imageWidth(),
-        blit.imageHeight());
-  }
-
-  private void ensureScanLockedBorder(final int destHeight) {
-    if (this.scanLockedBorderImage != null
-        && this.scanLockedBorderImage.getHeight() == destHeight) {
-      return;
-    }
-
-    this.scanLockedBorderImage = screenImage(
-        this.timingProfile.tstatesPerLine,
-        destHeight,
-        BufferedImage.TYPE_INT_RGB);
-    this.scanLockedBorderRgb = rgbBank(this.scanLockedBorderImage);
+        CrtScanAlign.borderOriginY(
+            paperY,
+            this.size.height,
+            this.timingProfile.tstatesFirstPaperLine));
+    this.scanLockTransform.scale(
+        blit.imageWidth() / (double) this.presentedBorderImage.getWidth(),
+        CrtScanAlign.scaleY(this.size.height));
+    g2.drawImage(this.presentedBorderImage, this.scanLockTransform, null);
   }
 
   private void drawNearestImage(
@@ -2270,47 +2252,16 @@ public final class VideoController extends JComponent
       return new Rectangle(x, y, SCREEN_WIDTH, SCREEN_HEIGHT);
     }
 
-    final Rectangle area = new Rectangle(x, y, this.size.width, this.size.height);
-    if (this.needsScanLock()) {
-      this.drawScanLockedPaper(gfx, image, area);
-      return area;
-    }
-
+    final float normalizedZoom = Math.max(1.0f, zoom);
     gfx.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
     gfx.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
+    final Rectangle area = new Rectangle(
+        x,
+        y,
+        Math.round(SCREEN_WIDTH * normalizedZoom),
+        Math.round(SCREEN_HEIGHT * normalizedZoom));
     gfx.drawImage(image, x, y, area.width, area.height, null);
     return area;
-  }
-
-  private void drawScanLockedPaper(
-      final Graphics2D gfx,
-      final BufferedImage image,
-      final Rectangle area
-  ) {
-    this.ensureScanLockedPaper(area.height);
-    CrtScanAlign.stretchRows(
-        rgbBank(image),
-        SCREEN_WIDTH,
-        SCREEN_HEIGHT,
-        this.scanLockedPaperRgb,
-        area.height);
-    this.drawNearestImage(
-        gfx,
-        this.scanLockedPaperImage,
-        area.x,
-        area.y,
-        area.width,
-        area.height);
-  }
-
-  private void ensureScanLockedPaper(final int destHeight) {
-    if (this.scanLockedPaperImage != null
-        && this.scanLockedPaperImage.getHeight() == destHeight) {
-      return;
-    }
-
-    this.scanLockedPaperImage = screenImage(SCREEN_WIDTH, destHeight, BufferedImage.TYPE_INT_ARGB);
-    this.scanLockedPaperRgb = rgbBank(this.scanLockedPaperImage);
   }
 
   @Override

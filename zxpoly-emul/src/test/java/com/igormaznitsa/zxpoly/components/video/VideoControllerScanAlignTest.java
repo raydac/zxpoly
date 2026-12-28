@@ -22,6 +22,7 @@ public class VideoControllerScanAlignTest {
   public void testOldTvScanGapsStayLockedWhenScaled() throws IOException {
     this.assertLocked(TimingProfile.SPECTRUM48, 1);
     this.assertLocked(TimingProfile.SPECTRUM48, 10);
+    this.assertLocked(TimingProfile.SPECTRUM48, 20);
     this.assertLocked(TimingProfile.SPECTRUM48, 40);
     this.assertLocked(TimingProfile.SPECTRUM128, 1);
     this.assertLocked(TimingProfile.PENTAGON128, 1);
