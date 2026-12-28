@@ -207,6 +207,8 @@ public class TvFilterOldTvTest {
     final int greenBeam = greenImage.getRGB(256, 100);
     final int greenGap = greenImage.getRGB(256, 101);
     assertTrue(green(greenBeam) > red(greenBeam) && green(greenBeam) > blue(greenBeam));
+    assertTrue(red(greenBeam) < 16 && blue(greenBeam) < 16);
+    assertTrue(green(greenBeam) > 240);
     assertTrue(green(greenGap) > green(greenBeam) * 4 / 5);
     assertTrue(green(greenGap) < green(greenBeam));
 
@@ -215,6 +217,9 @@ public class TvFilterOldTvTest {
     final int amberBeam = amberImage.getRGB(256, 100);
     final int amberGap = amberImage.getRGB(256, 101);
     assertTrue(red(amberBeam) > green(amberBeam) && green(amberBeam) > blue(amberBeam));
+    assertTrue(red(amberBeam) > 240);
+    assertTrue(green(amberBeam) > 150 && green(amberBeam) < 200);
+    assertTrue(blue(amberBeam) < 16);
     assertTrue(red(amberGap) > red(amberBeam) * 4 / 5);
     assertTrue(red(amberGap) < red(amberBeam));
 
@@ -228,6 +233,13 @@ public class TvFilterOldTvTest {
     TvFilterGreenCrt.getInstance().apply(redSource, 1.0f, 0xFF000000, false);
     TvFilterGreenCrt.getInstance().apply(blueSource, 1.0f, 0xFF000000, false);
     assertTrue(green(redSource.getRGB(256, 100)) > green(blueSource.getRGB(256, 100)));
+
+    final BufferedImage normalWhite = this.filled(0xFFBEBEBE);
+    final BufferedImage brightWhite = this.filled(0xFFFFFFFF);
+    TvFilterGreenCrt.getInstance().apply(normalWhite, 1.0f, 0xFFBEBEBE, false);
+    TvFilterGreenCrt.getInstance().apply(brightWhite, 1.0f, 0xFFFFFFFF, false);
+    assertTrue(green(normalWhite.getRGB(256, 100)) < green(brightWhite.getRGB(256, 100)) - 20);
+    assertTrue(green(redSource.getRGB(256, 100)) > green(blueSource.getRGB(256, 100)) + 20);
 
     final byte[] bytes = new byte[512 * 384 * 3];
     Arrays.fill(bytes, (byte) 0xFF);

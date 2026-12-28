@@ -8,6 +8,8 @@ import java.util.Arrays;
 
 public abstract class AbstractMonochromeOldTvFilter extends TvFilterOldTv {
 
+  private static final int BLACK_LEVEL = 0x18;
+
   private final Color[] borderColors;
   private final Color[] borderGapColors;
 
@@ -18,7 +20,21 @@ public abstract class AbstractMonochromeOldTvFilter extends TvFilterOldTv {
   }
 
   public static int rgb2y(final int r, final int g, final int b) {
-    return Math.min(Math.round(r * 0.4047f + g * 0.5913f + b * 0.2537f), 255);
+    return (77 * r + 150 * g + 29 * b + 128) >> 8;
+  }
+
+  private static int liftBlack(final int y) {
+    return BLACK_LEVEL + (((255 - BLACK_LEVEL) * y + 127) / 255);
+  }
+
+  private static int scaleChannel(final int peak, final int level) {
+    return (peak * level + 127) / 255;
+  }
+
+  private static int scalePhosphor(final int peak, final int level) {
+    return (scaleChannel((peak >> 16) & 0xFF, level) << 16)
+        | (scaleChannel((peak >> 8) & 0xFF, level) << 8)
+        | scaleChannel(peak & 0xFF, level);
   }
 
   private static int smearedLuma(
@@ -58,7 +74,11 @@ public abstract class AbstractMonochromeOldTvFilter extends TvFilterOldTv {
     return true;
   }
 
-  protected abstract int y2rgb(final int y);
+  protected abstract int getPeakPhosphor();
+
+  protected final int y2rgb(final int y) {
+    return scalePhosphor(this.getPeakPhosphor(), liftBlack(y));
+  }
 
   @Override
   public final BufferedImage apply(
