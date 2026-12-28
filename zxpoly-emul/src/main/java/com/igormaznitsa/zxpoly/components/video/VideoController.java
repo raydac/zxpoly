@@ -161,6 +161,10 @@ public final class VideoController extends JComponent
   private final int[] filterSourceRgb;
   private final BufferedImage filterPresentImage;
   private final int[] filterPresentRgb;
+  private BufferedImage scanLockedPaperImage;
+  private int[] scanLockedPaperRgb;
+  private BufferedImage scanLockedBorderImage;
+  private int[] scanLockedBorderRgb;
   private final BorderWidth borderWidth;
   private final boolean virtualKeyboardUndecorated;
   private final UlaPlusContainer ulaPlus;
@@ -1623,8 +1627,8 @@ public final class VideoController extends JComponent
           screenOffsetY,
           this.size.width,
           this.size.height);
-      this.drawPresentedBorder(g2, blit);
-      this.fadePresentedBorderSides(g2, blit);
+      this.drawPresentedBorder(g2, blit, screenOffsetY);
+      this.fadePresentedBorderSides(g2, blit, screenOffsetY);
     } finally {
       this.lockOutputImage.unlock();
     }
@@ -1632,7 +1636,8 @@ public final class VideoController extends JComponent
 
   private void fadePresentedBorderSides(
       final Graphics2D g2,
-      final TimingProfile.BorderBlit blit
+      final TimingProfile.BorderBlit blit,
+      final int paperY
   ) {
     final int crtLeft = blit.visibleX();
     final int crtRight = blit.visibleX() + blit.visibleWidth();
@@ -1643,14 +1648,15 @@ public final class VideoController extends JComponent
       return;
     }
 
-    this.paintBorderSideFade(g2, blit, crtLeft, fadeTop, fadeHeight, true);
-    this.paintBorderSideFade(g2, blit, crtRight, fadeTop, fadeHeight, false);
+    this.paintBorderSideFade(g2, blit, paperY, crtLeft, fadeTop, fadeHeight, true);
+    this.paintBorderSideFade(g2, blit, paperY, crtRight, fadeTop, fadeHeight, false);
     this.cachedBorderFadeHeight = fadeHeight;
   }
 
   private void paintBorderSideFade(
       final Graphics2D g2,
       final TimingProfile.BorderBlit blit,
+      final int paperY,
       final int crtEdgeX,
       final int fadeTop,
       final int fadeHeight,
@@ -1663,7 +1669,7 @@ public final class VideoController extends JComponent
     }
 
     this.ensureBorderFadeBuffers(fadeWidth, fadeHeight, leftSide);
-    this.sampleBorderEdge(blit, leftSide ? crtEdgeX : crtEdgeX - 1, fadeTop, fadeHeight);
+    this.sampleBorderEdge(blit, paperY, leftSide ? crtEdgeX : crtEdgeX - 1, fadeTop, fadeHeight);
     if (this.needsBorderFadeRefresh(fadeWidth, fadeHeight, leftSide)) {
       this.refreshBorderFadeStrip(fadeWidth, fadeHeight, leftSide);
     }
@@ -1715,6 +1721,7 @@ public final class VideoController extends JComponent
 
   private void sampleBorderEdge(
       final TimingProfile.BorderBlit blit,
+      final int paperY,
       final int screenX,
       final int fadeTop,
       final int fadeHeight
@@ -1728,8 +1735,16 @@ public final class VideoController extends JComponent
         blit.imageWidth(),
         this.timingProfile.tstatesPerLine);
     final int lineStride = this.timingProfile.tstatesPerLine;
+    final boolean scanLocked = this.needsScanLock();
     for (int row = 0; row < fadeHeight; row++) {
-      final int srcY = this.borderSourceIndex(
+      final int srcY = scanLocked
+          ? CrtScanAlign.borderSourceRow(
+          fadeTop + row,
+          paperY,
+          this.size.height,
+          this.timingProfile.tstatesFirstPaperLine,
+          this.presentedBorderImage.getHeight())
+          : this.borderSourceIndex(
           fadeTop + row - blit.imageY(),
           blit.imageHeight(),
           this.presentedBorderImage.getHeight());
@@ -1782,22 +1797,80 @@ public final class VideoController extends JComponent
 
   private void drawPresentedBorder(
       final Graphics2D g2,
-      final TimingProfile.BorderBlit blit
+      final TimingProfile.BorderBlit blit,
+      final int paperY
   ) {
     final Shape previousClip = g2.getClip();
-    g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
-        RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
-    g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
     g2.clipRect(blit.visibleX(), blit.visibleY(), blit.visibleWidth(), blit.visibleHeight());
-    g2.drawImage(
-        this.presentedBorderImage,
+    if (this.needsScanLock()) {
+      this.drawScanLockedBorder(g2, blit, paperY);
+    } else {
+      this.drawNearestImage(
+          g2,
+          this.presentedBorderImage,
+          blit.imageX(),
+          blit.imageY(),
+          blit.imageWidth(),
+          blit.imageHeight());
+    }
+    g2.setClip(previousClip);
+  }
+
+  private boolean needsScanLock() {
+    return this.tvFilterChain.hasBorderScanGap() && this.size.height != SCREEN_HEIGHT;
+  }
+
+  private void drawScanLockedBorder(
+      final Graphics2D g2,
+      final TimingProfile.BorderBlit blit,
+      final int paperY
+  ) {
+    this.ensureScanLockedBorder(blit.imageHeight());
+    CrtScanAlign.copyLockedBorderRows(
+        this.presentedBorderRgbData,
+        this.timingProfile.tstatesPerLine,
+        this.presentedBorderImage.getHeight(),
+        this.scanLockedBorderRgb,
+        blit.imageY(),
+        blit.imageHeight(),
+        paperY,
+        this.size.height,
+        this.timingProfile.tstatesFirstPaperLine);
+    this.drawNearestImage(
+        g2,
+        this.scanLockedBorderImage,
         blit.imageX(),
         blit.imageY(),
         blit.imageWidth(),
-        blit.imageHeight(),
-        null);
-    g2.setClip(previousClip);
+        blit.imageHeight());
+  }
+
+  private void ensureScanLockedBorder(final int destHeight) {
+    if (this.scanLockedBorderImage != null
+        && this.scanLockedBorderImage.getHeight() == destHeight) {
+      return;
+    }
+
+    this.scanLockedBorderImage = screenImage(
+        this.timingProfile.tstatesPerLine,
+        destHeight,
+        BufferedImage.TYPE_INT_RGB);
+    this.scanLockedBorderRgb = rgbBank(this.scanLockedBorderImage);
+  }
+
+  private void drawNearestImage(
+      final Graphics2D gfx,
+      final BufferedImage image,
+      final int x,
+      final int y,
+      final int width,
+      final int height
+  ) {
+    gfx.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+        RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+    gfx.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+    gfx.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
+    gfx.drawImage(image, x, y, width, height, null);
   }
 
   public int[] findCurrentPalette() {
@@ -2197,16 +2270,47 @@ public final class VideoController extends JComponent
       return new Rectangle(x, y, SCREEN_WIDTH, SCREEN_HEIGHT);
     }
 
-    final float normalizedZoom = Math.max(1.0f, zoom);
+    final Rectangle area = new Rectangle(x, y, this.size.width, this.size.height);
+    if (this.needsScanLock()) {
+      this.drawScanLockedPaper(gfx, image, area);
+      return area;
+    }
+
     gfx.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
     gfx.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
-    final Rectangle area = new Rectangle(
-        x,
-        y,
-        Math.round(SCREEN_WIDTH * normalizedZoom),
-        Math.round(SCREEN_HEIGHT * normalizedZoom));
     gfx.drawImage(image, x, y, area.width, area.height, null);
     return area;
+  }
+
+  private void drawScanLockedPaper(
+      final Graphics2D gfx,
+      final BufferedImage image,
+      final Rectangle area
+  ) {
+    this.ensureScanLockedPaper(area.height);
+    CrtScanAlign.stretchRows(
+        rgbBank(image),
+        SCREEN_WIDTH,
+        SCREEN_HEIGHT,
+        this.scanLockedPaperRgb,
+        area.height);
+    this.drawNearestImage(
+        gfx,
+        this.scanLockedPaperImage,
+        area.x,
+        area.y,
+        area.width,
+        area.height);
+  }
+
+  private void ensureScanLockedPaper(final int destHeight) {
+    if (this.scanLockedPaperImage != null
+        && this.scanLockedPaperImage.getHeight() == destHeight) {
+      return;
+    }
+
+    this.scanLockedPaperImage = screenImage(SCREEN_WIDTH, destHeight, BufferedImage.TYPE_INT_ARGB);
+    this.scanLockedPaperRgb = rgbBank(this.scanLockedPaperImage);
   }
 
   @Override
