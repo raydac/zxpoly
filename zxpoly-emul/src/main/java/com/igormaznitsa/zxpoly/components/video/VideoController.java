@@ -157,10 +157,15 @@ public final class VideoController extends JComponent
   private final int[] presentedRawBorderRgbData;
   private BufferedImage presentedBorderImage;
   private int[] presentedBorderRgbData;
+  private BufferedImage scanLockedBorderImage;
+  private int[] scanLockedBorderRgb;
   private final BufferedImage filterSourceImage;
   private final int[] filterSourceRgb;
   private final BufferedImage filterPresentImage;
   private final int[] filterPresentRgb;
+  private volatile int presentedSerial;
+  private int filteredSerial = Integer.MIN_VALUE;
+  private TvFilterChain filteredChain;
   private final BorderWidth borderWidth;
   private final boolean virtualKeyboardUndecorated;
   private final UlaPlusContainer ulaPlus;
@@ -1225,6 +1230,7 @@ public final class VideoController extends JComponent
 
   public void setTvFilterChain(final TvFilterChain chain) {
     this.tvFilterChain = chain == null ? TvFilterChain.NONE : chain;
+    this.filteredSerial = Integer.MIN_VALUE;
     this.lockOutputImage.lock();
     try {
       this.tonePresentedBorder();
@@ -1843,35 +1849,42 @@ public final class VideoController extends JComponent
       final TimingProfile.BorderBlit blit,
       final int paperY
   ) {
-    this.applyNearestHints(g2);
+    this.remapScanLockedBorder(blit, paperY);
+    this.drawNearestImage(
+        g2,
+        this.scanLockedBorderImage,
+        blit.imageX(),
+        blit.imageY(),
+        blit.imageWidth(),
+        blit.imageHeight());
+  }
+
+  private void remapScanLockedBorder(final TimingProfile.BorderBlit blit, final int paperY) {
     final int sourceWidth = this.presentedBorderImage.getWidth();
     final int sourceHeight = this.presentedBorderImage.getHeight();
-    final int destX = blit.imageX();
-    final int destY = blit.imageY();
-    final int destRight = destX + blit.imageWidth();
     final int destHeight = blit.imageHeight();
-    int runStart = 0;
-    int runSource = this.scanLockedSourceRow(destY, paperY, sourceHeight);
-    for (int destRow = 1; destRow <= destHeight; destRow++) {
-      final int source = destRow < destHeight
-          ? this.scanLockedSourceRow(destY + destRow, paperY, sourceHeight)
-          : -1;
-      if (source != runSource) {
-        g2.drawImage(
-            this.presentedBorderImage,
-            destX,
-            destY + runStart,
-            destRight,
-            destY + destRow,
-            0,
-            runSource,
-            sourceWidth,
-            runSource + 1,
-            null);
-        runStart = destRow;
-        runSource = source;
-      }
+    this.ensureScanLockedBorderRaster(sourceWidth, destHeight);
+
+    final int destY = blit.imageY();
+    for (int destRow = 0; destRow < destHeight; destRow++) {
+      System.arraycopy(
+          this.presentedBorderRgbData,
+          this.scanLockedSourceRow(destY + destRow, paperY, sourceHeight) * sourceWidth,
+          this.scanLockedBorderRgb,
+          destRow * sourceWidth,
+          sourceWidth);
     }
+  }
+
+  private void ensureScanLockedBorderRaster(final int width, final int height) {
+    if (this.scanLockedBorderImage != null
+        && this.scanLockedBorderImage.getWidth() == width
+        && this.scanLockedBorderImage.getHeight() == height) {
+      return;
+    }
+
+    this.scanLockedBorderImage = screenImage(width, height, BufferedImage.TYPE_INT_RGB);
+    this.scanLockedBorderRgb = rgbBank(this.scanLockedBorderImage);
   }
 
   private int scanLockedSourceRow(
@@ -2101,6 +2114,7 @@ public final class VideoController extends JComponent
           0,
           this.presentedRawBorderRgbData.length);
       this.tonePresentedBorder();
+      this.presentedSerial++;
     } finally {
       this.lockOutputImage.unlock();
     }
@@ -2215,6 +2229,11 @@ public final class VideoController extends JComponent
   }
 
   private BufferedImage filterPresentedPaper(final TvFilterChain filterChain, final float zoom) {
+    final int serial = this.presentedSerial;
+    if (serial == this.filteredSerial && filterChain == this.filteredChain) {
+      return this.filterPresentImage;
+    }
+
     final int borderArgbColor = this.copyPresentedPaperForFilter();
 
     synchronized (TvFilter.RASTER_LOCK) {
@@ -2223,7 +2242,12 @@ public final class VideoController extends JComponent
       for (int i = 0; i < filters.length; i++) {
         processed = filters[i].apply(processed, zoom, borderArgbColor, i == 0);
       }
-      return this.copyFilterResult(processed);
+      final BufferedImage filtered = this.copyFilterResult(processed);
+      if (this.presentedSerial == serial) {
+        this.filteredSerial = serial;
+        this.filteredChain = filterChain;
+      }
+      return filtered;
     }
   }
 

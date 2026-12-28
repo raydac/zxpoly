@@ -4,6 +4,7 @@ __2.5.1 (unreleased)__
 - full screen covers the whole monitor, including the Ubuntu top bar
 - full screen keeps a fixed scale that shows the Spectrum screen as large as the current border mode allows, and mouse zoom is off
 - Old TV Color tones the border with the same tube as the picture, including the scan-line groove, so a black surround no longer draws a hard edge around the screen, and those grooves stay lined up with the picture when the window is scaled, including full screen
+- Old TV filters keep the speaker steady when the picture is scaled
 - Old TV Amber and Old TV Green use colours closer to real amber and green tubes, and keep the usual brightness of Spectrum colours
 
 __2.5.0 (20-dec-2026)__
