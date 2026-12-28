@@ -34,11 +34,12 @@ public class TvFilterBwCrt extends TvFilterOldTv {
 
   @Override
   public Color applyBorderColor(final Color borderColor) {
-    final int rgb = borderColor.getRGB();
-    return new Color(coolWhite(settledNeutral(
-        (rgb >> 16) & 0xFF,
-        (rgb >> 8) & 0xFF,
-        rgb & 0xFF)));
+    return new Color(coolWhite(settledNeutral(borderColor.getRGB())));
+  }
+
+  @Override
+  protected boolean isColorDecoded() {
+    return false;
   }
 
   @Override
@@ -48,6 +49,6 @@ public class TvFilterBwCrt extends TvFilterOldTv {
 
   @Override
   protected int gapColor(final int spot, final int chromaU, final int chromaV) {
-    return coolWhite(neutralFromLifted(CrtScanGap.scale(spot, spot, CrtScanGap.COLOR_FULL)));
+    return coolWhite(neutralFromLifted(dimInGap(spot, spot)));
   }
 }

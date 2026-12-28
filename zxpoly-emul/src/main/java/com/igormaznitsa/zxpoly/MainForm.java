@@ -1433,7 +1433,6 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
       final int column = byteIndex & 31;
       final int columns = chunkEnd - byteIndex;
       video.syncUpdateBuffer(line, line + 1, column, column + columns, mode);
-      video.copyWorkScreenToOutputScreen(column << 3, line, columns << 3, 1);
       byteIndex = chunkEnd;
     }
   }
@@ -1441,9 +1440,6 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   private void blinkWholeScreen() {
     this.board.getVideoController()
         .syncUpdateBuffer(0, VideoController.ZXSCREEN_ROWS, VideoController.LineRenderMode.ALL);
-    this.board.getVideoController()
-        .copyWorkScreenToOutputScreen(0, 0, VideoController.ZXSCREEN_COLS,
-            VideoController.ZXSCREEN_ROWS);
   }
 
   private void prepareFrameForPresent(final boolean lessResources) {

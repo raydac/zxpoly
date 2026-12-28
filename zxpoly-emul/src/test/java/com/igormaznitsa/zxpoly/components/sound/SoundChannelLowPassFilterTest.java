@@ -85,6 +85,21 @@ public class SoundChannelLowPassFilterTest {
   }
 
   @Test
+  public void testEveryStrengthSettlesOnTheLevel() {
+    for (int strength = 0; strength <= SoundChannelLowPassFilter.LEVEL_MAX; strength += 10) {
+      final SoundChannelLowPassFilter filter = new SoundChannelLowPassFilter(
+          0, SoundChannelLowPassFilter.alphaFromLevel(strength));
+      for (final int level : new int[] {255, 1, 200, 0}) {
+        for (int i = 0; i < 2_000; i++) {
+          filter.update(4, level);
+        }
+        assertTrue("strength " + strength + " level " + level, filter.isSettledAt(level));
+        assertEquals(level, filter.update(4, level));
+      }
+    }
+  }
+
+  @Test
   public void testAbcMixerKeepsCenterChannelBalanced() {
     final int[] values = new int[8];
     values[CHANNEL_BEEPER] = 200;

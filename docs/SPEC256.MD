@@ -200,9 +200,10 @@ shown for that cell, except that `Paper00InkFF` still forces index `0` to paper 
 
 The decision for one pixel is:
 
-1. No background. If `HideSameInkPaper` and ink equals paper, draw that ink colour. Otherwise, if `Paper00InkFF`, index
-   `0` is paper and `0xFF` is ink. Anything left is the palette colour. If the index is in a mix bank, replace that
-   colour with the mix.
+1. No background. If `HideSameInkPaper` and ink equals paper, draw that ink colour and do not mix it, so nothing of the
+   picture shows. Otherwise, if `Paper00InkFF`, index `0` is paper and `0xFF` is ink. Anything left is the palette
+   colour.
+   If the index is in a mix bank, replace that colour with the mix.
 2. Background and `Paper00InkFF`. Index `0` is paper and `0xFF` is ink. Any other index is the palette colour, unless
    flash or `HideSameInkPaper` selects the background. A palette colour that falls in a mix bank is mixed.
 3. Background and `Paper00InkFF` off. The background is shown when flash or `HideSameInkPaper` says so, or when

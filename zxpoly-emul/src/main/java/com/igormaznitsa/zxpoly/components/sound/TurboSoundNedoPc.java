@@ -41,7 +41,7 @@ public final class TurboSoundNedoPc implements IoDevice, AyBasedSoundDevice {
 
   @Override
   public void setAyRegister(final int address, final int value) {
-    this.chipAy0.writeData(address, value);
+    this.selectedChip.writeData(address, value);
   }
 
   private void onLevels0(final Ay8910Chip ay, final int levelA, final int levelB,

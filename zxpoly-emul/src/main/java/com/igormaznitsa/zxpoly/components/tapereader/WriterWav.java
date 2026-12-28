@@ -114,12 +114,10 @@ public final class WriterWav {
     return this.data(data, 0, data.length);
   }
 
-  public WriterWav data(final byte[] data, int offset, int length) throws IOException {
+  public WriterWav data(final byte[] data, final int offset, final int length) throws IOException {
     this.ensureDataHeader();
-    while (length > 0) {
-      this.write(data[offset++]);
-      length--;
-    }
+    this.stream.write(data, offset, length);
+    this.counter += length;
     return this;
   }
 
@@ -176,8 +174,9 @@ public final class WriterWav {
     }
 
     public void close() throws IOException {
-      this.outputStream.flush();
-      this.outputStream.close();
+      try (this.outputStream) {
+        this.writerWav.ensureDataHeader();
+      }
       final int size = (int) this.writerWav.getLength();
 
       try (final RandomAccessFile randomAccessFile = new RandomAccessFile(this.file, "rw")) {

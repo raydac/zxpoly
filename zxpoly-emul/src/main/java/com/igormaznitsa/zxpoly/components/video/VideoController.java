@@ -125,6 +125,8 @@ public final class VideoController extends JComponent
   private static final float SCALE_MAX = 6.0f;
   private static final int[] ZX_SCREEN_ROW_OFFSETS = generateZxScreenRowStartOffsets();
   private static final int BORDER_SHORT = 16;
+  private static final int CELL_WIDTH = 16;
+  private static final int UNCHANGED_FRAMES_BEFORE_REPAINT = 25;
   private static volatile boolean gfxBackOverFF = false;
   private static volatile boolean gfxPaper00InkFF = false;
   private static volatile boolean gfxHideSameInkPaper = true;
@@ -137,21 +139,16 @@ public final class VideoController extends JComponent
   private static volatile boolean gfxDownMixPaper = false;
   private static volatile boolean gfxBkMixed = false;
   private static volatile boolean gfxBkMixBkAttr = false;
-  private static volatile int[] gfxPrerenderedBack = null;
-  private static volatile int[] gfxBackIndex = null;
+  private static volatile byte[] gfxBackIndex = null;
   private final VirtualKeyboardDecoration vkbdContainer;
   private final Motherboard board;
-  private final BufferedImage workZxScreenImage;
-  private final BufferedImage outputZxScreenImage;
-  private final int[] workZxScreenImageRgbData;
-  private final int[] outputZxScreenImageRgbData;
+  private final int[] paperRgb = new int[SCREEN_WIDTH * SCREEN_HEIGHT];
   private final ZxPolyModule[] modules;
   private final boolean showVkbdApart;
   private final TimingProfile timingProfile;
   private final boolean syncRepaint;
   private final Dimension baseComponentSize;
-  private final BufferedImage borderImage;
-  private final int[] borderImageRgbData;
+  private final int[] borderRgb;
   private final BufferedImage presentedPaperImage;
   private final int[] presentedPaperRgb;
   private final int[] presentedRawBorderRgbData;
@@ -159,18 +156,18 @@ public final class VideoController extends JComponent
   private int[] presentedBorderRgbData;
   private BufferedImage scanLockedBorderImage;
   private int[] scanLockedBorderRgb;
-  private final BufferedImage filterSourceImage;
-  private final int[] filterSourceRgb;
-  private final BufferedImage filterPresentImage;
-  private final int[] filterPresentRgb;
-  private volatile int presentedSerial;
-  private int filteredSerial = Integer.MIN_VALUE;
+  private final Lock presentedFrameLock = new ReentrantLock();
+  private BufferedImage filteredImage;
+  private int[] filteredRgb;
+  private int presentedPaperSerial;
+  private int filteredPaperSerial;
   private TvFilterChain filteredChain;
+  private int filteredBorderArgb;
+  private boolean presentedFrameChanged = true;
   private final BorderWidth borderWidth;
   private final boolean virtualKeyboardUndecorated;
   private final UlaPlusContainer ulaPlus;
-  private final Lock lockWorkImage = new ReentrantLock();
-  private final Lock lockOutputImage = new ReentrantLock();
+  private int unchangedFrames;
   private volatile int currentVideoMode = VIDEOMODE_ZXPOLY_256x192_FLASH_MASK;
   private Dimension size = new Dimension(SCREEN_WIDTH, SCREEN_HEIGHT);
   private volatile float zoom = 1.0f;
@@ -187,7 +184,6 @@ public final class VideoController extends JComponent
   private int preStepBorderColor;
   private int ioBorderColor;
   private int borderChangeCpuTstate = -1;
-  private boolean batchBorderPaint;
   private int pendingBorderFrom = -1;
   private int pendingBorderTo;
   private int pendingBorderColor;
@@ -261,24 +257,12 @@ public final class VideoController extends JComponent
     this.board = board;
     this.modules = board.getModules();
 
-    this.workZxScreenImage = screenImage(SCREEN_WIDTH, SCREEN_HEIGHT, BufferedImage.TYPE_INT_RGB);
-    this.outputZxScreenImage = screenImage(SCREEN_WIDTH, SCREEN_HEIGHT, BufferedImage.TYPE_INT_RGB);
     this.presentedPaperImage = screenImage(SCREEN_WIDTH, SCREEN_HEIGHT, BufferedImage.TYPE_INT_RGB);
-    this.filterSourceImage = screenImage(SCREEN_WIDTH, SCREEN_HEIGHT, BufferedImage.TYPE_INT_RGB);
-    this.filterPresentImage = screenImage(SCREEN_WIDTH, SCREEN_HEIGHT, BufferedImage.TYPE_INT_ARGB);
-    this.workZxScreenImageRgbData = rgbBank(this.workZxScreenImage);
-    this.outputZxScreenImageRgbData = rgbBank(this.outputZxScreenImage);
     this.presentedPaperRgb = rgbBank(this.presentedPaperImage);
-    this.filterSourceRgb = rgbBank(this.filterSourceImage);
-    this.filterPresentRgb = rgbBank(this.filterPresentImage);
 
-    this.borderImage = screenImage(
-        this.timingProfile.tstatesPerLine,
-        this.timingProfile.scanLines,
-        BufferedImage.TYPE_INT_RGB);
-    this.borderImageRgbData = rgbBank(this.borderImage);
-    this.presentedRawBorderRgbData = new int[this.borderImageRgbData.length];
-    this.ensurePresentedBorderRaster();
+    this.borderRgb = new int[this.timingProfile.tstatesFrame];
+    this.presentedRawBorderRgbData = new int[this.borderRgb.length];
+    this.ensurePresentedBorderRaster(this.tvFilterChain);
 
     this.addMouseWheelListener(this);
     this.addMouseListener(new MouseAdapter() {
@@ -286,7 +270,7 @@ public final class VideoController extends JComponent
       @Override
       public void mousePressed(final MouseEvent e) {
         if (!e.isConsumed() && vkbdWindow == null && !mouseTrapActive && showVkb) {
-          vkbdRender.setLastMouseEvent(e);
+          vkbdRender.addMouseEvent(e);
           e.consume();
         }
       }
@@ -294,7 +278,7 @@ public final class VideoController extends JComponent
       @Override
       public void mouseReleased(final MouseEvent e) {
         if (!e.isConsumed() && vkbdWindow == null && !mouseTrapActive && showVkb) {
-          vkbdRender.setLastMouseEvent(e);
+          vkbdRender.addMouseEvent(e);
           e.consume();
         }
       }
@@ -311,74 +295,47 @@ public final class VideoController extends JComponent
     return ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
   }
 
-  private static int zxPaperOffset(final int lineAddress, final int column) {
-    return (extractYFromAddress(lineAddress) << 10) + (column << 4);
+  private static int rasterCell(final int line, final int column) {
+    return (line << 10) + (column << 4);
   }
 
-  private static void fillDataBufferForZxSpectrum128Mode(
-      final LineRenderMode renderLines,
-      final ZxPolyModule[] modules,
-      final int[] pixelRgbBuffer,
-      final boolean flashActive,
-      final int lineFrom,
-      final int lineTo,
-      final int columnFrom,
-      final int columnTo,
-      final UlaPlusContainer ulaPlus
+  private static int attributeRowOffset(final int line) {
+    return 0x1800 + ((line >>> 3) << 5);
+  }
+
+  private static int firstPaintedRow(final LineRenderMode rows, final int cell) {
+    return rows == LineRenderMode.ODD ? cell + SCREEN_WIDTH : cell;
+  }
+
+  private static void duplicateRow(
+      final int[] rgb,
+      final LineRenderMode rows,
+      final int firstRow
   ) {
-    final ZxPolyModule mainModule = modules[0];
-    final byte[] heap = mainModule.getMotherboard().getHeapRam();
-
-    final int videoRamHeapOffset;
-    if ((mainModule.read7FFD() & PORTw_ZX128_SCREEN) == 0) {
-      // RAM 5
-      videoRamHeapOffset = mainModule.getHeapOffset() + 0x14000;
-    } else {
-      // RAM 7
-      videoRamHeapOffset = mainModule.getHeapOffset() + 0x1C000;
+    if (rows == LineRenderMode.ALL) {
+      System.arraycopy(rgb, firstRow, rgb, firstRow + SCREEN_WIDTH, CELL_WIDTH);
     }
+  }
 
-    final boolean useUlaPlus = ulaPlus.isActive();
-
-    int offset = 0;
-    int attributeOffset = 0;
-
-    for (int yy = lineFrom; yy < lineTo; yy++) {
-      final int addressFrom = ZX_SCREEN_ROW_OFFSETS[yy];
-      offset = zxPaperOffset(addressFrom, columnFrom);
-      attributeOffset = calcAttributeAddressZxMode(addressFrom) + columnFrom;
-      for (int i = addressFrom + columnFrom; i < addressFrom + columnTo; i++) {
-        int currentPixels = heap[videoRamHeapOffset + i] & 0xFF;
-
-        final int attrOffset = attributeOffset++;
-
-        final int argbInkColor;
-        final int argbPaperColor;
-
-        if (useUlaPlus) {
-          final int attribute = heap[videoRamHeapOffset + attrOffset] & 0xFF;
-          argbInkColor = ulaPlus.findInkRgbForAttribute(attribute);
-          argbPaperColor = ulaPlus.findPaperRgbForAttribute(attribute);
-        } else {
-          int effectiveAttribute = heap[videoRamHeapOffset + attrOffset];
-          effectiveAttribute =
-              flashActive && ((effectiveAttribute & 0x80) != 0) ?
-                  (effectiveAttribute & 0b01_000_000)
-                      | ((effectiveAttribute >> 3) & 7)
-                      | ((effectiveAttribute & 7) << 3) : effectiveAttribute;
-          argbInkColor = extractInkPaletteColor(effectiveAttribute);
-          argbPaperColor = extractPaperPaletteColor(effectiveAttribute);
-        }
-
-        int x = 8;
-
-        while (x-- > 0) {
-          final int color = (currentPixels & 0x80) == 0 ? argbPaperColor : argbInkColor;
-          currentPixels <<= 1;
-          offset = renderLines.apply(pixelRgbBuffer, offset, color);
-        }
-      }
+  private static void paintBits(
+      final int[] rgb,
+      final LineRenderMode rows,
+      final int cell,
+      final int bits,
+      final int ink,
+      final int paper
+  ) {
+    final int firstRow = firstPaintedRow(rows, cell);
+    for (int bit = 7, x = firstRow; bit >= 0; bit--, x += 2) {
+      final int color = ((bits >>> bit) & 1) == 0 ? paper : ink;
+      rgb[x] = color;
+      rgb[x + 1] = color;
     }
+    duplicateRow(rgb, rows, firstRow);
+  }
+
+  public static void setGfxBack(final Spec256Arch.Spec256Bkg bkg) {
+    gfxBackIndex = bkg == null ? null : cropToZxScreen(bkg);
   }
 
   private static int[] generateZxScreenRowStartOffsets() {
@@ -389,35 +346,23 @@ public final class VideoController extends JComponent
     return result;
   }
 
-  public static void setGfxBack(final Spec256Arch.Spec256Bkg bkg) {
-    if (bkg == null) {
-      gfxPrerenderedBack = null;
-      gfxBackIndex = null;
-    } else {
-      final int yoffset = (bkg.getHeight() - ZXSCREEN_ROWS) / 2;
-      final int xoffset = (bkg.getWidth() - ZXSCREEN_COLS) / 2;
-      final int[] prerendered = new int[SCREEN_WIDTH * SCREEN_HEIGHT];
-      final int[] indices = new int[SCREEN_WIDTH * SCREEN_HEIGHT];
-      final byte[] imgData = bkg.getData();
-      for (int y = 0; y < ZXSCREEN_ROWS; y++) {
-        for (int x = 0; x < ZXSCREEN_COLS; x++) {
-          final int index = imgData[(y + yoffset) * bkg.getWidth() + x + xoffset] & 0xFF;
-          final int color = PALETTE_SPEC256[index];
-          int zxoffset = y * 512 * 2 + x * 2;
-          prerendered[zxoffset] = color;
-          indices[zxoffset] = index;
-          prerendered[zxoffset + SCREEN_WIDTH] = color;
-          indices[zxoffset + SCREEN_WIDTH] = index;
-          zxoffset++;
-          prerendered[zxoffset] = color;
-          indices[zxoffset] = index;
-          prerendered[zxoffset + SCREEN_WIDTH] = color;
-          indices[zxoffset + SCREEN_WIDTH] = index;
-        }
-      }
-      gfxBackIndex = indices;
-      gfxPrerenderedBack = prerendered;
+  private static byte[] cropToZxScreen(final Spec256Arch.Spec256Bkg bkg) {
+    final int top = (bkg.getHeight() - ZXSCREEN_ROWS) / 2;
+    final int left = (bkg.getWidth() - ZXSCREEN_COLS) / 2;
+    final byte[] cropped = new byte[ZXSCREEN_ROWS * ZXSCREEN_COLS];
+    for (int line = 0; line < ZXSCREEN_ROWS; line++) {
+      System.arraycopy(
+          bkg.getData(),
+          (line + top) * bkg.getWidth() + left,
+          cropped,
+          line * ZXSCREEN_COLS,
+          ZXSCREEN_COLS);
     }
+    return cropped;
+  }
+
+  private static boolean isSwappedByFlash(final int attribute, final boolean flashActive) {
+    return flashActive && (attribute & 0x80) != 0;
   }
 
   public static int toZxPolyIndex(final byte spec256PaletteIndex) {
@@ -443,17 +388,88 @@ public final class VideoController extends JComponent
     return zxPolyIndex;
   }
 
-  private static void fillDataBufferForSpec256VideoMode(
-      final LineRenderMode renderLines,
-      final ZxPolyModule[] modules,
-      final int[] pixelRgbBuffer,
-      final boolean flashActive,
+  private static int brightOffset(final int attribute) {
+    return (attribute & 0x40) >>> 3;
+  }
+
+  private static int inkIndex(final int attribute, final boolean flashActive) {
+    final int color = isSwappedByFlash(attribute, flashActive) ? attribute >>> 3 : attribute;
+    return (color & 7) | brightOffset(attribute);
+  }
+
+  private static int paperIndex(final int attribute, final boolean flashActive) {
+    final int color = isSwappedByFlash(attribute, flashActive) ? attribute : attribute >>> 3;
+    return (color & 7) | brightOffset(attribute);
+  }
+
+  private static boolean hasSameInkPaper(final int attribute) {
+    return (attribute & 7) == ((attribute >>> 3) & 7);
+  }
+
+  private static void fillArea(
+      final Graphics2D g2,
+      final int x,
+      final int y,
+      final int width,
+      final int height
+  ) {
+    if (width > 0 && height > 0) {
+      g2.fillRect(x, y, width, height);
+    }
+  }
+
+  private static boolean copyIfChanged(final int[] source, final int[] target) {
+    if (Arrays.equals(source, target)) {
+      return false;
+    }
+    System.arraycopy(source, 0, target, 0, source.length);
+    return true;
+  }
+
+  static int findRunEnd(final int[] data, final int from, final int limit) {
+    final int lastEqual = Arrays.mismatch(data, from, limit - 1, data, from + 1, limit);
+    return lastEqual < 0 ? limit : from + lastEqual + 1;
+  }
+
+  private void paintSpectrumPaper(
+      final ZxPolyModule module,
+      final boolean useUlaPlus,
+      final LineRenderMode rows,
       final int lineFrom,
       final int lineTo,
       final int columnFrom,
-      final int columnTo) {
-    final int[] preRenderedBack = gfxPrerenderedBack;
-    final int[] backIndex = gfxBackIndex;
+      final int columnTo
+  ) {
+    final boolean flashActive = this.board.isFlashActive();
+    for (int line = lineFrom; line < lineTo; line++) {
+      final int pixelRow = ZX_SCREEN_ROW_OFFSETS[line];
+      final int attributeRow = attributeRowOffset(line);
+      for (int column = columnFrom; column < columnTo; column++) {
+        final int attribute = module.readVideo(attributeRow + column);
+        paintBits(
+            this.paperRgb,
+            rows,
+            rasterCell(line, column),
+            module.readVideo(pixelRow + column),
+            useUlaPlus
+                ? this.ulaPlus.findInkRgbForAttribute(attribute)
+                : PALETTE_ZXPOLY[inkIndex(attribute, flashActive)],
+            useUlaPlus
+                ? this.ulaPlus.findPaperRgbForAttribute(attribute)
+                : PALETTE_ZXPOLY[paperIndex(attribute, flashActive)]);
+      }
+    }
+  }
+
+  private void paintSpec256Paper(
+      final LineRenderMode rows,
+      final int lineFrom,
+      final int lineTo,
+      final int columnFrom,
+      final int columnTo
+  ) {
+    final boolean flashActive = this.board.isFlashActive();
+    final byte[] backIndex = gfxBackIndex;
     final boolean bkOverFF = gfxBackOverFF;
     final boolean paper00inkFF = gfxPaper00InkFF;
     final boolean hideSameInkPaper = gfxHideSameInkPaper;
@@ -467,33 +483,32 @@ public final class VideoController extends JComponent
     final int downMixed = Spec256GfxMix.clampDown(gfxDownColorsMixed);
     final int upMixed = Spec256GfxMix.clampUp(gfxDownColorsMixed, gfxUpColorsMixed);
 
-    final ZxPolyModule sourceModule = modules[0];
-    int offset = 0;
-    int aoffset = 0;
+    final ZxPolyModule sourceModule = this.modules[0];
 
-    for (int yy = lineFrom; yy < lineTo; yy++) {
-      final int addressFrom = ZX_SCREEN_ROW_OFFSETS[yy];
-      offset = zxPaperOffset(addressFrom, columnFrom);
-      aoffset = calcAttributeAddressZxMode(addressFrom) + columnFrom;
-      for (int i = addressFrom + columnFrom; i < addressFrom + columnTo; i++) {
-        final int attrOffset = aoffset++;
-        long pixelData = sourceModule.readGfxVideo(i);
+    for (int line = lineFrom; line < lineTo; line++) {
+      final int pixelRow = ZX_SCREEN_ROW_OFFSETS[line];
+      final int attributeRow = attributeRowOffset(line);
+      for (int column = columnFrom; column < columnTo; column++) {
+        final long pixelData = sourceModule.readGfxVideo(pixelRow + column);
 
-        final int attrData = sourceModule.readVideo(attrOffset);
-        final int inkColor = extractInkColorSpec256(attrData, flashActive);
-        final int paperColor = extractPaperColor(attrData, flashActive);
+        final int attrData = sourceModule.readVideo(attributeRow + column);
+        final int inkColor = PALETTE_ALIGNED_ZXPOLY[inkIndex(attrData, flashActive)];
+        final int paperColor = PALETTE_ALIGNED_ZXPOLY[paperIndex(attrData, flashActive)];
+        final boolean inkHidden = hideSameInkPaper && hasSameInkPaper(attrData);
+        final boolean pictureHidden = inkHidden && backIndex == null;
 
-        int x = 8;
-        while (x-- > 0) {
-          final int colorIndex = (int) ((pixelData >>> 56) & 0xFF);
+        final int cell = rasterCell(line, column);
+        final int firstRow = firstPaintedRow(rows, cell);
+        for (int x = 0; x < CELL_WIDTH; x += 2) {
+          final int colorIndex = (int) (pixelData >>> (56 - (x << 2))) & 0xFF;
           final boolean upperMixed = Spec256GfxMix.isUpperBank(colorIndex, downMixed, upMixed);
           final boolean lowerMixed = Spec256GfxMix.isLowerBank(colorIndex, downMixed, upMixed);
 
           int color = PALETTE_SPEC256[colorIndex];
           boolean draw = true;
 
-          if (preRenderedBack == null) {
-            if (hideSameInkPaper && inkColor == paperColor) {
+          if (backIndex == null) {
+            if (pictureHidden) {
               color = inkColor;
             } else if (paper00inkFF) {
               if (colorIndex == 0) {
@@ -503,8 +518,8 @@ public final class VideoController extends JComponent
               }
             }
           } else {
-            final boolean backShouldBeShown = ((attrData & 0x80) != 0 && flashActive)
-                || (hideSameInkPaper && inkColor == paperColor);
+            final boolean backShouldBeShown =
+                ((attrData & 0x80) != 0 && flashActive) || inkHidden;
 
             if (paper00inkFF) {
               if (colorIndex == 0) {
@@ -520,7 +535,7 @@ public final class VideoController extends JComponent
             }
           }
 
-          if (draw && (upperMixed || lowerMixed)) {
+          if (draw && !pictureHidden && (upperMixed || lowerMixed)) {
             color = Spec256GfxMix.mix(
                 color,
                 attrData,
@@ -530,12 +545,12 @@ public final class VideoController extends JComponent
                 PALETTE_ALIGNED_ZXPOLY);
           }
 
-          pixelData <<= 8;
-
-          int shown = draw ? color : preRenderedBack[offset];
-          if (!draw && bkMixed && backIndex != null) {
-            final int backgroundIndex = backIndex[offset];
-            if (Spec256GfxMix.isMixedBank(backgroundIndex, downMixed, upMixed)) {
+          int shown = color;
+          if (!draw) {
+            final int backgroundIndex =
+                backIndex[line * ZXSCREEN_COLS + (column << 3) + (x >>> 1)] & 0xFF;
+            shown = PALETTE_SPEC256[backgroundIndex];
+            if (bkMixed && Spec256GfxMix.isMixedBank(backgroundIndex, downMixed, upMixed)) {
               final boolean backgroundUpper =
                   Spec256GfxMix.isUpperBank(backgroundIndex, downMixed, upMixed);
               shown = Spec256GfxMix.mix(
@@ -547,454 +562,11 @@ public final class VideoController extends JComponent
                   PALETTE_ALIGNED_ZXPOLY);
             }
           }
-          final int theColor = shown;
-          switch (renderLines) {
-            case ALL: {
-              pixelRgbBuffer[offset++] = theColor;
-              pixelRgbBuffer[offset] = theColor;
-              offset += SCREEN_WIDTH;
-              pixelRgbBuffer[offset--] = theColor;
-              pixelRgbBuffer[offset] = theColor;
-              offset -= SCREEN_WIDTH - 2;
-            }
-            break;
-            case EVEN: {
-              pixelRgbBuffer[offset++] = theColor;
-              pixelRgbBuffer[offset++] = theColor;
-            }
-            break;
-            case ODD: {
-              pixelRgbBuffer[SCREEN_WIDTH + offset++] = theColor;
-              pixelRgbBuffer[SCREEN_WIDTH + offset++] = theColor;
-            }
-            break;
-            default:
-              throw new Error("Unexpected mode");
-          }
+          this.paperRgb[firstRow + x] = shown;
+          this.paperRgb[firstRow + x + 1] = shown;
         }
+        duplicateRow(this.paperRgb, rows, firstRow);
       }
-    }
-  }
-
-  private static void fillDataBufferForZxPolyVideoMode(
-      final LineRenderMode renderLines,
-      final int zxPolyVideoMode,
-      final ZxPolyModule[] modules,
-      final int[] pixelRgbBuffer,
-      final boolean flashActive,
-      final int lineFrom,
-      final int lineTo,
-      final int columnFrom,
-      final int columnTo
-  ) {
-    switch (zxPolyVideoMode) {
-      case VIDEOMODE_ZX48_CPU0:
-      case VIDEOMODE_ZX48_CPU1:
-      case VIDEOMODE_ZX48_CPU2:
-      case VIDEOMODE_ZX48_CPU3: {
-        final ZxPolyModule sourceModule = modules[zxPolyVideoMode & 0x3];
-
-        int offset = 0;
-        int attributeOffset = 0;
-
-        for (int yy = lineFrom; yy < lineTo; yy++) {
-          final int addressFrom = ZX_SCREEN_ROW_OFFSETS[yy];
-          offset = zxPaperOffset(addressFrom, columnFrom);
-          attributeOffset = calcAttributeAddressZxMode(addressFrom) + columnFrom;
-          for (int i = addressFrom + columnFrom; i < addressFrom + columnTo; i++) {
-            final int attrOffset = attributeOffset++;
-
-            int effectiveAttribute = sourceModule.readVideo(attrOffset);
-            effectiveAttribute = flashActive && ((effectiveAttribute & 0x80) != 0)
-                ? (effectiveAttribute & 0b01_000_000)
-                | ((effectiveAttribute >> 3) & 7)
-                | ((effectiveAttribute & 7) << 3) : effectiveAttribute;
-
-            int videoPixels = sourceModule.readVideo(i);
-
-            final int inkColor = extractInkPaletteColor(effectiveAttribute);
-            final int paperColor = extractPaperPaletteColor(effectiveAttribute);
-
-            int x = 8;
-            while (x-- > 0) {
-              final int color = (videoPixels & 0x80) == 0 ? paperColor : inkColor;
-              videoPixels <<= 1;
-
-              switch (renderLines) {
-                case ALL: {
-                  pixelRgbBuffer[offset++] = color;
-                  pixelRgbBuffer[offset] = color;
-                  offset += SCREEN_WIDTH;
-
-                  pixelRgbBuffer[offset--] = color;
-                  pixelRgbBuffer[offset] = color;
-                  offset -= SCREEN_WIDTH - 2;
-                }
-                break;
-                case EVEN: {
-                  pixelRgbBuffer[offset++] = color;
-                  pixelRgbBuffer[offset++] = color;
-                }
-                break;
-                case ODD: {
-                  pixelRgbBuffer[SCREEN_WIDTH + (offset++)] = color;
-                  pixelRgbBuffer[SCREEN_WIDTH + (offset++)] = color;
-                }
-                break;
-                default:
-                  throw new Error("Unexpected mode");
-              }
-            }
-          }
-        }
-      }
-      break;
-      case VIDEOMODE_ZXPOLY_256x192_INKPAPER_MASK:
-      case VIDEOMODE_ZXPOLY_256x192_FLASH_MASK:
-      case VIDEOMODE_ZXPOLY_256x192: {
-        int offset = 0;
-        int attributeoffset = 0;
-
-        final ZxPolyModule module0 = modules[0];
-        final ZxPolyModule module1 = modules[1];
-        final ZxPolyModule module2 = modules[2];
-        final ZxPolyModule module3 = modules[3];
-
-        for (int yy = lineFrom; yy < lineTo; yy++) {
-          final int addressFrom = ZX_SCREEN_ROW_OFFSETS[yy];
-          offset = zxPaperOffset(addressFrom, columnFrom);
-          attributeoffset = calcAttributeAddressZxMode(addressFrom) + columnFrom;
-
-          for (int i = addressFrom + columnFrom; i < addressFrom + columnTo; i++) {
-
-            int videoValue0 = module0.readVideo(i);
-            int videoValue1 = module1.readVideo(i);
-            int videoValue2 = module2.readVideo(i);
-            int videoValue3 = module3.readVideo(i);
-
-            switch (zxPolyVideoMode) {
-              case VIDEOMODE_ZXPOLY_256x192_INKPAPER_MASK: {
-                final int attrModule0 = module0.readVideo(attributeoffset++);
-
-                final int inkColor = extractInkColor(attrModule0, flashActive);
-                final int paperColor = extractPaperColor(attrModule0, flashActive);
-
-                int x = 8;
-                if (inkColor == paperColor) {
-                  while (x-- > 0) {
-
-                    switch (renderLines) {
-                      case ALL: {
-                        pixelRgbBuffer[offset++] = inkColor;
-                        pixelRgbBuffer[offset] = inkColor;
-                        offset += SCREEN_WIDTH;
-
-                        pixelRgbBuffer[offset--] = inkColor;
-                        pixelRgbBuffer[offset] = inkColor;
-                        offset -= SCREEN_WIDTH - 2;
-                      }
-                      break;
-                      case EVEN: {
-                        pixelRgbBuffer[offset++] = inkColor;
-                        pixelRgbBuffer[offset++] = inkColor;
-                      }
-                      break;
-                      case ODD: {
-                        pixelRgbBuffer[SCREEN_WIDTH + offset++] = inkColor;
-                        pixelRgbBuffer[SCREEN_WIDTH + offset++] = inkColor;
-                      }
-                      break;
-                      default:
-                        throw new Error("Unexpected mode");
-                    }
-                  }
-                } else {
-                  while (x-- > 0) {
-                    final int value = ((videoValue3 & 0x80) == 0 ? 0 : 0x08)
-                        | ((videoValue0 & 0x80) == 0 ? 0 : 0x04)
-                        | ((videoValue1 & 0x80) == 0 ? 0 : 0x02)
-                        | ((videoValue2 & 0x80) == 0 ? 0 : 0x01);
-
-                    videoValue0 <<= 1;
-                    videoValue1 <<= 1;
-                    videoValue2 <<= 1;
-                    videoValue3 <<= 1;
-
-                    final int color = PALETTE_ZXPOLY[value];
-
-                    switch (renderLines) {
-                      case ALL: {
-                        pixelRgbBuffer[offset++] = color;
-                        pixelRgbBuffer[offset] = color;
-                        offset += SCREEN_WIDTH;
-
-                        pixelRgbBuffer[offset--] = color;
-                        pixelRgbBuffer[offset] = color;
-                        offset -= SCREEN_WIDTH - 2;
-                      }
-                      break;
-                      case EVEN: {
-                        pixelRgbBuffer[offset++] = color;
-                        pixelRgbBuffer[offset++] = color;
-                      }
-                      break;
-                      case ODD: {
-                        pixelRgbBuffer[SCREEN_WIDTH + (offset++)] = color;
-                        pixelRgbBuffer[SCREEN_WIDTH + (offset++)] = color;
-                      }
-                      break;
-                      default:
-                        throw new Error("Unexpected mode");
-                    }
-                  }
-                }
-              }
-              break;
-              case VIDEOMODE_ZXPOLY_256x192_FLASH_MASK: {
-                final int attrModule0 = module0.readVideo(attributeoffset++);
-
-                final int inkColorMod0 = extractInkColor(attrModule0, false);
-                final int paperColorMod0 = extractPaperColor(attrModule0, false);
-
-                int x = 8;
-                if ((attrModule0 & 0b1000_0000) == 0) {
-                  while (x-- > 0) {
-                    switch (renderLines) {
-                      case ALL: {
-                        pixelRgbBuffer[offset] =
-                            (videoValue0 & 0x80) == 0 ? paperColorMod0 : inkColorMod0;
-
-                        pixelRgbBuffer[offset + SCREEN_WIDTH] =
-                            (videoValue2 & 0x80) == 0 ? paperColorMod0 : inkColorMod0;
-
-                        pixelRgbBuffer[++offset] =
-                            (videoValue1 & 0x80) == 0 ? paperColorMod0 : inkColorMod0;
-
-                        pixelRgbBuffer[offset++ + SCREEN_WIDTH] =
-                            (videoValue3 & 0x80) == 0 ? paperColorMod0 : inkColorMod0;
-
-                      }
-                      break;
-                      case EVEN: {
-                        pixelRgbBuffer[offset++] =
-                            (videoValue0 & 0x80) == 0 ? paperColorMod0 : inkColorMod0;
-                        pixelRgbBuffer[offset++] =
-                            (videoValue1 & 0x80) == 0 ? paperColorMod0 : inkColorMod0;
-                      }
-                      break;
-                      case ODD: {
-                        pixelRgbBuffer[offset++ + SCREEN_WIDTH] =
-                            (videoValue2 & 0x80) == 0 ? paperColorMod0 : inkColorMod0;
-                        pixelRgbBuffer[offset++ + SCREEN_WIDTH] =
-                            (videoValue3 & 0x80) == 0 ? paperColorMod0 : inkColorMod0;
-                      }
-                      break;
-                      default:
-                        throw new Error("Unexpected mode");
-                    }
-                    videoValue0 <<= 1;
-                    videoValue2 <<= 1;
-                    videoValue1 <<= 1;
-                    videoValue3 <<= 1;
-                  }
-                } else {
-                  if (inkColorMod0 == paperColorMod0) {
-                    while (x-- > 0) {
-                      switch (renderLines) {
-                        case ALL: {
-                          pixelRgbBuffer[offset++] = inkColorMod0;
-                          pixelRgbBuffer[offset] = inkColorMod0;
-                          offset += SCREEN_WIDTH;
-
-                          pixelRgbBuffer[offset--] = inkColorMod0;
-                          pixelRgbBuffer[offset] = inkColorMod0;
-                          offset -= SCREEN_WIDTH - 2;
-                        }
-                        break;
-                        case EVEN: {
-                          pixelRgbBuffer[offset++] = inkColorMod0;
-                          pixelRgbBuffer[offset++] = inkColorMod0;
-                        }
-                        break;
-                        case ODD: {
-                          pixelRgbBuffer[SCREEN_WIDTH + (offset++)] = inkColorMod0;
-                          pixelRgbBuffer[SCREEN_WIDTH + (offset++)] = inkColorMod0;
-                        }
-                        break;
-                        default:
-                          throw new Error("Unexpected mode");
-                      }
-                    }
-                  } else {
-                    while (x-- > 0) {
-                      final int value = ((videoValue3 & 0x80) == 0 ? 0 : 0x08)
-                          | ((videoValue0 & 0x80) == 0 ? 0 : 0x04)
-                          | ((videoValue1 & 0x80) == 0 ? 0 : 0x02)
-                          | ((videoValue2 & 0x80) == 0 ? 0 : 0x01);
-
-                      videoValue0 <<= 1;
-                      videoValue1 <<= 1;
-                      videoValue2 <<= 1;
-                      videoValue3 <<= 1;
-
-                      final int color = PALETTE_ZXPOLY[value];
-
-                      switch (renderLines) {
-                        case ALL: {
-                          pixelRgbBuffer[offset++] = color;
-                          pixelRgbBuffer[offset] = color;
-                          offset += SCREEN_WIDTH;
-
-                          pixelRgbBuffer[offset--] = color;
-                          pixelRgbBuffer[offset] = color;
-                          offset -= SCREEN_WIDTH - 2;
-                        }
-                        break;
-                        case EVEN: {
-                          pixelRgbBuffer[offset++] = color;
-                          pixelRgbBuffer[offset++] = color;
-                        }
-                        break;
-                        case ODD: {
-                          pixelRgbBuffer[SCREEN_WIDTH + offset++] = color;
-                          pixelRgbBuffer[SCREEN_WIDTH + offset++] = color;
-                        }
-                        break;
-                        default:
-                          throw new Error("Unexpected mode");
-                      }
-                    }
-                  }
-                }
-              }
-              break;
-              default: {
-                int x = 8;
-                while (x-- > 0) {
-                  final int value = ((videoValue3 & 0x80) == 0 ? 0 : 0x08)
-                      | ((videoValue0 & 0x80) == 0 ? 0 : 0x04)
-                      | ((videoValue1 & 0x80) == 0 ? 0 : 0x02)
-                      | ((videoValue2 & 0x80) == 0 ? 0 : 0x01);
-
-                  videoValue0 <<= 1;
-                  videoValue1 <<= 1;
-                  videoValue2 <<= 1;
-                  videoValue3 <<= 1;
-
-                  final int color = PALETTE_ZXPOLY[value];
-
-                  switch (renderLines) {
-                    case ALL: {
-                      pixelRgbBuffer[offset++] = color;
-                      pixelRgbBuffer[offset] = color;
-                      offset += SCREEN_WIDTH;
-
-                      pixelRgbBuffer[offset--] = color;
-                      pixelRgbBuffer[offset] = color;
-                      offset -= SCREEN_WIDTH - 2;
-                    }
-                    break;
-                    case EVEN: {
-                      pixelRgbBuffer[offset++] = color;
-                      pixelRgbBuffer[offset++] = color;
-                    }
-                    break;
-                    case ODD: {
-                      pixelRgbBuffer[SCREEN_WIDTH + offset++] = color;
-                      pixelRgbBuffer[SCREEN_WIDTH + offset++] = color;
-                    }
-                    break;
-                    default:
-                      throw new Error("Unexpected mode");
-                  }
-                }
-              }
-              break;
-            }
-          }
-        }
-      }
-      break;
-      case VIDEOMODE_ZXPOLY_512x384: {
-        int offset = 0;
-        int attributeOffset = 0;
-
-        final ZxPolyModule module0 = modules[0];
-        final ZxPolyModule module1 = modules[1];
-        final ZxPolyModule module2 = modules[2];
-        final ZxPolyModule module3 = modules[3];
-
-        for (int yy = lineFrom; yy < lineTo; yy++) {
-          final int addressFrom = ZX_SCREEN_ROW_OFFSETS[yy];
-          offset = zxPaperOffset(addressFrom, columnFrom);
-          attributeOffset = calcAttributeAddressZxMode(addressFrom) + columnFrom;
-
-          for (int i = addressFrom + columnFrom; i < addressFrom + columnTo; i++) {
-            int videoValue0 = module0.readVideo(i);
-            final int attribute0 = module0.readVideo(attributeOffset);
-
-            int videoValue1 = module1.readVideo(i);
-            final int attribute1 = module1.readVideo(attributeOffset);
-
-            int videoValue2 = module2.readVideo(i);
-            final int attribute2 = module2.readVideo(attributeOffset);
-
-            int videoValue3 = module3.readVideo(i);
-            final int attribute3 = module3.readVideo(attributeOffset++);
-
-            int x = 8;
-            while (x-- > 0) {
-              switch (renderLines) {
-                case ALL: {
-                  pixelRgbBuffer[offset] =
-                      (videoValue0 & 0x80) == 0 ? extractPaperColor(attribute0, flashActive) :
-                          extractInkColor(attribute0, flashActive);
-
-                  pixelRgbBuffer[offset + SCREEN_WIDTH] =
-                      (videoValue2 & 0x80) == 0 ? extractPaperColor(attribute2, flashActive) :
-                          extractInkColor(attribute2, flashActive);
-                  pixelRgbBuffer[++offset] =
-                      (videoValue1 & 0x80) == 0 ? extractPaperColor(attribute1, flashActive) :
-                          extractInkColor(attribute1, flashActive);
-
-                  pixelRgbBuffer[offset++ + SCREEN_WIDTH] =
-                      (videoValue3 & 0x80) == 0 ? extractPaperColor(attribute3, flashActive) :
-                          extractInkColor(attribute3, flashActive);
-                }
-                break;
-                case EVEN: {
-                  pixelRgbBuffer[offset++] =
-                      (videoValue0 & 0x80) == 0 ? extractPaperColor(attribute0, flashActive) :
-                          extractInkColor(attribute0, flashActive);
-                  pixelRgbBuffer[offset++] =
-                      (videoValue1 & 0x80) == 0 ? extractPaperColor(attribute1, flashActive) :
-                          extractInkColor(attribute1, flashActive);
-                }
-                break;
-                case ODD: {
-                  pixelRgbBuffer[offset++ + SCREEN_WIDTH] =
-                      (videoValue2 & 0x80) == 0 ? extractPaperColor(attribute2, flashActive) :
-                          extractInkColor(attribute2, flashActive);
-                  pixelRgbBuffer[offset++ + SCREEN_WIDTH] =
-                      (videoValue3 & 0x80) == 0 ? extractPaperColor(attribute3, flashActive) :
-                          extractInkColor(attribute3, flashActive);
-                }
-                break;
-                default:
-                  throw new Error("Unexpected mode");
-              }
-
-              videoValue0 <<= 1;
-              videoValue2 <<= 1;
-              videoValue1 <<= 1;
-              videoValue3 <<= 1;
-            }
-          }
-        }
-      }
-      break;
-      default:
-        throw new Error("Unexpected video mode [" + zxPolyVideoMode + ']');
     }
   }
 
@@ -1019,85 +591,87 @@ public final class VideoController extends JComponent
     };
   }
 
-  public static int extractYFromAddress(final int address) {
-    return ((address & 0x1800) >> 5) | ((address & 0x700) >> 8) | ((address & 0xE0) >> 2);
-  }
-
-  public static int calcAttributeAddressZxMode(final int screenOffset) {
-    final int line = ((screenOffset >>> 5) & 0x07) | ((screenOffset >>> 8) & 0x18);
-    final int column = screenOffset & 0x1F;
-    final int off = ((line >>> 3) << 8) | (((line & 0x07) << 5) | column);
-    return 0x1800 + off;
-  }
-
-  private static int extractInkColor(final int attribute, final boolean flashActive) {
-    final int bright = (attribute & 0x40) == 0 ? 0 : 0x08;
-    final int inkColor = PALETTE_ZXPOLY[(attribute & 0x07) | bright];
-    final int paperColor = PALETTE_ZXPOLY[((attribute >> 3) & 0x07) | bright];
-    final boolean flash = (attribute & 0x80) != 0;
-
-    final int result;
-
-    if (flash) {
-      if (flashActive) {
-        result = paperColor;
-      } else {
-        result = inkColor;
+  private void paintPolyPaper(
+      final int videoMode,
+      final LineRenderMode rows,
+      final int lineFrom,
+      final int lineTo,
+      final int columnFrom,
+      final int columnTo
+  ) {
+    final boolean flashActive = this.board.isFlashActive();
+    for (int line = lineFrom; line < lineTo; line++) {
+      final int pixelRow = ZX_SCREEN_ROW_OFFSETS[line];
+      final int attributeRow = attributeRowOffset(line);
+      for (int column = columnFrom; column < columnTo; column++) {
+        final int cell = rasterCell(line, column);
+        final int pixels = pixelRow + column;
+        final int attributes = attributeRow + column;
+        switch (videoMode) {
+          case VIDEOMODE_ZXPOLY_256x192 -> this.paintPlanes(rows, cell, pixels);
+          case VIDEOMODE_ZXPOLY_256x192_INKPAPER_MASK ->
+              this.paintInkPaperMasked(rows, cell, pixels, attributes);
+          case VIDEOMODE_ZXPOLY_256x192_FLASH_MASK ->
+              this.paintFlashMasked(rows, cell, pixels, attributes);
+          case VIDEOMODE_ZXPOLY_512x384 ->
+              this.paintOwnAttributes(rows, cell, pixels, attributes, flashActive);
+          default -> throw new Error("Unexpected video mode [" + videoMode + ']');
+        }
       }
-    } else {
-      result = inkColor;
     }
-    return result;
   }
 
-  private static int extractPaperPaletteColor(final int attribute) {
-    final int bright = (attribute & 0x40) == 0 ? 0 : 0x08;
-    return PALETTE_ZXPOLY[((attribute >> 3) & 0x07) | bright];
-  }
-
-  private static int extractInkPaletteColor(final int attribute) {
-    final int bright = (attribute & 0x40) == 0 ? 0 : 0x08;
-    return PALETTE_ZXPOLY[(attribute & 0x07) | bright];
-  }
-
-  private static int extractInkColorSpec256(final int attribute, final boolean flashActive) {
-    final int bright = (attribute & 0x40) == 0 ? 0 : 0x08;
-    final int inkColor = PALETTE_ALIGNED_ZXPOLY[(attribute & 0x07) | bright];
-    final int paperColor = PALETTE_ALIGNED_ZXPOLY[((attribute >> 3) & 0x07) | bright];
-    final boolean flash = (attribute & 0x80) != 0;
-
-    final int result;
-
-    if (flash) {
-      if (flashActive) {
-        result = paperColor;
-      } else {
-        result = inkColor;
-      }
+  private void paintInkPaperMasked(
+      final LineRenderMode rows,
+      final int cell,
+      final int pixels,
+      final int attributes
+  ) {
+    final int attribute = this.modules[0].readVideo(attributes);
+    if (hasSameInkPaper(attribute)) {
+      this.paintSolid(rows, cell, attribute);
     } else {
-      result = inkColor;
+      this.paintPlanes(rows, cell, pixels);
     }
-    return result;
   }
 
-  private static int extractPaperColor(final int attribute, final boolean flashActive) {
-    final int bright = (attribute & 0x40) == 0 ? 0 : 0x08;
-    final int inkColor = PALETTE_ZXPOLY[(attribute & 0x07) | bright];
-    final int paperColor = PALETTE_ZXPOLY[((attribute >> 3) & 0x07) | bright];
-    final boolean flash = (attribute & 0x80) != 0;
-
-    final int result;
-
-    if (flash) {
-      if (flashActive) {
-        result = inkColor;
-      } else {
-        result = paperColor;
-      }
+  private void paintFlashMasked(
+      final LineRenderMode rows,
+      final int cell,
+      final int pixels,
+      final int attributes
+  ) {
+    final int attribute = this.modules[0].readVideo(attributes);
+    if ((attribute & 0x80) == 0) {
+      this.paintChess(rows, cell, pixels, attribute, attribute, attribute, attribute, false);
+    } else if (hasSameInkPaper(attribute)) {
+      this.paintSolid(rows, cell, attribute);
     } else {
-      result = paperColor;
+      this.paintPlanes(rows, cell, pixels);
     }
-    return result;
+  }
+
+  private void paintOwnAttributes(
+      final LineRenderMode rows,
+      final int cell,
+      final int pixels,
+      final int attributes,
+      final boolean flashActive
+  ) {
+    this.paintChess(
+        rows,
+        cell,
+        pixels,
+        this.modules[0].readVideo(attributes),
+        this.modules[1].readVideo(attributes),
+        this.modules[2].readVideo(attributes),
+        this.modules[3].readVideo(attributes),
+        flashActive);
+  }
+
+  private void paintSolid(final LineRenderMode rows, final int cell, final int attribute) {
+    final int color = PALETTE_ZXPOLY[inkIndex(attribute, false)];
+    paintBits(this.paperRgb, rows, cell, 0, color, color);
   }
 
   public static void setGfxUpColorsMixed(final int value) {
@@ -1228,121 +802,74 @@ public final class VideoController extends JComponent
     return tvFilterChain;
   }
 
-  public void setTvFilterChain(final TvFilterChain chain) {
-    this.tvFilterChain = chain == null ? TvFilterChain.NONE : chain;
-    this.filteredSerial = Integer.MIN_VALUE;
-    this.lockOutputImage.lock();
-    try {
-      this.tonePresentedBorder();
-    } finally {
-      this.lockOutputImage.unlock();
+  private void paintPlanes(final LineRenderMode rows, final int cell, final int pixels) {
+    final int green = this.modules[0].readVideo(pixels);
+    final int red = this.modules[1].readVideo(pixels);
+    final int blue = this.modules[2].readVideo(pixels);
+    final int bright = this.modules[3].readVideo(pixels);
+
+    final int firstRow = firstPaintedRow(rows, cell);
+    for (int bit = 7, x = firstRow; bit >= 0; bit--, x += 2) {
+      final int color = PALETTE_ZXPOLY[(((bright >>> bit) & 1) << 3)
+          | (((green >>> bit) & 1) << 2)
+          | (((red >>> bit) & 1) << 1)
+          | ((blue >>> bit) & 1)];
+      this.paperRgb[x] = color;
+      this.paperRgb[x + 1] = color;
     }
+    duplicateRow(this.paperRgb, rows, firstRow);
   }
 
   public boolean isVkbShow() {
     return this.showVkb;
   }
 
-  public void setVkbShow(final boolean show) {
-    if (!(show && this.showVkb)) {
-      this.showVkb = show;
-      this.vkbdRender.doReset();
-      if (this.showVkb) {
-        if (this.showVkbdApart && !this.fullScreenMode) {
-          if (this.vkbdWindow != null) {
-            this.vkbdWindow.dispose();
-          }
-          final Window mainFrame = SwingUtilities.windowForComponent(this);
-          this.vkbdWindow =
-              new JDialog(mainFrame, "ZX-Poly virtual keyboard", Dialog.ModalityType.MODELESS,
-                  this.getGraphicsConfiguration());
-          if (this.virtualKeyboardUndecorated) {
-            ((JDialog) this.vkbdWindow).setUndecorated(true);
-          }
+  private void paintChess(
+      final LineRenderMode rows,
+      final int cell,
+      final int pixels,
+      final int attribute0,
+      final int attribute1,
+      final int attribute2,
+      final int attribute3,
+      final boolean flashActive
+  ) {
+    if (rows != LineRenderMode.ODD) {
+      this.paintChessRow(
+          cell,
+          this.modules[0].readVideo(pixels),
+          attribute0,
+          this.modules[1].readVideo(pixels),
+          attribute1,
+          flashActive);
+    }
+    if (rows != LineRenderMode.EVEN) {
+      this.paintChessRow(
+          cell + SCREEN_WIDTH,
+          this.modules[2].readVideo(pixels),
+          attribute2,
+          this.modules[3].readVideo(pixels),
+          attribute3,
+          flashActive);
+    }
+  }
 
-          this.vkbdWindow.addWindowListener(new WindowAdapter() {
-            @Override
-            public void windowClosing(final WindowEvent e) {
-              lastVirtualKeyboardWindowPosition = vkbdWindow.getBounds();
-              showVkb = false;
-              ((MainForm) mainFrame).setFastButtonState(FastButton.VIRTUAL_KEYBOARD, false);
-            }
-          });
+  private void paintChessRow(
+      final int row,
+      final int leftBits,
+      final int leftAttribute,
+      final int rightBits,
+      final int rightAttribute,
+      final boolean flashActive
+  ) {
+    final int leftInk = PALETTE_ZXPOLY[inkIndex(leftAttribute, flashActive)];
+    final int leftPaper = PALETTE_ZXPOLY[paperIndex(leftAttribute, flashActive)];
+    final int rightInk = PALETTE_ZXPOLY[inkIndex(rightAttribute, flashActive)];
+    final int rightPaper = PALETTE_ZXPOLY[paperIndex(rightAttribute, flashActive)];
 
-          final JComponent keyboardPanel = new JComponent() {
-            private final Dimension size =
-                new Dimension(vkbdRender.getImageWidth(), vkbdRender.getImageHeight());
-
-            @Override
-            public Dimension getPreferredSize() {
-              return size;
-            }
-
-            @Override
-            public Dimension getMinimumSize() {
-              return this.size;
-            }
-
-            @Override
-            public Dimension getMaximumSize() {
-              return this.size;
-            }
-
-            @Override
-            public boolean isFocusable() {
-              return false;
-            }
-
-            @Override
-            public boolean isOpaque() {
-              return true;
-            }
-
-            @Override
-            public void paintComponent(final Graphics g) {
-              final Graphics2D g2d = (Graphics2D) g;
-              g2d.setColor(Color.GRAY);
-              g2d.fillRect(this.getX(), this.getY(), this.size.width, this.size.height);
-              VideoController.this.vkbdRender.render(this, g2d,
-                  new Rectangle(0, 0, this.getWidth(), this.getHeight()), false);
-            }
-          };
-
-          keyboardPanel.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mousePressed(final MouseEvent e) {
-              if (!e.isConsumed()) {
-                VideoController.this.vkbdRender.setLastMouseEvent(e);
-                e.consume();
-              }
-            }
-
-            @Override
-            public void mouseReleased(final MouseEvent e) {
-              if (!e.isConsumed()) {
-                VideoController.this.vkbdRender.setLastMouseEvent(e);
-                e.consume();
-              }
-            }
-          });
-
-          this.vkbdWindow.add(keyboardPanel);
-          this.vkbdWindow.setFocusableWindowState(false);
-
-          this.vkbdWindow.setLocation(mainFrame.getLocation());
-          this.vkbdWindow.setVisible(true);
-          this.vkbdWindow.pack();
-
-          if (this.lastVirtualKeyboardWindowPosition != null) {
-            this.vkbdWindow.setBounds(this.lastVirtualKeyboardWindowPosition);
-          }
-        }
-      } else {
-        if (this.vkbdWindow != null) {
-          this.lastVirtualKeyboardWindowPosition = vkbdWindow.getBounds();
-          this.vkbdWindow.dispose();
-        }
-      }
+    for (int bit = 7, x = row; bit >= 0; bit--, x += 2) {
+      this.paperRgb[x] = ((leftBits >>> bit) & 1) == 0 ? leftPaper : leftInk;
+      this.paperRgb[x + 1] = ((rightBits >>> bit) & 1) == 0 ? rightPaper : rightInk;
     }
   }
 
@@ -1382,9 +909,20 @@ public final class VideoController extends JComponent
     this.setTrapMouseActive(flag);
   }
 
-  public void setTrapMouseActive(final boolean flag) {
-    this.mouseTrapActive = flag;
-    this.setHideMouse(flag);
+  public void setTvFilterChain(final TvFilterChain chain) {
+    this.presentedFrameLock.lock();
+    try {
+      this.tvFilterChain = chain == null ? TvFilterChain.NONE : chain;
+      this.tonePresentedBorder();
+    } finally {
+      this.presentedFrameLock.unlock();
+    }
+
+    if (this.tvFilterChain.isEmpty()) {
+      this.filteredImage = null;
+      this.filteredRgb = null;
+    }
+    this.repaint();
   }
 
   public boolean isMouseTrapEnabled() {
@@ -1459,113 +997,110 @@ public final class VideoController extends JComponent
     this.getParent().repaint();
   }
 
-  public void copyWorkScreenToOutputScreen(final int x, final int y, final int width,
-                                           final int height) {
-    this.lockWorkImage.lock();
-    try {
-      this.lockOutputImage.lock();
-      try {
-        final int srcX = x << 1;
-        final int srcY = y << 1;
-        final int copyWidth = Math.min(width << 1, SCREEN_WIDTH - srcX);
-        final int copyHeight = Math.min(height << 1, SCREEN_HEIGHT - srcY);
-        if (srcX < 0 || srcY < 0 || copyWidth <= 0 || copyHeight <= 0) {
-          return;
-        }
+  public void setVkbShow(final boolean show) {
+    if (!(show && this.showVkb)) {
+      this.showVkb = show;
+      this.vkbdRender.doReset();
+      if (this.showVkb) {
+        if (this.showVkbdApart && !this.fullScreenMode) {
+          this.closeVkbdWindow();
+          final Window mainFrame = SwingUtilities.windowForComponent(this);
+          this.vkbdWindow =
+              new JDialog(mainFrame, "ZX-Poly virtual keyboard", Dialog.ModalityType.MODELESS,
+                  this.getGraphicsConfiguration());
+          if (this.virtualKeyboardUndecorated) {
+            ((JDialog) this.vkbdWindow).setUndecorated(true);
+          }
 
-        for (int row = 0; row < copyHeight; row++) {
-          final int offset = (srcY + row) * SCREEN_WIDTH + srcX;
-          System.arraycopy(
-              this.workZxScreenImageRgbData,
-              offset,
-              this.outputZxScreenImageRgbData,
-              offset,
-              copyWidth);
+          this.vkbdWindow.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(final WindowEvent e) {
+              setVkbShow(false);
+              ((MainForm) mainFrame).setFastButtonState(FastButton.VIRTUAL_KEYBOARD, false);
+            }
+          });
+
+          final JComponent keyboardPanel = new JComponent() {
+            private final Dimension size =
+                new Dimension(vkbdRender.getImageWidth(), vkbdRender.getImageHeight());
+
+            @Override
+            public Dimension getPreferredSize() {
+              return size;
+            }
+
+            @Override
+            public Dimension getMinimumSize() {
+              return this.size;
+            }
+
+            @Override
+            public Dimension getMaximumSize() {
+              return this.size;
+            }
+
+            @Override
+            public boolean isFocusable() {
+              return false;
+            }
+
+            @Override
+            public boolean isOpaque() {
+              return true;
+            }
+
+            @Override
+            public void paintComponent(final Graphics g) {
+              final Graphics2D g2d = (Graphics2D) g;
+              g2d.setColor(Color.GRAY);
+              g2d.fillRect(this.getX(), this.getY(), this.size.width, this.size.height);
+              VideoController.this.vkbdRender.render(this, g2d,
+                  new Rectangle(0, 0, this.getWidth(), this.getHeight()), false);
+            }
+          };
+
+          keyboardPanel.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(final MouseEvent e) {
+              if (!e.isConsumed()) {
+                VideoController.this.vkbdRender.addMouseEvent(e);
+                e.consume();
+              }
+            }
+
+            @Override
+            public void mouseReleased(final MouseEvent e) {
+              if (!e.isConsumed()) {
+                VideoController.this.vkbdRender.addMouseEvent(e);
+                e.consume();
+              }
+            }
+          });
+
+          this.vkbdWindow.add(keyboardPanel);
+          this.vkbdWindow.setFocusableWindowState(false);
+
+          this.vkbdWindow.setLocation(mainFrame.getLocation());
+          this.vkbdWindow.setVisible(true);
+          this.vkbdWindow.pack();
+
+          if (this.lastVirtualKeyboardWindowPosition != null) {
+            this.vkbdWindow.setBounds(this.lastVirtualKeyboardWindowPosition);
+          }
         }
-      } finally {
-        this.lockOutputImage.unlock();
+      } else {
+        this.closeVkbdWindow();
       }
-    } finally {
-      this.lockWorkImage.unlock();
+      this.repaint();
     }
   }
 
-  private void refreshBufferData(
-      final LineRenderMode renderLines,
-      final int lineFrom,
-      final int lineTo,
-      final int columnFrom,
-      final int columnTo,
-      final int videoMode
-  ) {
-    switch (videoMode) {
-      case VIDEOMODE_ZX48_CPU0: {
-        fillDataBufferForZxSpectrum128Mode(
-            renderLines,
-            this.modules,
-            this.workZxScreenImageRgbData,
-            this.board.isFlashActive(),
-            lineFrom,
-            lineTo,
-            columnFrom,
-            columnTo,
-            this.ulaPlus
-        );
-      }
-      break;
-      case VIDEOMODE_SPEC256: {
-        fillDataBufferForSpec256VideoMode(
-            renderLines,
-            this.modules,
-            this.workZxScreenImageRgbData,
-            this.board.isFlashActive(),
-            lineFrom,
-            lineTo,
-            columnFrom,
-            columnTo
-        );
-      }
-      break;
-      default: {
-        fillDataBufferForZxPolyVideoMode(
-            renderLines,
-            this.currentVideoMode,
-            this.modules,
-            this.workZxScreenImageRgbData,
-            this.board.isFlashActive(),
-            lineFrom,
-            lineTo,
-            columnFrom,
-            columnTo
-        );
-      }
-      break;
+  private void closeVkbdWindow() {
+    if (this.vkbdWindow != null) {
+      this.lastVirtualKeyboardWindowPosition = this.vkbdWindow.getBounds();
+      this.vkbdWindow.dispose();
+      this.vkbdWindow = null;
     }
-  }
-
-  public byte[] grabRgb(final byte[] array) {
-    byte[] result;
-    this.lockWorkImage.lock();
-    try {
-      final int[] buffer = this.workZxScreenImageRgbData;
-      final int bufferLen = buffer.length;
-      result = array == null ? new byte[bufferLen * 3] : array;
-      int outIndex = 0;
-      for (final int argb : buffer) {
-        result[outIndex++] = (byte) (argb >> 16);
-        result[outIndex++] = (byte) (argb >> 8);
-        result[outIndex++] = (byte) argb;
-      }
-    } finally {
-      this.lockWorkImage.unlock();
-    }
-    if (this.tvFilterChain != null) {
-      final int argbBorderColor = PALETTE_ZXPOLY[this.portFEw & 7];
-      for (final TvFilter f : this.tvFilterChain.getFilterChain()) {
-        result = f.apply(false, result, argbBorderColor);
-      }
-    }
-    return result;
   }
 
   private PaperLocation locatePaper(final int visibleWidth, final int visibleHeight) {
@@ -1637,25 +1172,54 @@ public final class VideoController extends JComponent
     }
   }
 
-  private void paintPresentedBorder(
-      final Graphics2D g2,
-      final int screenOffsetX,
-      final int screenOffsetY
+  public void setTrapMouseActive(final boolean flag) {
+    this.mouseTrapActive = flag;
+    this.setHideMouse(flag);
+    this.repaint();
+  }
+
+  private void refreshBufferData(
+      final LineRenderMode rows,
+      final int lineFrom,
+      final int lineTo,
+      final int columnFrom,
+      final int columnTo
   ) {
-    this.lockOutputImage.lock();
-    try {
-      g2.setColor(Color.BLACK);
-      g2.fillRect(0, 0, this.getWidth(), this.getHeight());
-      final TimingProfile.BorderBlit blit = this.timingProfile.alignBorderToPaper(
-          screenOffsetX,
-          screenOffsetY,
-          this.size.width,
-          this.size.height);
-      this.drawPresentedBorder(g2, blit, screenOffsetY);
-      this.fadePresentedBorderSides(g2, blit, screenOffsetY);
-    } finally {
-      this.lockOutputImage.unlock();
+    final int videoMode = this.currentVideoMode;
+    switch (videoMode) {
+      case VIDEOMODE_ZX48_CPU0 -> this.paintSpectrumPaper(
+          this.modules[0],
+          this.ulaPlus.isActive(),
+          rows,
+          lineFrom,
+          lineTo,
+          columnFrom,
+          columnTo);
+      case VIDEOMODE_ZX48_CPU1, VIDEOMODE_ZX48_CPU2, VIDEOMODE_ZX48_CPU3 -> this.paintSpectrumPaper(
+          this.modules[videoMode & 0x3],
+          false,
+          rows,
+          lineFrom,
+          lineTo,
+          columnFrom,
+          columnTo);
+      case VIDEOMODE_SPEC256 ->
+          this.paintSpec256Paper(rows, lineFrom, lineTo, columnFrom, columnTo);
+      default -> this.paintPolyPaper(videoMode, rows, lineFrom, lineTo, columnFrom, columnTo);
     }
+  }
+
+  public byte[] grabRgb() {
+    final int[] picture =
+        this.tvFilterChain.isEmpty() ? this.paperRgb : this.makeCopyOfVideoBuffer(true);
+    final byte[] result = new byte[picture.length * 3];
+    int outIndex = 0;
+    for (final int argb : picture) {
+      result[outIndex++] = (byte) (argb >> 16);
+      result[outIndex++] = (byte) (argb >> 8);
+      result[outIndex++] = (byte) argb;
+    }
+    return result;
   }
 
   private void fadePresentedBorderSides(
@@ -1943,16 +1507,23 @@ public final class VideoController extends JComponent
     return this.currentVideoMode;
   }
 
-  public void setVideoMode(final int newVideoMode) {
-    this.lockWorkImage.lock();
+  private void paintPresentedBorder(
+      final Graphics2D g2,
+      final int screenOffsetX,
+      final int screenOffsetY
+  ) {
+    this.presentedFrameLock.lock();
     try {
-      if (this.currentVideoMode != newVideoMode) {
-        this.currentVideoMode = newVideoMode;
-        log.log(Level.INFO, "mode set: " + decodeVideoModeCode(newVideoMode));
-        this.refreshBufferData(LineRenderMode.ALL, 0, ZXSCREEN_ROWS, 0, 32, this.currentVideoMode);
-      }
+      final TimingProfile.BorderBlit blit = this.timingProfile.alignBorderToPaper(
+          screenOffsetX,
+          screenOffsetY,
+          this.size.width,
+          this.size.height);
+      this.paintSurround(g2, blit);
+      this.drawPresentedBorder(g2, blit, screenOffsetY);
+      this.fadePresentedBorderSides(g2, blit, screenOffsetY);
     } finally {
-      this.lockWorkImage.unlock();
+      this.presentedFrameLock.unlock();
     }
   }
 
@@ -1966,6 +1537,28 @@ public final class VideoController extends JComponent
     this.syncUpdateBuffer(lineFrom, lineTo, 0, 32, renderLines);
   }
 
+  private void paintSurround(final Graphics2D g2, final TimingProfile.BorderBlit blit) {
+    final Rectangle crt =
+        new Rectangle(blit.imageX(), blit.imageY(), blit.imageWidth(), blit.imageHeight())
+            .intersection(new Rectangle(
+                blit.visibleX(), blit.visibleY(), blit.visibleWidth(), blit.visibleHeight()));
+    final int right = crt.x + crt.width;
+    final int bottom = crt.y + crt.height;
+
+    g2.setColor(Color.BLACK);
+    fillArea(g2, 0, 0, this.getWidth(), crt.y);
+    fillArea(g2, 0, bottom, this.getWidth(), this.getHeight() - bottom);
+    fillArea(g2, 0, crt.y, crt.x, crt.height);
+    fillArea(g2, right, crt.y, this.getWidth() - right, crt.height);
+  }
+
+  public void setVideoMode(final int newVideoMode) {
+    if (this.currentVideoMode != newVideoMode) {
+      this.currentVideoMode = newVideoMode;
+      log.log(Level.INFO, "mode set: " + decodeVideoModeCode(newVideoMode));
+    }
+  }
+
   public void syncUpdateBuffer(
       final int lineFrom,
       final int lineTo,
@@ -1973,73 +1566,7 @@ public final class VideoController extends JComponent
       final int columnTo,
       final LineRenderMode renderLines
   ) {
-    this.lockWorkImage.lock();
-    try {
-      this.refreshBufferData(
-          renderLines, lineFrom, lineTo, columnFrom, columnTo, this.currentVideoMode);
-    } finally {
-      this.lockWorkImage.unlock();
-    }
-  }
-
-  public int[] makeCopyOfVideoBuffer(final boolean applyFilters) {
-    int[] cloneOfBuffer;
-    Color borderColor;
-    this.lockWorkImage.lock();
-    try {
-      cloneOfBuffer = this.workZxScreenImageRgbData.clone();
-      borderColor = PALETTE_ZXPOLY_COLORS[this.portFEw & 7];
-    } finally {
-      this.lockWorkImage.unlock();
-    }
-
-    if (applyFilters) {
-      byte[] rgb = argb2rgb(cloneOfBuffer);
-
-      for (TvFilter f : this.tvFilterChain.getFilterChain()) {
-        rgb = f.apply(false, rgb, borderColor.getRGB());
-        borderColor = f.applyBorderColor(borderColor);
-      }
-
-      cloneOfBuffer = rgb2argb(rgb);
-    }
-    return cloneOfBuffer;
-  }
-
-  private byte[] argb2rgb(final int[] argb) {
-    final byte[] result = new byte[argb.length * 3];
-    int j = 0;
-    for (final int value : argb) {
-      result[j++] = (byte) (value >> 16);
-      result[j++] = (byte) (value >> 8);
-      result[j++] = (byte) value;
-    }
-    return result;
-  }
-
-  private int[] rgb2argb(final byte[] rgb) {
-    final int[] result = new int[rgb.length / 3];
-    int j = 0;
-    for (int i = 0; i < rgb.length; ) {
-      final int r = rgb[i++] & 0xFF;
-      final int g = rgb[i++] & 0xFF;
-      final int b = rgb[i++] & 0xFF;
-      result[j++] = 0xFF000000 | (r << 16) | (g << 8) | b;
-    }
-    return result;
-  }
-
-  public RenderedImage makeCopyOfCurrentPicture() {
-    final BufferedImage result =
-        new BufferedImage(this.workZxScreenImage.getWidth(), this.workZxScreenImage.getHeight(),
-            BufferedImage.TYPE_INT_RGB);
-    final Graphics2D gfx = result.createGraphics();
-    try {
-      drawBuffer(gfx, 0, 0, 1.0f, this.tvFilterChain);
-    } finally {
-      gfx.dispose();
-    }
-    return result;
+    this.refreshBufferData(renderLines, lineFrom, lineTo, columnFrom, columnTo);
   }
 
   @Override
@@ -2096,91 +1623,101 @@ public final class VideoController extends JComponent
     return NOTIFICATION_PRESTEP | NOTIFICATION_POSTSTEP;
   }
 
+  public int[] makeCopyOfVideoBuffer(final boolean applyFilters) {
+    final int[] copy = this.paperRgb.clone();
+    if (applyFilters) {
+      final int argbBorderColor = PALETTE_ZXPOLY[this.portFEw & 7];
+      for (final TvFilter filter : this.tvFilterChain.getFilterChain()) {
+        filter.apply(copy, argbBorderColor);
+      }
+    }
+    return copy;
+  }
+
+  public RenderedImage makeCopyOfCurrentPicture() {
+    final BufferedImage result =
+        screenImage(SCREEN_WIDTH, SCREEN_HEIGHT, BufferedImage.TYPE_INT_RGB);
+    final Graphics2D gfx = result.createGraphics();
+    try {
+      drawBuffer(gfx, 0, 0, 1.0f, this.tvFilterChain);
+    } finally {
+      gfx.dispose();
+    }
+    return result;
+  }
+
   public void publishPresentedFrame() {
     this.flushPendingBorder();
 
-    this.lockOutputImage.lock();
+    this.presentedFrameLock.lock();
     try {
-      System.arraycopy(
-          this.outputZxScreenImageRgbData,
-          0,
-          this.presentedPaperRgb,
-          0,
-          this.presentedPaperRgb.length);
-      System.arraycopy(
-          this.borderImageRgbData,
-          0,
-          this.presentedRawBorderRgbData,
-          0,
-          this.presentedRawBorderRgbData.length);
-      this.tonePresentedBorder();
-      this.presentedSerial++;
+      final boolean paperChanged = copyIfChanged(this.paperRgb, this.presentedPaperRgb);
+      if (paperChanged) {
+        this.presentedPaperSerial++;
+      }
+
+      final boolean borderChanged = copyIfChanged(this.borderRgb, this.presentedRawBorderRgbData);
+      if (borderChanged) {
+        this.tonePresentedBorder();
+      }
+
+      this.presentedFrameChanged = paperChanged || borderChanged;
     } finally {
-      this.lockOutputImage.unlock();
+      this.presentedFrameLock.unlock();
     }
   }
 
   private void tonePresentedBorder() {
-    this.ensurePresentedBorderRaster();
-    if (this.tvFilterChain.hasBorderScanGap()) {
-      this.tonePresentedBorderScanGap();
+    final TvFilterChain chain = this.tvFilterChain;
+    this.ensurePresentedBorderRaster(chain);
+    if (chain.isEmpty()) {
+      System.arraycopy(
+          this.presentedRawBorderRgbData,
+          0,
+          this.presentedBorderRgbData,
+          0,
+          this.presentedRawBorderRgbData.length);
       return;
     }
 
-    System.arraycopy(
-        this.presentedRawBorderRgbData,
-        0,
-        this.presentedBorderRgbData,
-        0,
-        this.presentedRawBorderRgbData.length);
-    if (this.tvFilterChain.isEmpty()) {
-      return;
-    }
-
-    int raw = Integer.MIN_VALUE;
-    int toned = 0;
-    for (int i = 0; i < this.presentedBorderRgbData.length; i++) {
-      final int pixel = this.presentedBorderRgbData[i];
-      if (pixel != raw) {
-        raw = pixel;
-        toned = this.tvFilterChain.applyBorderColor(new Color(pixel)).getRGB();
-      }
-      this.presentedBorderRgbData[i] = toned;
-    }
-  }
-
-  private void tonePresentedBorderScanGap() {
-    final int stride = this.timingProfile.tstatesPerLine;
+    BorderTone tone = BorderTone.of(chain, this.presentedRawBorderRgbData[0]);
     for (int line = 0; line < this.timingProfile.scanLines; line++) {
-      this.tonePresentedBorderScanGapLine(line * stride, (line << 1) * stride, stride);
+      tone = this.tonePresentedBorderLine(chain, line, tone);
     }
   }
 
-  private void tonePresentedBorderScanGapLine(
-      final int rawRow,
-      final int beamRow,
-      final int stride
+  private BorderTone tonePresentedBorderLine(
+      final TvFilterChain chain,
+      final int line,
+      final BorderTone previousTone
   ) {
-    final int gapRow = beamRow + stride;
-    int raw = Integer.MIN_VALUE;
-    int beam = 0;
-    int gap = 0;
-    for (int x = 0; x < stride; x++) {
-      final int pixel = this.presentedRawBorderRgbData[rawRow + x];
-      if (pixel != raw) {
-        raw = pixel;
-        final Color source = new Color(pixel);
-        beam = this.tvFilterChain.applyBorderColor(source).getRGB();
-        gap = this.tvFilterChain.applyBorderGapColor(source).getRGB();
+    final int stride = this.timingProfile.tstatesPerLine;
+    final boolean scanGap = chain.hasBorderScanGap();
+    final int beamShift = scanGap ? line * stride : 0;
+    final int lineEnd = (line + 1) * stride;
+
+    BorderTone tone = previousTone;
+    int from = line * stride;
+    while (from < lineEnd) {
+      final int to = findRunEnd(this.presentedRawBorderRgbData, from, lineEnd);
+      if (this.presentedRawBorderRgbData[from] != tone.raw()) {
+        tone = BorderTone.of(chain, this.presentedRawBorderRgbData[from]);
       }
-      this.presentedBorderRgbData[beamRow + x] = beam;
-      this.presentedBorderRgbData[gapRow + x] = gap;
+      Arrays.fill(this.presentedBorderRgbData, from + beamShift, to + beamShift, tone.beam());
+      if (scanGap) {
+        Arrays.fill(
+            this.presentedBorderRgbData,
+            from + beamShift + stride,
+            to + beamShift + stride,
+            tone.gap());
+      }
+      from = to;
     }
+    return tone;
   }
 
-  private void ensurePresentedBorderRaster() {
-    final int height = this.timingProfile.scanLines
-        * (this.tvFilterChain.hasBorderScanGap() ? 2 : 1);
+  private void ensurePresentedBorderRaster(final TvFilterChain chain) {
+    final int height = this.timingProfile.scanLines * (chain.hasBorderScanGap() ? 2 : 1);
     if (this.presentedBorderImage != null && this.presentedBorderImage.getHeight() == height) {
       return;
     }
@@ -2207,7 +1744,7 @@ public final class VideoController extends JComponent
       return;
     }
 
-    final BufferedImage filtered = this.filterPresentedPaper(filterChain, zoom);
+    final BufferedImage filtered = this.filterPresentedPaper(filterChain);
     final Rectangle area = this.drawFilteredImage(gfx, filtered, x, y, zoom);
     for (final TvFilter filter : filterChain.getFilterChain()) {
       filter.apply(gfx, area, zoom);
@@ -2220,75 +1757,51 @@ public final class VideoController extends JComponent
       final int y,
       final float zoom
   ) {
-    this.lockOutputImage.lock();
+    this.presentedFrameLock.lock();
     try {
       this.drawScaledImage(gfx, this.presentedPaperImage, x, y, zoom);
     } finally {
-      this.lockOutputImage.unlock();
+      this.presentedFrameLock.unlock();
     }
   }
 
-  private BufferedImage filterPresentedPaper(final TvFilterChain filterChain, final float zoom) {
-    final int serial = this.presentedSerial;
-    if (serial == this.filteredSerial && filterChain == this.filteredChain) {
-      return this.filterPresentImage;
-    }
-
-    final int borderArgbColor = this.copyPresentedPaperForFilter();
-
-    synchronized (TvFilter.RASTER_LOCK) {
-      final TvFilter[] filters = filterChain.getFilterChain();
-      BufferedImage processed = this.filterSourceImage;
-      for (int i = 0; i < filters.length; i++) {
-        processed = filters[i].apply(processed, zoom, borderArgbColor, i == 0);
+  private BufferedImage filterPresentedPaper(final TvFilterChain filterChain) {
+    if (this.takeUnfilteredPaper(filterChain)) {
+      for (final TvFilter filter : filterChain.getFilterChain()) {
+        filter.apply(this.filteredRgb, this.filteredBorderArgb);
       }
-      final BufferedImage filtered = this.copyFilterResult(processed);
-      if (this.presentedSerial == serial) {
-        this.filteredSerial = serial;
-        this.filteredChain = filterChain;
-      }
-      return filtered;
     }
+    return this.filteredImage;
   }
 
-  private int copyPresentedPaperForFilter() {
-    this.lockOutputImage.lock();
+  private boolean takeUnfilteredPaper(final TvFilterChain filterChain) {
+    this.presentedFrameLock.lock();
     try {
-      System.arraycopy(
-          this.presentedPaperRgb,
-          0,
-          this.filterSourceRgb,
-          0,
-          this.filterSourceRgb.length);
-      return this.presentedRawBorderRgbData[this.presentedRawBorderRgbData.length / 2];
+      final int borderArgb =
+          this.presentedRawBorderRgbData[this.presentedRawBorderRgbData.length / 2];
+      if (this.filteredImage != null
+          && this.filteredPaperSerial == this.presentedPaperSerial
+          && this.filteredBorderArgb == borderArgb
+          && this.filteredChain == filterChain) {
+        return false;
+      }
+
+      this.ensureFilteredImage();
+      System.arraycopy(this.presentedPaperRgb, 0, this.filteredRgb, 0, this.filteredRgb.length);
+      this.filteredPaperSerial = this.presentedPaperSerial;
+      this.filteredBorderArgb = borderArgb;
+      this.filteredChain = filterChain;
+      return true;
     } finally {
-      this.lockOutputImage.unlock();
+      this.presentedFrameLock.unlock();
     }
   }
 
-  private BufferedImage copyFilterResult(final BufferedImage processed) {
-    if (processed.getWidth() == SCREEN_WIDTH
-        && processed.getHeight() == SCREEN_HEIGHT
-        && processed.getRaster().getDataBuffer() instanceof DataBufferInt) {
-      final int[] source = ((DataBufferInt) processed.getRaster().getDataBuffer()).getData();
-      if (source == this.filterPresentRgb) {
-        return this.filterPresentImage;
-      }
-      if (source.length == this.filterPresentRgb.length) {
-        System.arraycopy(source, 0, this.filterPresentRgb, 0, source.length);
-        return this.filterPresentImage;
-      }
+  private void ensureFilteredImage() {
+    if (this.filteredImage == null) {
+      this.filteredImage = screenImage(SCREEN_WIDTH, SCREEN_HEIGHT, BufferedImage.TYPE_INT_ARGB);
+      this.filteredRgb = rgbBank(this.filteredImage);
     }
-
-    final BufferedImage copy =
-        new BufferedImage(processed.getWidth(), processed.getHeight(), processed.getType());
-    final Graphics2D graphics = copy.createGraphics();
-    try {
-      graphics.drawImage(processed, 0, 0, null);
-    } finally {
-      graphics.dispose();
-    }
-    return copy;
   }
 
   private void drawScaledImage(
@@ -2341,7 +1854,6 @@ public final class VideoController extends JComponent
 
   @Override
   public void init(final boolean tryLessSystemResources) {
-    this.batchBorderPaint = tryLessSystemResources;
     this.vkbdRender = new VirtualKeyboardRender(this.board, this.vkbdContainer);
   }
 
@@ -2353,10 +1865,9 @@ public final class VideoController extends JComponent
   }
 
   private int resolveBorderRgb() {
-    if (this.ulaPlus == null || !this.ulaPlus.isActive()) {
-      return PALETTE_ZXPOLY_COLORS[this.portFEw & 7].getRGB();
-    }
-    return this.ulaPlus.findColorForIndex((this.portFEw & 7) | 8).getRGB();
+    return this.ulaPlus.isActive()
+        ? this.ulaPlus.findRgbForIndex((this.portFEw & 7) | 8)
+        : PALETTE_ZXPOLY[this.portFEw & 7];
   }
 
   @Override
@@ -2373,13 +1884,10 @@ public final class VideoController extends JComponent
     this.stepStartTiStates =
         frameTiStates < this.timingProfile.tstatesFrame ? frameTiStates : -1;
     this.borderChangeCpuTstate = -1;
-    final UlaPlusContainer ulaPlusContainer = this.ulaPlus;
 
     if (signalReset) {
       this.portFEw = 0x00;
-      if (ulaPlusContainer != null) {
-        ulaPlusContainer.reset();
-      }
+      this.ulaPlus.reset();
     }
     this.vkbdRender.preState(signalReset, tiStatesIntReached, wallClockInt);
     this.preStepBorderColor = this.resolveBorderRgb();
@@ -2393,51 +1901,21 @@ public final class VideoController extends JComponent
 
   @Override
   public void postStep(final int spentTiStates) {
-    final int cpuT = this.stepStartTiStates;
-    if (cpuT < 0 || spentTiStates <= 0) {
+    final int from = this.stepStartTiStates;
+    if (from < 0 || spentTiStates <= 0) {
       return;
     }
 
     final int frame = this.timingProfile.tstatesFrame;
-    final int end = (int) Math.min(frame, (long) cpuT + spentTiStates);
-    if (end <= cpuT) {
-      return;
-    }
+    final int to = (int) Math.min(frame, (long) from + spentTiStates);
+    final int change = this.borderChangeCpuTstate < 0
+        ? to
+        : Math.clamp(this.timingProfile.borderVisibleCpuT(this.borderChangeCpuTstate), from, to);
 
-    if (this.batchBorderPaint) {
-      this.queueBorderTstates(cpuT, end, this.borderChangeCpuTstate);
-      return;
-    }
+    this.queueBorderSpan(from, change, this.preStepBorderColor);
+    this.queueBorderSpan(change, to, this.ioBorderColor);
 
-    this.paintBorderTstates(cpuT, end, this.borderChangeCpuTstate);
-  }
-
-  private void paintBorderTstates(final int from, final int end, final int changeAt) {
-    final int preColor = this.preStepBorderColor;
-    final int ioColor = this.ioBorderColor;
-    final TimingProfile profile = this.timingProfile;
-    final int[] data = this.borderImageRgbData;
-    final int visibleChange = changeAt < 0 ? -1 : profile.borderVisibleCpuT(changeAt);
-
-    for (int cpuT = from; cpuT < end; cpuT++) {
-      final int color = visibleChange >= 0 && cpuT >= visibleChange ? ioColor : preColor;
-      data[profile.toBorderRasterTstate(cpuT)] = color;
-    }
-  }
-
-  private void queueBorderTstates(final int from, final int end, final int changeAt) {
-    final int visibleChange = changeAt < 0 ? -1 : this.timingProfile.borderVisibleCpuT(changeAt);
-    if (visibleChange > from && visibleChange < end) {
-      this.queueBorderSpan(from, visibleChange, this.preStepBorderColor);
-      this.queueBorderSpan(visibleChange, end, this.ioBorderColor);
-    } else {
-      final int color =
-          visibleChange >= 0 && from >= visibleChange ? this.ioBorderColor :
-              this.preStepBorderColor;
-      this.queueBorderSpan(from, end, color);
-    }
-
-    if (end == this.timingProfile.tstatesFrame) {
+    if (to == frame) {
       this.flushPendingBorder();
     }
   }
@@ -2457,10 +1935,6 @@ public final class VideoController extends JComponent
       this.pendingBorderTo = to;
       this.pendingBorderColor = color;
     }
-
-    if (this.pendingBorderTo - this.pendingBorderFrom >= this.timingProfile.tstatesPerLine) {
-      this.flushPendingBorder();
-    }
   }
 
   private void flushPendingBorder() {
@@ -2469,24 +1943,13 @@ public final class VideoController extends JComponent
       return;
     }
 
-    final int to = this.pendingBorderTo;
-    final int color = this.pendingBorderColor;
     this.pendingBorderFrom = -1;
-    this.paintBorderRange(from, to, color);
-  }
-
-  private void paintBorderRange(final int from, final int to, final int color) {
-    final int length = to - from;
-    if (length <= 0) {
-      return;
-    }
-
     fillRotatedBorder(
-        this.borderImageRgbData,
+        this.borderRgb,
         this.timingProfile.tstatesFrame,
-        this.timingProfile.toBorderRasterTstate(from),
-        length,
-        color);
+        this.timingProfile.toRasterTstate(from),
+        this.pendingBorderTo - from,
+        this.pendingBorderColor);
   }
 
   public float getZoom() {
@@ -2550,11 +2013,26 @@ public final class VideoController extends JComponent
   }
 
   public void notifyRepaint() {
+    if (!this.isRepaintDue()) {
+      return;
+    }
+
     if (this.syncRepaint) {
       this.doSyncRepaint();
     } else {
       this.repaint(0L);
     }
+  }
+
+  boolean isRepaintDue() {
+    this.unchangedFrames++;
+    if (this.presentedFrameChanged
+        || this.showVkb
+        || this.unchangedFrames >= UNCHANGED_FRAMES_BEFORE_REPAINT) {
+      this.unchangedFrames = 0;
+      return true;
+    }
+    return false;
   }
 
   // can make application very slow on high resolutions screens!
@@ -2574,43 +2052,21 @@ public final class VideoController extends JComponent
   }
 
   public enum LineRenderMode {
-    ALL((pixelRgbBuffer, offset, color) -> {
-      pixelRgbBuffer[offset++] = color;
-      pixelRgbBuffer[offset] = color;
-      offset += SCREEN_WIDTH;
-
-      pixelRgbBuffer[offset--] = color;
-      pixelRgbBuffer[offset] = color;
-      offset -= SCREEN_WIDTH - 2;
-      return offset;
-    }),
-    EVEN((pixelRgbBuffer, offset, color) -> {
-      pixelRgbBuffer[offset++] = color;
-      pixelRgbBuffer[offset++] = color;
-      return offset;
-    }),
-    ODD((pixelRgbBuffer, offset, color) -> {
-      pixelRgbBuffer[SCREEN_WIDTH + offset++] = color;
-      pixelRgbBuffer[SCREEN_WIDTH + offset++] = color;
-      return offset;
-    });
-    private final LineRenderModeFunction processor;
-
-    LineRenderMode(final LineRenderModeFunction processor) {
-      this.processor = processor;
-    }
-
-    public int apply(final int[] buffer, final int offset, final int color) {
-      return this.processor.apply(buffer, offset, color);
-    }
-
-  }
-
-  @FunctionalInterface
-  public interface LineRenderModeFunction {
-    int apply(int[] buffer, int offset, int color);
+    ALL,
+    EVEN,
+    ODD
   }
 
   private record PaperLocation(int x, int y) {
+  }
+
+  private record BorderTone(int raw, int beam, int gap) {
+    private static BorderTone of(final TvFilterChain chain, final int raw) {
+      final Color color = new Color(raw);
+      return new BorderTone(
+          raw,
+          chain.applyBorderColor(color).getRGB(),
+          chain.applyBorderGapColor(color).getRGB());
+    }
   }
 }

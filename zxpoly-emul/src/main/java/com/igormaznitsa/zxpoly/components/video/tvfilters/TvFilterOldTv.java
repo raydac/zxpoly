@@ -1,15 +1,17 @@
 package com.igormaznitsa.zxpoly.components.video.tvfilters;
 
 import java.awt.Color;
-import java.awt.image.BufferedImage;
-import java.awt.image.DataBufferInt;
 import java.util.Arrays;
 
 public class TvFilterOldTv implements TvFilter {
 
-  private static final TvFilterOldTv INSTANCE = new TvFilterOldTv();
   private static final int PHASE_STEP = 81;
+  private static final int RED_BLUE = 0xFF00FF;
+  private static final int GREEN = 0x00FF00;
+  private static final int ALPHA = 0xFF000000;
   private static final int[] SIN = sinTable();
+  private static final int[] GAP_REACH = CrtScanGap.reachByBeam(CrtScanGap.COLOR_FULL);
+  private static final TvFilterOldTv INSTANCE = new TvFilterOldTv();
 
   TvFilterOldTv() {
 
@@ -23,16 +25,19 @@ public class TvFilterOldTv implements TvFilter {
     return table;
   }
 
-  private static int rgb2y(final int r, final int g, final int b) {
-    return (2449 * r + 4809 * g + 934 * b + 1024) >> 11;
+  private static int rgb2y(final int rgb) {
+    return (2449 * ((rgb >>> 16) & 0xFF) + 4809 * ((rgb >>> 8) & 0xFF) + 934 * (rgb & 0xFF) + 1024)
+        >> 11;
   }
 
-  private static int rgb2u(final int r, final int g, final int b) {
-    return (4096 * b - 1383 * r - 2713 * g + 1024) >> 11;
+  private static int rgb2u(final int rgb) {
+    return (4096 * (rgb & 0xFF) - 1383 * ((rgb >>> 16) & 0xFF) - 2713 * ((rgb >>> 8) & 0xFF) + 1024)
+        >> 11;
   }
 
-  private static int rgb2v(final int r, final int g, final int b) {
-    return (4096 * r - 3430 * g - 666 * b + 1024) >> 11;
+  private static int rgb2v(final int rgb) {
+    return (4096 * ((rgb >>> 16) & 0xFF) - 3430 * ((rgb >>> 8) & 0xFF) - 666 * (rgb & 0xFF) + 1024)
+        >> 11;
   }
 
   private static int compositeToRgb(final int y, final int u, final int v) {
@@ -49,12 +54,16 @@ public class TvFilterOldTv implements TvFilter {
     return clampChannel((8192 * lifted + 16384) >> 15);
   }
 
-  static int settledNeutral(final int red, final int green, final int blue) {
-    return neutralFromLifted(liftBlackLevel(rgb2y(red, green, blue)));
+  static int settledNeutral(final int rgb) {
+    return neutralFromLifted(liftBlackLevel(rgb2y(rgb)));
   }
 
   private static int liftBlackLevel(final int smeared) {
     return Math.min(CrtScanGap.COLOR_FULL, ((smeared * 15) >> 4) + 48);
+  }
+
+  static int dimInGap(final int sample, final int spot) {
+    return CrtScanGap.dim(sample, GAP_REACH[spot]);
   }
 
   public static TvFilterOldTv getInstance() {
@@ -62,14 +71,29 @@ public class TvFilterOldTv implements TvFilter {
   }
 
   private static SettledBeam settledBeam(final int rgb) {
-    final int red = (rgb >> 16) & 0xFF;
-    final int green = (rgb >> 8) & 0xFF;
-    final int blue = rgb & 0xFF;
-    final int lifted = liftBlackLevel(rgb2y(red, green, blue));
-    final int chromaU = rgb2u(red, green, blue);
-    final int chromaV = rgb2v(red, green, blue);
+    final int lifted = liftBlackLevel(rgb2y(rgb));
+    final int chromaU = rgb2u(rgb);
+    final int chromaV = rgb2v(rgb);
     final int scale = PalHeadroom.chromaScale(lifted, chromaU, chromaV, CrtScanGap.COLOR_FULL);
     return new SettledBeam(lifted, (chromaU * scale) >> 8, (chromaV * scale) >> 8);
+  }
+
+  private static void softenRow(final int[] argb, final int row) {
+    final int last = row + RASTER_WIDTH_ARGB_INT - 1;
+    int previous = argb[row];
+    for (int x = row; x <= last; x++) {
+      final int current = argb[x];
+      final int next = x == last ? current : argb[x + 1];
+      argb[x] = (current & ALPHA) | soften(current, previous, next);
+      previous = current;
+    }
+  }
+
+  private static int soften(final int center, final int left, final int right) {
+    final int redBlue =
+        (left & RED_BLUE) + ((center & RED_BLUE) << 1) + (right & RED_BLUE);
+    final int green = (left & GREEN) + ((center & GREEN) << 1) + (right & GREEN);
+    return ((redBlue >>> 2) & RED_BLUE) | ((green >>> 2) & GREEN);
   }
 
   @Override
@@ -89,54 +113,8 @@ public class TvFilterOldTv implements TvFilter {
     return true;
   }
 
-  private record SettledBeam(int lifted, int chromaU, int chromaV) {
-  }
-
-  private static void softenRow(final int[] argb, final int row, final int width) {
-    int previous = argb[row] & 0xFFFFFF;
-    for (int x = 0; x < width; x++) {
-      final int current = argb[row + x];
-      final int next = x == width - 1 ? current : argb[row + x + 1];
-      final int softened = soften(current & 0xFFFFFF, previous, next & 0xFFFFFF);
-      previous = current & 0xFFFFFF;
-      argb[row + x] = (current & 0xFF000000) | softened;
-    }
-  }
-
-  private static int soften(final int center, final int left, final int right) {
-    return (mixChannel(center, left, right, 16) << 16)
-        | (mixChannel(center, left, right, 8) << 8)
-        | mixChannel(center, left, right, 0);
-  }
-
-  private static int mixChannel(
-      final int center,
-      final int left,
-      final int right,
-      final int shift
-  ) {
-    final int middle = (center >>> shift) & 0xFF;
-    return (((left >>> shift) & 0xFF) + (middle << 1) + ((right >>> shift) & 0xFF)) >>> 2;
-  }
-
-  private static void softenBytes(final byte[] rgb, final int row, final int width) {
-    int previous = packed(rgb, row);
-    for (int x = 0; x < width; x++) {
-      final int index = row + x;
-      final int current = packed(rgb, index);
-      final int next = x == width - 1 ? current : packed(rgb, index + 1);
-      final int softened = soften(current, previous, next);
-      previous = current;
-      final int pos = index * 3;
-      rgb[pos] = (byte) (softened >>> 16);
-      rgb[pos + 1] = (byte) (softened >>> 8);
-      rgb[pos + 2] = (byte) softened;
-    }
-  }
-
-  private static int packed(final byte[] rgb, final int index) {
-    final int pos = index * 3;
-    return ((rgb[pos] & 0xFF) << 16) | ((rgb[pos + 1] & 0xFF) << 8) | (rgb[pos + 2] & 0xFF);
+  protected boolean isColorDecoded() {
+    return true;
   }
 
   protected int beamColor(final int lifted, final int chromaU, final int chromaV) {
@@ -145,206 +123,128 @@ public class TvFilterOldTv implements TvFilter {
 
   protected int gapColor(final int spot, final int chromaU, final int chromaV) {
     return compositeToRgb(
-        CrtScanGap.scale(spot, spot, CrtScanGap.COLOR_FULL),
-        CrtScanGap.scale(chromaU, spot, CrtScanGap.COLOR_FULL),
-        CrtScanGap.scale(chromaV, spot, CrtScanGap.COLOR_FULL));
-  }
-
-  protected final BufferedImage writableImage(
-      final BufferedImage source,
-      final boolean firstInChain
-  ) {
-    if (!firstInChain) {
-      return source;
-    }
-
-    System.arraycopy(
-        ((DataBufferInt) source.getRaster().getDataBuffer()).getData(),
-        0,
-        SHARED_BUFFER_RASTER,
-        0,
-        SHARED_BUFFER_RASTER.length);
-    return SHARED_BUFFER;
+        dimInGap(spot, spot),
+        dimInGap(chromaU, spot),
+        dimInGap(chromaV, spot));
   }
 
   @Override
-  public BufferedImage apply(
-      final BufferedImage srcImageArgb512x384,
-      final float zoom,
-      final int argbBorder,
-      final boolean firstInChain
-  ) {
-    final BufferedImage image = this.writableImage(srcImageArgb512x384, firstInChain);
-    final int[] argbBuffer = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
-    this.paintPal(argbBuffer, image.getWidth(), image.getHeight(), argbBorder);
-    return image;
-  }
-
-  @Override
-  public byte[] apply(
-      final boolean forceCopy,
-      final byte[] rgbArray512x384,
-      final int argbBorder
-  ) {
-    final byte[] rgbBuffer =
-        forceCopy ? Arrays.copyOf(rgbArray512x384, rgbArray512x384.length) : rgbArray512x384;
-    this.paintPal(rgbBuffer, argbBorder);
-    return rgbBuffer;
-  }
-
-  private void paintPal(final int[] argb, final int width, final int height, final int argbBorder) {
-    final Beam beam = new Beam(this, width, argbBorder);
+  public void apply(final int[] argb512x384, final int argbBorderColor) {
+    final Beam beam = new Beam(this, argbBorderColor);
     // Two rows are one PAL line. The odd row is the dark gap between beams.
-    for (int y = 0; y < height; y++) {
-      final int row = y * width;
-      if ((y & 1) != 0) {
-        this.paintArgbGap(argb, row, width, beam);
-        continue;
+    for (int zxLine = 0; zxLine < RASTER_HEIGHT / 2; zxLine++) {
+      final int beamRow = zxLine * 2 * RASTER_WIDTH_ARGB_INT;
+      if (this.isColorDecoded()) {
+        beam.paintColorLine(argb512x384, beamRow, zxLine);
+      } else {
+        beam.paintLumaLine(argb512x384, beamRow);
       }
-
-      beam.beginLine(y >>> 1);
-      for (int x = 0; x < width; x++) {
-        final int pos = row + x;
-        final int pixel = argb[pos];
-        argb[pos] = beam.beamPixel(
-            (pixel >>> 16) & 0xFF,
-            (pixel >>> 8) & 0xFF,
-            pixel & 0xFF,
-            x) | (pixel & 0xFF000000);
-      }
-      beam.rememberLine();
-      softenRow(argb, row, width);
+      beam.paintGap(argb512x384, beamRow + RASTER_WIDTH_ARGB_INT);
     }
   }
 
-  private void paintArgbGap(final int[] argb, final int row, final int width, final Beam beam) {
-    for (int x = 0; x < width; x++) {
-      final int pos = row + x;
-      argb[pos] = beam.gapPixel(x, width) | (argb[pos] & 0xFF000000);
-    }
-    softenRow(argb, row, width);
-  }
-
-  private void paintPal(final byte[] rgb, final int argbBorder) {
-    final Beam beam = new Beam(this, RASTER_WIDTH_ARGB_INT, argbBorder);
-    for (int y = 0; y < RASTER_HEIGHT; y++) {
-      final int row = y * RASTER_WIDTH_ARGB_INT;
-      if ((y & 1) != 0) {
-        this.paintByteGap(rgb, row, beam);
-        continue;
-      }
-
-      beam.beginLine(y >>> 1);
-      for (int x = 0; x < RASTER_WIDTH_ARGB_INT; x++) {
-        final int pos = (row + x) * 3;
-        final int pixel =
-            beam.beamPixel(rgb[pos] & 0xFF, rgb[pos + 1] & 0xFF, rgb[pos + 2] & 0xFF, x);
-        rgb[pos] = (byte) (pixel >>> 16);
-        rgb[pos + 1] = (byte) (pixel >>> 8);
-        rgb[pos + 2] = (byte) pixel;
-      }
-      beam.rememberLine();
-      softenBytes(rgb, row, RASTER_WIDTH_ARGB_INT);
-    }
-  }
-
-  private void paintByteGap(final byte[] rgb, final int row, final Beam beam) {
-    for (int x = 0; x < RASTER_WIDTH_ARGB_INT; x++) {
-      final int pos = (row + x) * 3;
-      final int pixel = beam.gapPixel(x, RASTER_WIDTH_ARGB_INT);
-      rgb[pos] = (byte) (pixel >>> 16);
-      rgb[pos + 1] = (byte) (pixel >>> 8);
-      rgb[pos + 2] = (byte) pixel;
-    }
-    softenBytes(rgb, row, RASTER_WIDTH_ARGB_INT);
+  private record SettledBeam(int lifted, int chromaU, int chromaV) {
   }
 
   private static final class Beam {
     private final TvFilterOldTv tone;
-    private final int[] luma;
-    private final int[] chromaU;
-    private final int[] chromaV;
-    private final int[] ownU;
-    private final int[] ownV;
-    private final int[] delayU;
-    private final int[] delayV;
+    private final int[] luma = new int[RASTER_WIDTH_ARGB_INT];
+    private final int[] chromaU = new int[RASTER_WIDTH_ARGB_INT];
+    private final int[] chromaV = new int[RASTER_WIDTH_ARGB_INT];
+    private final int[] delayU = new int[RASTER_WIDTH_ARGB_INT];
+    private final int[] delayV = new int[RASTER_WIDTH_ARGB_INT];
     private final int borderY;
     private final int borderU;
     private final int borderV;
-    private int previousLuma;
-    private int previousU;
-    private int previousV;
-    private int phase;
-    private int zxLine;
-    private int vFlip;
 
-    private Beam(final TvFilterOldTv tone, final int width, final int argbBorder) {
+    private Beam(final TvFilterOldTv tone, final int argbBorder) {
       this.tone = tone;
-      this.luma = new int[width];
-      this.chromaU = new int[width];
-      this.chromaV = new int[width];
-      this.ownU = new int[width];
-      this.ownV = new int[width];
-      this.delayU = new int[width];
-      this.delayV = new int[width];
-      final int red = (argbBorder >> 16) & 0xFF;
-      final int green = (argbBorder >> 8) & 0xFF;
-      final int blue = argbBorder & 0xFF;
-      this.borderY = rgb2y(red, green, blue);
-      this.borderU = rgb2u(red, green, blue);
-      this.borderV = rgb2v(red, green, blue);
+      this.borderY = rgb2y(argbBorder);
+      this.borderU = rgb2u(argbBorder);
+      this.borderV = rgb2v(argbBorder);
       Arrays.fill(this.delayU, this.borderU);
       Arrays.fill(this.delayV, this.borderV);
     }
 
-    private void beginLine(final int zxLine) {
-      this.zxLine = zxLine;
-      this.vFlip = (zxLine & 1) == 0 ? 0 : 128;
-      this.phase = (zxLine * 48) & 255;
-      this.previousLuma = this.borderY;
-      this.previousU = this.borderU;
-      this.previousV = this.borderV;
+    private void paintColorLine(final int[] argb, final int row, final int zxLine) {
+      final boolean evenLine = (zxLine & 1) == 0;
+      final int phaseV = evenLine ? 0 : 128;
+      int phase = (zxLine * 48) & 255;
+      int previousLuma = this.borderY;
+      int previousU = this.borderU;
+      int previousV = this.borderV;
+
+      int source = argb[row];
+      int sourceY = rgb2y(source);
+      int sourceU = rgb2u(source);
+      int sourceV = rgb2v(source);
+
+      for (int x = 0; x < RASTER_WIDTH_ARGB_INT; x++) {
+        final int pixel = argb[row + x];
+        if (pixel != source) {
+          source = pixel;
+          sourceY = rgb2y(pixel);
+          sourceU = rgb2u(pixel);
+          sourceV = rgb2v(pixel);
+        }
+
+        final int high = sourceY - previousLuma;
+        final int u = sourceU + ((high * SIN[(phase + 64) & 255]) >> 10);
+        final int v = sourceV + ((high * SIN[(phase + phaseV) & 255]) >> 10);
+        phase = (phase + PHASE_STEP) & 255;
+
+        final int vError = (evenLine ? v - previousV : previousV - v) >> 1;
+        // Chroma trails about four ZX pixels, PAL then averages this line with the one above.
+        previousU = (previousU * 7 + u) >> 3;
+        previousV = (previousV * 7 + v) >> 3;
+        final int echoedU = (previousU + this.delayU[x]) >> 1;
+        final int echoedV = (previousV + vError + this.delayV[x]) >> 1;
+        this.delayU[x] = previousU;
+        this.delayV[x] = previousV;
+
+        previousLuma = (sourceY * 3 + previousLuma) >> 2;
+        final int lifted = liftBlackLevel(previousLuma);
+        final int scale =
+            PalHeadroom.chromaScale(lifted, echoedU, echoedV, CrtScanGap.COLOR_FULL);
+        this.luma[x] = lifted;
+        this.chromaU[x] = (echoedU * scale) >> 8;
+        this.chromaV[x] = (echoedV * scale) >> 8;
+        argb[row + x] = (pixel & ALPHA)
+            | this.tone.beamColor(lifted, this.chromaU[x], this.chromaV[x]);
+      }
+      softenRow(argb, row);
     }
 
-    private int beamPixel(final int red, final int green, final int blue, final int x) {
-      final int luma = rgb2y(red, green, blue);
-      final int high = luma - this.previousLuma;
-      final int crossU = (high * SIN[(this.phase + 64) & 255]) >> 10;
-      final int crossV = (high * SIN[(this.phase + this.vFlip) & 255]) >> 10;
-      this.phase = (this.phase + PHASE_STEP) & 255;
+    private void paintLumaLine(final int[] argb, final int row) {
+      int previousLuma = this.borderY;
+      int source = argb[row];
+      int sourceY = rgb2y(source);
+      for (int x = 0; x < RASTER_WIDTH_ARGB_INT; x++) {
+        final int pixel = argb[row + x];
+        if (pixel != source) {
+          source = pixel;
+          sourceY = rgb2y(pixel);
+        }
 
-      final int u = rgb2u(red, green, blue) + crossU;
-      final int v = rgb2v(red, green, blue) + crossV;
-      final int vError = ((this.zxLine & 1) == 0 ? v - this.previousV : this.previousV - v) >> 1;
-      // Chroma bottle trails about four ZX pixels. PAL then averages this line with the one above.
-      this.previousU = (this.previousU * 7 + u) >> 3;
-      this.previousV = (this.previousV * 7 + v) >> 3;
-
-      final int smeared = (luma * 3 + this.previousLuma) >> 2;
-      this.previousLuma = smeared;
-      final int lifted = liftBlackLevel(smeared);
-      this.ownU[x] = this.previousU;
-      this.ownV[x] = this.previousV;
-      final int echoedU = (this.previousU + this.delayU[x]) >> 1;
-      final int echoedV = (this.previousV + vError + this.delayV[x]) >> 1;
-      final int scale = PalHeadroom.chromaScale(lifted, echoedU, echoedV, CrtScanGap.COLOR_FULL);
-
-      this.luma[x] = lifted;
-      this.chromaU[x] = (echoedU * scale) >> 8;
-      this.chromaV[x] = (echoedV * scale) >> 8;
-      return this.tone.beamColor(lifted, this.chromaU[x], this.chromaV[x]);
+        previousLuma = (sourceY * 3 + previousLuma) >> 2;
+        this.luma[x] = liftBlackLevel(previousLuma);
+        argb[row + x] = (pixel & ALPHA) | this.tone.beamColor(this.luma[x], 0, 0);
+      }
+      softenRow(argb, row);
     }
 
-    private void rememberLine() {
-      System.arraycopy(this.ownU, 0, this.delayU, 0, this.ownU.length);
-      System.arraycopy(this.ownV, 0, this.delayV, 0, this.ownV.length);
-    }
-
-    private int gapPixel(final int x, final int width) {
-      final int left = x == 0 ? this.luma[0] : this.luma[x - 1];
-      final int right = x == width - 1 ? this.luma[x] : this.luma[x + 1];
-      final int spot = (left + (this.luma[x] << 1) + right) >> 2;
-      return this.tone.gapColor(spot, this.chromaU[x], this.chromaV[x]);
+    private void paintGap(final int[] argb, final int row) {
+      final int last = RASTER_WIDTH_ARGB_INT - 1;
+      int left = this.luma[0];
+      for (int x = 0; x <= last; x++) {
+        final int center = this.luma[x];
+        final int right = x == last ? center : this.luma[x + 1];
+        final int spot = (left + (center << 1) + right) >> 2;
+        argb[row + x] = (argb[row + x] & ALPHA)
+            | this.tone.gapColor(spot, this.chromaU[x], this.chromaV[x]);
+        left = center;
+      }
+      softenRow(argb, row);
     }
   }
 }

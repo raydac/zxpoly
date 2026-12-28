@@ -385,6 +385,17 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
         (PORTw_ZX128_LOCK | PORTw_ZX128_48ROM);
   }
 
+  static long planesToPixels(final long planes) {
+    // 8x8 bit transpose: bit x of plane p becomes bit p of pixel x.
+    long bits = planes;
+    long swap = (bits ^ (bits >>> 7)) & 0x00AA_00AA_00AA_00AAL;
+    bits ^= swap ^ (swap << 7);
+    swap = (bits ^ (bits >>> 14)) & 0x0000_CCCC_0000_CCCCL;
+    bits ^= swap ^ (swap << 14);
+    swap = (bits ^ (bits >>> 28)) & 0x0000_0000_F0F0_F0F0L;
+    return bits ^ swap ^ (swap << 28);
+  }
+
   public long readGfxVideo(final int videoOffset) {
     int offset;
     if ((this.port7FFD.get() & PORTw_ZX128_SCREEN) == 0) {
@@ -395,19 +406,7 @@ public final class ZxPolyModule implements IoDevice, Z80CPUBus, MemoryAccessProv
       offset = 7 * GFX_PAGE_SIZE + (videoOffset << 3);
     }
 
-    long result = 0L;
-    for (int pixIndex = 0; pixIndex < 8; pixIndex++) {
-      result <<= 8;
-      int acc = 0;
-      final int msk = 1 << (7 - pixIndex);
-      for (int bitIndex = 0; bitIndex < 8; bitIndex++) {
-        if ((this.gfxRam[offset + bitIndex] & msk) != 0) {
-          acc |= (1 << bitIndex);
-        }
-      }
-      result |= acc;
-    }
-    return result;
+    return planesToPixels((long) LONG_LE.get(this.gfxRam, offset));
   }
 
   public long readGfxVideo16(final int videoOffset) {

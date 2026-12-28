@@ -6,16 +6,10 @@ public class TvFilterGreenCrt extends AbstractMonochromeOldTvFilter {
   private static final int PEAK_PHOSPHOR = 0x00FF00;
 
   private TvFilterGreenCrt() {
-    super();
+    super(PEAK_PHOSPHOR);
   }
 
   public static TvFilterGreenCrt getInstance() {
     return INSTANCE;
   }
-
-  @Override
-  protected int getPeakPhosphor() {
-    return PEAK_PHOSPHOR;
-  }
-
 }

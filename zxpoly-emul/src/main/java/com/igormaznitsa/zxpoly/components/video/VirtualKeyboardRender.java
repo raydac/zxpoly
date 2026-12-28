@@ -54,6 +54,8 @@ import java.awt.PointerInfo;
 import java.awt.Rectangle;
 import java.awt.event.MouseEvent;
 import java.util.Objects;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import javax.swing.SwingUtilities;
 
 public final class VirtualKeyboardRender {
@@ -85,7 +87,7 @@ public final class VirtualKeyboardRender {
   private final VirtualKeyboardDecoration vkbdDecoration;
   private volatile int ticksTillReleaseStickyKeys = 0;
   private volatile long vkbKeysState = ZXKEY_NONE;
-  private volatile MouseEvent lastMouseClickEvent = null;
+  private final Queue<MouseEvent> mouseEvents = new ConcurrentLinkedQueue<>();
 
   public VirtualKeyboardRender(final Motherboard motherboard,
                                final VirtualKeyboardDecoration vkbdDecoration) {
@@ -94,27 +96,32 @@ public final class VirtualKeyboardRender {
     this.vkbdDecoration = Objects.requireNonNull(vkbdDecoration);
   }
 
-  public void setLastMouseEvent(final MouseEvent clickMouseEvent) {
-    this.lastMouseClickEvent = clickMouseEvent;
+  private static boolean isPointerInside(final Component parent, final Rectangle area) {
+    final PointerInfo pointerInfo = MouseInfo.getPointerInfo();
+    if (pointerInfo == null) {
+      return false;
+    }
+    final Point mousePoint = new Point(pointerInfo.getLocation());
+    SwingUtilities.convertPointFromScreen(mousePoint, parent);
+    return area.contains(mousePoint);
+  }
+
+  public void addMouseEvent(final MouseEvent mouseEvent) {
+    this.mouseEvents.add(mouseEvent);
   }
 
   public void render(final Component parent, final Graphics2D gfx, final Rectangle renderRectangle,
                      final boolean transparentIfNotFocused) {
-    final PointerInfo pointerInfo = MouseInfo.getPointerInfo();
-    final Point mousePoint = new Point(pointerInfo.getLocation());
-    SwingUtilities.convertPointFromScreen(mousePoint, parent);
-
     if (transparentIfNotFocused) {
       gfx.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER,
-          renderRectangle.contains(mousePoint) ? 1.0f : 0.5f));
+          isPointerInside(parent, renderRectangle) ? 1.0f : 0.5f));
     }
     gfx.drawImage(this.vkbdDecoration.getImage(), renderRectangle.x, renderRectangle.y,
         renderRectangle.width, renderRectangle.height, null);
 
-    final MouseEvent lastClickEvent = this.lastMouseClickEvent;
-    this.lastMouseClickEvent = null;
-    processVkbMouseClick(renderRectangle, lastClickEvent);
-    drawVkbState(gfx, renderRectangle);
+    // One event per shown frame, so a quick click is held long enough for the ZX to scan it.
+    this.processVkbMouseClick(renderRectangle, this.mouseEvents.poll());
+    this.drawVkbState(gfx, renderRectangle);
   }
 
   private void drawVkbState(final Graphics2D gfx, final Rectangle keyboardArea) {
@@ -152,49 +159,51 @@ public final class VirtualKeyboardRender {
   }
 
   public void processVkbMouseClick(final Rectangle keyboardArea, final MouseEvent mouseEvent) {
-    long result = this.vkbKeysState;
+    if (mouseEvent == null) {
+      return;
+    }
+
+    if (mouseEvent.getID() == MouseEvent.MOUSE_PRESSED) {
+      this.pressKeyAt(keyboardArea, mouseEvent.getPoint());
+    } else {
+      this.releaseOrdinaryKeys();
+    }
+  }
+
+  private void pressKeyAt(final Rectangle keyboardArea, final Point point) {
+    if (!keyboardArea.contains(point)) {
+      return;
+    }
 
     final double scaleX = (double) keyboardArea.width / this.vkbdDecoration.getWidth();
     final double scaleY = (double) keyboardArea.height / this.vkbdDecoration.getHeight();
-
-    if (mouseEvent != null && keyboardArea.contains(mouseEvent.getPoint())) {
-      final Point normalized =
-          new Point((int) Math.round((mouseEvent.getPoint().x - keyboardArea.x) / scaleX),
-              (int) Math.round((mouseEvent.getPoint().y - keyboardArea.y) / scaleY));
-      final int pressedKeyBits = this.vkbdDecoration.findPressedKeyBits(normalized);
-      if (pressedKeyBits < 0) {
-        return;
-      }
-
-      final long keyCode = KEY_TABLE[BIT2KEY[pressedKeyBits]];
-
-      final boolean pressingEvent = mouseEvent.getID() == MouseEvent.MOUSE_PRESSED;
-
-      if ((keyCode & ~VKB_STICKY_KEYS) != 0) {
-        final long woSticky = keyCode & ~VKB_STICKY_KEYS;
-        if (pressingEvent) {
-          result &= ~woSticky;
-        } else {
-          result |= woSticky;
-        }
-      }
-
-      if ((keyCode & VKB_STICKY_KEYS) != 0) {
-        if (pressingEvent) {
-          result ^= (keyCode & VKB_STICKY_KEYS);
-          if ((result & VKB_STICKY_KEYS) == 0) {
-            this.ticksTillReleaseStickyKeys = TICKS_BEFORE_RELEASE_STICKY;
-          }
-        }
-      }
+    final int pressedKeyBits = this.vkbdDecoration.findPressedKeyBits(new Point(
+        (int) Math.round((point.x - keyboardArea.x) / scaleX),
+        (int) Math.round((point.y - keyboardArea.y) / scaleY)));
+    if (pressedKeyBits < 0) {
+      return;
     }
-    this.vkbKeysState = result;
+
+    final long keyCode = KEY_TABLE[BIT2KEY[pressedKeyBits]];
+    if ((keyCode & VKB_STICKY_KEYS) == 0) {
+      this.vkbKeysState &= ~keyCode;
+      return;
+    }
+
+    this.vkbKeysState ^= keyCode;
+    if ((this.vkbKeysState & VKB_STICKY_KEYS) == 0) {
+      this.ticksTillReleaseStickyKeys = TICKS_BEFORE_RELEASE_STICKY;
+    }
+  }
+
+  private void releaseOrdinaryKeys() {
+    this.vkbKeysState |= ZXKEY_NONE & ~VKB_STICKY_KEYS;
   }
 
   public void doReset() {
     this.vkbKeysState = ZXKEY_NONE;
     this.ticksTillReleaseStickyKeys = 0;
-    this.lastMouseClickEvent = null;
+    this.mouseEvents.clear();
   }
 
   public long getKeyState() {

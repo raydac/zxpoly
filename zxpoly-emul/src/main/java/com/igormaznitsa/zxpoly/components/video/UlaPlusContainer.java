@@ -1,6 +1,5 @@
 package com.igormaznitsa.zxpoly.components.video;
 
-import java.awt.Color;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicIntegerArray;
 
@@ -12,7 +11,6 @@ public final class UlaPlusContainer {
 
   private final byte[] palette = new byte[64];
   private final AtomicIntegerArray paletteRgb = new AtomicIntegerArray(64);
-  private final Color[] paletteColor = new Color[64];
   private final boolean enabled;
   private volatile int register;
   private volatile int mode;
@@ -66,7 +64,6 @@ public final class UlaPlusContainer {
       this.paletteRgb.set(i, 0xFF000000);
     }
     Arrays.fill(this.palette, (byte) 0);
-    Arrays.fill(this.paletteColor, new Color(0xFF000000, true));
 
 //    this.loadPalette(new byte[]{
 //        0b00000000,
@@ -123,8 +120,8 @@ public final class UlaPlusContainer {
   }
 
 
-  public Color findColorForIndex(final int index) {
-    return this.paletteColor[index & 63];
+  public int findRgbForIndex(final int index) {
+    return this.paletteRgb.get(index & 63);
   }
 
   public int findInkRgbForAttribute(final int attribute) {
@@ -170,9 +167,7 @@ public final class UlaPlusContainer {
         case 0: {
           // palette
           this.palette[subgroup] = (byte) value;
-          final int rgb = grbToRgb(value);
-          this.paletteRgb.set(subgroup, rgb);
-          this.paletteColor[subgroup] = new Color(rgb, true);
+          this.paletteRgb.set(subgroup, grbToRgb(value));
         }
         break;
         case 1: {
@@ -188,9 +183,7 @@ public final class UlaPlusContainer {
     for (int i = 0; i < Math.min(palette.length, 64); i++) {
       final int item = palette[i] & 0xFF;
       this.palette[i] = (byte) item;
-      final int rgb = grbToRgb(item);
-      this.paletteRgb.set(i, rgb);
-      this.paletteColor[i] = new Color(rgb, true);
+      this.paletteRgb.set(i, grbToRgb(item));
     }
   }
 

@@ -17,9 +17,8 @@ public class FloatingBusTest extends TestCase {
   @Test
   public void testIdleIoCycleStillReturnsTheNextPixelFetch() throws Exception {
     final TimingProfile profile = TimingProfile.PENTAGON128;
-    final UlaTact[] frame = profile.makeUlaFrame();
-    final int accessTstate = this.shiftCycleBeforePixelFetch(profile, frame);
-    final UlaTact fetched = frame[profile.floatingBusTstate(accessTstate)];
+    final int accessTstate = this.shiftCycleBeforePixelFetch(profile);
+    final UlaTact fetched = profile.getUlaTact(profile.floatingBusTstate(accessTstate));
     final byte[] rom = new byte[0x4000];
     rom[fetched.addressPixel & 0x3FFF] = 0x5A;
 
@@ -29,10 +28,10 @@ public class FloatingBusTest extends TestCase {
     assertEquals(0x5A, sample & 0xFF);
   }
 
-  private int shiftCycleBeforePixelFetch(final TimingProfile profile, final UlaTact[] frame) {
+  private int shiftCycleBeforePixelFetch(final TimingProfile profile) {
     for (int tstate = 0; tstate < profile.tstatesFrame; tstate++) {
-      if (!this.isPixelFetch(frame[tstate].type)
-          && this.isPixelFetch(frame[profile.floatingBusTstate(tstate)].type)) {
+      if (!this.isPixelFetch(profile.getUlaTact(tstate).type)
+          && this.isPixelFetch(profile.getUlaTact(profile.floatingBusTstate(tstate)).type)) {
         return tstate;
       }
     }

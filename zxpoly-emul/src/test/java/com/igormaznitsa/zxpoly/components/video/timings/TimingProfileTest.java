@@ -4,10 +4,17 @@ import static com.igormaznitsa.zxpoly.components.video.timings.TimingProfile.Ula
 import static com.igormaznitsa.zxpoly.components.video.timings.TimingProfile.UlaTact.TYPE_BORDER_FETCH_B1;
 import static com.igormaznitsa.zxpoly.components.video.timings.TimingProfile.UlaTact.TYPE_SHIFT1_AND_FETCH_B2;
 
+import java.util.stream.IntStream;
 import junit.framework.TestCase;
 import org.junit.Test;
 
 public class TimingProfileTest extends TestCase {
+
+  private static TimingProfile.UlaTact[] ulaFrame(final TimingProfile profile) {
+    return IntStream.range(0, profile.tstatesFrame)
+        .mapToObj(profile::getUlaTact)
+        .toArray(TimingProfile.UlaTact[]::new);
+  }
 
   @Test
   public void testSpectrum48IntToPaperAndContention() {
@@ -17,7 +24,7 @@ public class TimingProfileTest extends TestCase {
     assertEquals(14336, profile.tstatesStartScreen);
     assertEquals(32, profile.tstatesInt);
 
-    final TimingProfile.UlaTact[] frame = profile.makeUlaFrame();
+    final TimingProfile.UlaTact[] frame = ulaFrame(profile);
     assertEquals(6, frame[14335].contention);
     assertEquals(5, frame[14336].contention);
     assertEquals(TYPE_BORDER_FETCH_B1, frame[14334].type);
@@ -38,7 +45,7 @@ public class TimingProfileTest extends TestCase {
     assertEquals(14362, profile.tstatesStartScreen);
     assertEquals(36, profile.tstatesInt);
 
-    final TimingProfile.UlaTact[] frame = profile.makeUlaFrame();
+    final TimingProfile.UlaTact[] frame = ulaFrame(profile);
     assertEquals(6, frame[14361].contention);
     assertEquals(5, frame[14362].contention);
     assertEquals(TYPE_BORDER_FETCH_B1, frame[14360].type);
@@ -55,7 +62,7 @@ public class TimingProfileTest extends TestCase {
     assertEquals(71680, profile.tstatesFrame);
     assertEquals(0, profile.tstatesUlaPhase);
     assertEquals(17988, profile.tstatesStartScreen);
-    assertEquals(TYPE_SHIFT1_AND_FETCH_B2, profile.makeUlaFrame()[17988].type);
+    assertEquals(TYPE_SHIFT1_AND_FETCH_B2, profile.getUlaTact(17988).type);
     assertFalse(profile.evenM1);
   }
 
@@ -99,12 +106,7 @@ public class TimingProfileTest extends TestCase {
   }
 
   @Test
-  public void testBorderRasterMatchesPaperColumn() {
-    for (final TimingProfile profile : TimingProfile.values()) {
-      assertEquals(
-          profile.toRasterTstate(profile.tstatesStartScreen),
-          profile.toBorderRasterTstate(profile.tstatesStartScreen));
-    }
+  public void testBorderHoldFollowsTheMachine() {
     assertEquals(4, TimingProfile.SPECTRUM48.borderHoldTstates);
     assertEquals(4, TimingProfile.SPECTRUM128.borderHoldTstates);
     assertEquals(1, TimingProfile.PENTAGON128.borderHoldTstates);
@@ -141,7 +143,7 @@ public class TimingProfileTest extends TestCase {
   @Test
   public void testSpectrum128PaperContentionPattern() {
     this.assertPaperContentionPattern(TimingProfile.SPECTRUM128, 14361);
-    final TimingProfile.UlaTact[] frame = TimingProfile.SPECTRUM128.makeUlaFrame();
+    final TimingProfile.UlaTact[] frame = ulaFrame(TimingProfile.SPECTRUM128);
     assertEquals(6, frame[14361 + 228].contention);
     assertEquals(5, frame[14362 + 228].contention);
   }
@@ -149,7 +151,7 @@ public class TimingProfileTest extends TestCase {
   @Test
   public void testPentagonHasNoMemoryContention() {
     final TimingProfile profile = TimingProfile.PENTAGON128;
-    final TimingProfile.UlaTact[] frame = profile.makeUlaFrame();
+    final TimingProfile.UlaTact[] frame = ulaFrame(profile);
 
     assertEquals(0, frame[profile.tstatesStartScreen].contention);
     assertEquals(0, profile.memoryContentionDelay(0, 0x4000, profile.tstatesStartScreen));
@@ -186,7 +188,7 @@ public class TimingProfileTest extends TestCase {
 
   private void assertPaperContentionPattern(final TimingProfile profile,
                                             final int firstContendedT) {
-    final TimingProfile.UlaTact[] frame = profile.makeUlaFrame();
+    final TimingProfile.UlaTact[] frame = ulaFrame(profile);
     final int[] expected = {6, 5, 4, 3, 2, 1, 0, 0};
 
     for (int i = 0; i < 128; i++) {

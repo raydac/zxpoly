@@ -6,6 +6,19 @@ __2.5.1 (unreleased)__
 - Old TV Color tones the border with the same tube as the picture, including the scan-line groove, so a black surround no longer draws a hard edge around the screen, and those grooves stay lined up with the picture when the window is scaled, including full screen
 - Old TV filters keep the speaker steady when the picture is scaled
 - Old TV Amber and Old TV Green use colours closer to real amber and green tubes, and keep the usual brightness of Spectrum colours
+- the screen, the video filters and the sound need less CPU, a still picture is not redrawn all the time, and the emulator takes about 8 MB less memory
+- painting a large window no longer holds back the emulation
+- AY noise is no longer an octave too high, high AY notes no longer go flat, and an envelope always starts with a full step
+- the speaker is heard with the inverse volume profiles
+- a recorded WAV is as clean as the live sound, and a write error stops the recording
+- turning the sound off no longer hangs the window when the sound device does not respond
+- FLASH blinks at the speed of a real Spectrum
+- Grayscale, Black & White, Old TV Amber and Old TV Green give the border the brightness of the picture
+- Gaussian blur no longer leaves a thin frame around the picture
+- quick clicks on the virtual keyboard are not lost, and a key is released wherever the mouse button goes up
+- Spec256 HideSameInkPaper works for all colours
+- a ZX-Poly module moved to memory base 7 no longer stops the emulator
+- video streaming keeps the chosen frame rate and no longer loads the CPU while it waits
 
 __2.5.0 (20-dec-2026)__
 

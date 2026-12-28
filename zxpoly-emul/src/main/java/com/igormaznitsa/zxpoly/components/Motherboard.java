@@ -61,6 +61,7 @@ public final class Motherboard implements ZxPolyConstants {
   private static final Logger LOGGER = Logger.getLogger(Motherboard.class.getName());
 
   private static final int NUMBER_OF_MODULES = 4;
+  private static final int FRAMES_PER_FLASH_PHASE = 16;
   private final ZxPolyModule[] modules;
   private final IoDevice[] ioDevices;
   private final IoDevice[] ioDevicesPreStep;
@@ -74,7 +75,6 @@ public final class Motherboard implements ZxPolyConstants {
   private final TimingProfile timingProfile;
   private final VolumeProfile soundLevels;
   private final int[] audioLevels;
-  private final TimingProfile.UlaTact[] memoryTimings;
   private final boolean attributePortFf;
   private volatile int port3D00 = (int) System.nanoTime() & 0xFF; // simulate noise after turning on
   private volatile boolean totalReset;
@@ -119,8 +119,6 @@ public final class Motherboard implements ZxPolyConstants {
               i);
       ioDevices.add(this.modules[i]);
     }
-
-    this.memoryTimings = timingProfile.makeUlaFrame();
 
     this.boardMode = boardMode;
 
@@ -223,12 +221,22 @@ public final class Motherboard implements ZxPolyConstants {
     }
   }
 
+  static int mixSpeakerLevel(final int[] levels, final int portFe, final boolean tapeIn) {
+    final int silence = levels[0];
+    final int swing = (levels[(portFe & 0b0_1000) == 0 ? 0 : 14] - silence)
+        + (levels[(portFe & 0b1_0000) == 0 ? 0 : 15] - silence)
+        + (levels[tapeIn ? 6 : 0] - silence);
+    return Math.clamp(silence + swing, 0, 255);
+  }
+
   private void _writeRam(final int address, final int value) {
-    this.ram[address] = (byte) value;
+    if (address < this.ram.length) {
+      this.ram[address] = (byte) value;
+    }
   }
 
   private int _readRam(final int address) {
-    return this.ram[address] & 0xFF;
+    return address < this.ram.length ? this.ram[address] & 0xFF : 0xFF;
   }
 
   public void reset() {
@@ -392,7 +400,7 @@ public final class Motherboard implements ZxPolyConstants {
       }
 
       this.intCounter++;
-      if (this.intCounter >= 25) {
+      if (this.intCounter >= FRAMES_PER_FLASH_PHASE) {
         this.intCounter = 0;
         this.videoFlashState = !this.videoFlashState;
       }
@@ -517,15 +525,9 @@ public final class Motherboard implements ZxPolyConstants {
       final int spentTiStates = this.modules[0].getCpu().getStepTstates();
       this.frameTiStatesCounter += spentTiStates;
 
-      final int feValue = this.video.getPortFE();
-      final int levelTapeOut = this.audioLevels[((feValue >> 3) & 1) == 0 ? 0 : 14];
-      final int levelSpeaker = this.audioLevels[((feValue >> 4) & 1) == 0 ? 0 : 15];
-      final int levelTapeIn = this.audioLevels[this.keyboard.isTapeIn() ? 6 : 0];
-
-      final int mixedLevels =
-          Math.min(this.audioLevels[15], levelSpeaker + levelTapeIn + levelTapeOut);
-
-      this.beeper.setChannelValue(CHANNEL_BEEPER, mixedLevels);
+      this.beeper.setChannelValue(
+          CHANNEL_BEEPER,
+          mixSpeakerLevel(this.audioLevels, this.video.getPortFE(), this.keyboard.isTapeIn()));
 
       for (final IoDevice device : this.ioDevicesPostStep) {
         device.postStep(spentTiStates);
@@ -738,8 +740,8 @@ public final class Motherboard implements ZxPolyConstants {
 
       if (result < 0) {
         if (this.attributePortFf && (port & 1) != 0) {
-          final int ulaT = this.timingProfile.floatingBusTstate(accessTstate);
-          final TimingProfile.UlaTact ramState = this.memoryTimings[ulaT];
+          final TimingProfile.UlaTact ramState =
+              this.timingProfile.getUlaTact(this.timingProfile.floatingBusTstate(accessTstate));
           switch (ramState.type) {
             case TYPE_BORDER_FETCH_B1:
             case TYPE_SHIFT1_AND_FETCH_B2:

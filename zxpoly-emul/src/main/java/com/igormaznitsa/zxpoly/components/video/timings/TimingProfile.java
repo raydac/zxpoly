@@ -81,8 +81,7 @@ public enum TimingProfile {
   public final int borderOutDelay;
   public final boolean evenM1;
   private final int[] contention;
-  private final int[] contentionByCpuT;
-  private final int[] borderRasterByCpuT;
+  private final byte[] contentionByCpuT;
 
   TimingProfile(
       final int clockFreq,
@@ -137,11 +136,9 @@ public enum TimingProfile {
     this.tstatesStartScreen = tstatesIntToPaper;
     this.tstatesUlaPhase = Math.floorMod(ulaFirstPaper - tstatesIntToPaper, this.tstatesFrame);
 
-    this.contentionByCpuT = new int[this.tstatesFrame];
-    this.borderRasterByCpuT = new int[this.tstatesFrame];
+    this.contentionByCpuT = new byte[this.tstatesFrame];
     for (int cpuT = 0; cpuT < this.tstatesFrame; cpuT++) {
-      this.contentionByCpuT[cpuT] = this.makeContention(cpuT);
-      this.borderRasterByCpuT[cpuT] = Math.floorMod(cpuT + this.tstatesUlaPhase, this.tstatesFrame);
+      this.contentionByCpuT[cpuT] = (byte) this.makeContention(cpuT);
     }
   }
 
@@ -170,12 +167,6 @@ public enum TimingProfile {
     return Math.floorMod(cpuTstate + this.tstatesUlaPhase, this.tstatesFrame);
   }
 
-  public int toBorderRasterTstate(final int cpuTstate) {
-    return cpuTstate >= 0 && cpuTstate < this.tstatesFrame
-        ? this.borderRasterByCpuT[cpuTstate]
-        : this.toRasterTstate(cpuTstate);
-  }
-
   public int paperByteCpuT(final int byteIndex) {
     return this.tstatesStartScreen
         + (byteIndex >>> 5) * this.tstatesPerLine
@@ -193,18 +184,12 @@ public enum TimingProfile {
     return changed - Math.floorMod(raster - aligned, this.tstatesFrame);
   }
 
-  public UlaTact[] makeUlaFrame() {
-    final UlaTact[] result = new UlaTact[this.tstatesFrame];
-
-    for (int cpuT = 0; cpuT < this.tstatesFrame; cpuT++) {
-      final int rasterT = this.toRasterTstate(cpuT);
-      result[cpuT] = this.makeTact(
-          cpuT,
-          rasterT / this.tstatesPerLine,
-          rasterT % this.tstatesPerLine);
-    }
-
-    return result;
+  public UlaTact getUlaTact(final int cpuT) {
+    final int rasterT = this.toRasterTstate(cpuT);
+    return this.makeTact(
+        cpuT,
+        rasterT / this.tstatesPerLine,
+        rasterT % this.tstatesPerLine);
   }
 
   private int makeContention(final int cpuT) {

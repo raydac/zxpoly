@@ -4,7 +4,7 @@ import java.util.Objects;
 
 public final class Ay8910Chip {
 
-  private static final int MACHINE_CYCLES_PER_ATICK = 16;
+  private static final int TSTATES_PER_TICK = 16;
 
   private static final int REG_TONE_PERIOD_A_FINE = 0x00;
   private static final int REG_TONE_PERIOD_A_ROUGH = 0x01;
@@ -62,11 +62,12 @@ public final class Ay8910Chip {
   private int counterC;
   private int counterN;
   private int signalNcba;
-  private long machineCycleCounter;
+  private int tickTstates;
   private int counterE;
   private int envIndexCounter;
   private int envelopeVolume;
   private int rngReg = 1;
+  private boolean registersChanged = true;
 
   public Ay8910Chip(final Ay8910SignalConsumer signalConsumer) {
     this.signalConsumer = Objects.requireNonNull(signalConsumer);
@@ -116,6 +117,7 @@ public final class Ay8910Chip {
 
   public void writeData(final int address, int value) {
     value &= REG_DATA_MASK[address & 0xF];
+    this.registersChanged = true;
 
     switch (address & 0xF) {
       case REG_TONE_PERIOD_A_FINE: {
@@ -176,6 +178,7 @@ public final class Ay8910Chip {
         this.enfAttack = (value & ENV_FLAG_ATTACK) != 0;
         this.enfHold = (value & ENV_FLAG_HOLD) != 0;
         this.enfCont = (value & ENV_FLAG_CONT) != 0;
+        this.counterE = 0;
         this.envIndexCounter = 0;
         this.envelopeVolume = this.enfAttack ? ENV_MIN : ENV_MAX;
       }
@@ -202,18 +205,18 @@ public final class Ay8910Chip {
         (rngReg & 1) == 0 ? this.signalNcba & ~SIGNAL_N : this.signalNcba | SIGNAL_N;
   }
 
-  private void processNoiseGen(final int audioTicks) {
-    this.counterN += audioTicks;
-    if (this.counterN >= (this.noisePeriod == 0 ? 1 : this.noisePeriod)) {
+  private void tickNoise() {
+    this.counterN++;
+    if (this.counterN >= Math.max(1, this.noisePeriod) << 1) {
       this.counterN = 0;
       this.doRndNoise();
     }
   }
 
-  private void updateEnvelopeVolume(final int audioTicks) {
-    this.counterE += audioTicks;
+  private void tickEnvelope() {
+    this.counterE++;
 
-    if (this.counterE >= (this.envelopePeriod == 0 ? 2 : this.envelopePeriod << 1)) {
+    if (this.counterE >= Math.max(1, this.envelopePeriod) << 1) {
       this.counterE = 0;
 
       if (this.envIndexCounter >= 0) {
@@ -243,23 +246,21 @@ public final class Ay8910Chip {
     }
   }
 
-  private void processPeriods(final int audioTicks) {
-    this.processNoiseGen(audioTicks);
-
-    this.counterA += audioTicks;
-    if (this.counterA >= (this.tonePeriodA == 0 ? 1 : this.tonePeriodA)) {
+  private void tickTones() {
+    this.counterA++;
+    if (this.counterA >= this.tonePeriodA) {
       this.counterA = 0;
       this.signalNcba ^= SIGNAL_A;
     }
 
-    this.counterB += audioTicks;
-    if (this.counterB >= (this.tonePeriodB == 0 ? 1 : this.tonePeriodB)) {
+    this.counterB++;
+    if (this.counterB >= this.tonePeriodB) {
       this.counterB = 0;
       this.signalNcba ^= SIGNAL_B;
     }
 
-    this.counterC += audioTicks;
-    if (this.counterC >= (this.tonePeriodC == 0 ? 1 : this.tonePeriodC)) {
+    this.counterC++;
+    if (this.counterC >= this.tonePeriodC) {
       this.counterC = 0;
       this.signalNcba ^= SIGNAL_C;
     }
@@ -287,20 +288,25 @@ public final class Ay8910Chip {
     this.signalConsumer.onAy8910Levels(this, va, vb, vc);
   }
 
-  public void step(final long spentMachineCyclesForStep) {
-    this.machineCycleCounter += spentMachineCyclesForStep;
-
-    if (this.machineCycleCounter >= MACHINE_CYCLES_PER_ATICK) {
-      final int audioTicks = (int) (this.machineCycleCounter / MACHINE_CYCLES_PER_ATICK);
-      this.machineCycleCounter %= MACHINE_CYCLES_PER_ATICK;
-      processPeriods(audioTicks);
-      updateEnvelopeVolume(audioTicks);
+  public void step(final int spentTstates) {
+    this.tickTstates += spentTstates;
+    if (this.tickTstates < TSTATES_PER_TICK && !this.registersChanged) {
+      return;
     }
+
+    while (this.tickTstates >= TSTATES_PER_TICK) {
+      this.tickTstates -= TSTATES_PER_TICK;
+      this.tickNoise();
+      this.tickTones();
+      this.tickEnvelope();
+    }
+    this.registersChanged = false;
     this.mixOutputSignals();
   }
 
   public void reset() {
     this.addressLatch = 0;
+    this.registersChanged = true;
 
     this.rngReg = 1;
 

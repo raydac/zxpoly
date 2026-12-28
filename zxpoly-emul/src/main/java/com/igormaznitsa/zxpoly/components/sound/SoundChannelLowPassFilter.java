@@ -6,10 +6,9 @@ public final class SoundChannelLowPassFilter {
   public static final int LEVEL_DEFAULT = 30;
   public static final float OFF = -1.0f;
 
-  private static final int SAMPLE_MIN = 0;
-  private static final int SAMPLE_MAX = 255;
   private static final float ALPHA_MILD = 0.25f;
   private static final float ALPHA_STRONG = 0.012f;
+  private static final float SETTLED_DISTANCE = 1.0f / 256.0f;
 
   private final float alpha1;
   private final float alpha2;
@@ -36,6 +35,10 @@ public final class SoundChannelLowPassFilter {
     return (float) (ALPHA_MILD * Math.pow(ALPHA_STRONG / (double) ALPHA_MILD, strength));
   }
 
+  private static int toSample(final float value) {
+    return (int) (value + 0.5d);
+  }
+
   public boolean isActive() {
     return this.active;
   }
@@ -44,26 +47,28 @@ public final class SoundChannelLowPassFilter {
     return this.channelIndex;
   }
 
+  public boolean isSettledAt(final int level) {
+    return !this.active || this.previousFilteredValue == level;
+  }
+
   public void reset() {
     this.previousFilteredValue = 0.0f;
   }
 
   public int update(final int spentTiStates, final int nextLevel) {
-    if (!this.active) {
+    if (this.isSettledAt(nextLevel)) {
       return nextLevel;
     }
     if (spentTiStates <= 0) {
-      return this.clampSample(this.previousFilteredValue);
+      return toSample(this.previousFilteredValue);
     }
 
     final float filteredValue =
         this.alpha1 * (float) nextLevel + this.alpha2 * this.previousFilteredValue;
-    this.previousFilteredValue = filteredValue;
-    return this.clampSample(filteredValue);
-  }
-
-  private int clampSample(final float value) {
-    return Math.clamp(Math.round(value), SAMPLE_MIN, SAMPLE_MAX);
+    // A tail left to decay forever turns denormal, and the FPU then needs far longer per step.
+    this.previousFilteredValue =
+        Math.abs(filteredValue - nextLevel) < SETTLED_DISTANCE ? nextLevel : filteredValue;
+    return toSample(this.previousFilteredValue);
   }
 
 }

@@ -128,11 +128,6 @@ public class VideoControllerScanAlignTest {
       heap[0x15800 + i] = 0x07;
     }
     video.syncUpdateBuffer(0, VideoController.ZXSCREEN_ROWS, VideoController.LineRenderMode.ALL);
-    video.copyWorkScreenToOutputScreen(
-        0,
-        0,
-        VideoController.ZXSCREEN_COLS,
-        VideoController.ZXSCREEN_ROWS);
   }
 
   private void paintWholeBorder(final VideoController video, final int colorIndex) {

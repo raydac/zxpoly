@@ -30,7 +30,6 @@ import java.util.Optional;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -96,6 +95,9 @@ public final class Beeper {
   private final SoundChannelLowPassFilter[] soundChannelLowPassFilters;
   private final int[] channels = new int[8];
   private final int[] filteredChannels = new int[8];
+  private boolean mixOutdated = true;
+  private int mixedLeft;
+  private int mixedRight;
   private final MixerFunction mixerLeft;
   private final MixerFunction mixerRight;
   private final TimingProfile timingProfile;
@@ -150,7 +152,11 @@ public final class Beeper {
   }
 
   public void setChannelValue(final int channel, final int level256) {
-    this.channels[channel] = level256 & 0xFF;
+    final int level = level256 & 0xFF;
+    if (this.channels[channel] != level) {
+      this.channels[channel] = level;
+      this.mixOutdated = true;
+    }
   }
 
   public boolean hasActiveWavFile() {
@@ -219,26 +225,32 @@ public final class Beeper {
 
   public void updateState(final boolean tiStatesInt, final boolean wallClockInt,
                           final int spentTiStates) {
-    final int[] mixedChannels = this.filterChannels(spentTiStates);
-    final int leftChannel = this.mixerLeft.mix(mixedChannels);
-    final int rightChannel = this.mixerRight.mix(mixedChannels);
+    final IBeeper beeper = this.activeInternalBeeper.get();
+    final IWavWriter wavWriter = this.activeWavWriter.get();
+    if (beeper == NULL_BEEPER && wavWriter == NULL_WAV) {
+      return;
+    }
 
-    this.activeInternalBeeper.get()
-        .updateState(tiStatesInt, wallClockInt, spentTiStates, leftChannel, rightChannel);
-    this.activeWavWriter.get()
-        .updateState(tiStatesInt, wallClockInt, spentTiStates, leftChannel, rightChannel);
+    if (this.mixOutdated) {
+      this.mixChannels(spentTiStates);
+    }
+    beeper.updateState(
+        tiStatesInt, wallClockInt, spentTiStates, this.mixedLeft, this.mixedRight);
+    wavWriter.updateState(
+        tiStatesInt, wallClockInt, spentTiStates, this.mixedLeft, this.mixedRight);
   }
 
-  private int[] filterChannels(final int spentTiStates) {
-    if (!this.soundChannelLowPassFilters[0].isActive()) {
-      return this.channels;
+  private void mixChannels(final int spentTiStates) {
+    boolean settled = true;
+    for (int i = 0; i < this.channels.length; i++) {
+      final SoundChannelLowPassFilter filter = this.soundChannelLowPassFilters[i];
+      this.filteredChannels[i] = filter.update(spentTiStates, this.channels[i]);
+      settled &= filter.isSettledAt(this.channels[i]);
     }
 
-    for (int i = 0; i < this.channels.length; i++) {
-      this.filteredChannels[i] =
-          this.soundChannelLowPassFilters[i].update(spentTiStates, this.channels[i]);
-    }
-    return this.filteredChannels;
+    this.mixedLeft = this.mixerLeft.mix(this.filteredChannels);
+    this.mixedRight = this.mixerRight.mix(this.filteredChannels);
+    this.mixOutdated = !settled;
   }
 
   public void reset() {
@@ -251,6 +263,7 @@ public final class Beeper {
     for (final SoundChannelLowPassFilter f : this.soundChannelLowPassFilters) {
       f.reset();
     }
+    this.mixOutdated = true;
   }
 
   public void dropQueuedFrames() {
@@ -304,19 +317,21 @@ public final class Beeper {
 
   private static final class WavWriterImpl implements IWavWriter {
 
-    private final WriterWav.WavFile targetFile;
+    private static final int WAV_FREQ = 44100;
+    private static final int WAV_BITS_PER_SAMPLE = 16;
 
-    private final double framesPerTick;
-    private int lastLeftChannel = 0;
-    private int lastRightChannel = 0;
-    private double frameCounter = 0.0d;
+    private final WriterWav.WavFile targetFile;
+    private final long clockFreq;
+    private long sampleFilled;
+    private long sumLeft;
+    private long sumRight;
+    private boolean failed;
 
     private WavWriterImpl(final TimingProfile timingProfile, final File wavFile)
         throws IOException {
       LOGGER.info("Creating WAV file: " + wavFile);
       this.targetFile = new WriterWav.WavFile(wavFile);
-
-      this.framesPerTick = 44100.0d / timingProfile.clockFreq;
+      this.clockFreq = timingProfile.clockFreq;
 
       final int encoding;
       if (AUDIO_FORMAT.getEncoding() == AudioFormat.Encoding.PCM_SIGNED ||
@@ -333,10 +348,10 @@ public final class Beeper {
       this.targetFile.header(
           encoding,
           AUDIO_FORMAT.getChannels(),
-          44100,
-          176400,
-          4,
-          16
+          WAV_FREQ,
+          WAV_FREQ * SndBufferContainer.FRAME_SIZE,
+          SndBufferContainer.FRAME_SIZE,
+          WAV_BITS_PER_SAMPLE
       );
     }
 
@@ -348,28 +363,38 @@ public final class Beeper {
         final int levelLeft,
         final int levelRight
     ) {
-      final double frameOffset = spentTiStates * this.framesPerTick;
+      if (this.failed) {
+        return;
+      }
 
-      long currentFrame = (long) this.frameCounter;
-      this.frameCounter += frameOffset;
-      long endFrame = (long) this.frameCounter;
-
-      final byte leftHigh = (byte) (this.lastLeftChannel >> 8);
-      final byte leftLow = (byte) this.lastLeftChannel;
-
-      final byte rightHigh = (byte) (this.lastRightChannel >> 8);
-      final byte rightLow = (byte) this.lastRightChannel;
-
+      // A T-state weighs WAV_FREQ units, then one WAV sample is exactly clockFreq units long.
+      long remaining = (long) spentTiStates * WAV_FREQ;
       try {
-        for (; currentFrame < endFrame; currentFrame++) {
-          this.targetFile.data(leftLow, leftHigh, rightLow, rightHigh);
+        while (remaining > 0L) {
+          final long part = Math.min(remaining, this.clockFreq - this.sampleFilled);
+          this.sumLeft += levelLeft * part;
+          this.sumRight += levelRight * part;
+          this.sampleFilled += part;
+          remaining -= part;
+
+          if (this.sampleFilled == this.clockFreq) {
+            this.writeSample();
+          }
         }
       } catch (final IOException ex) {
-        LOGGER.log(Level.SEVERE, "Can't write WAV data into file", ex);
-      } finally {
-        this.lastRightChannel = levelRight;
-        this.lastLeftChannel = levelLeft;
+        this.failed = true;
+        LOGGER.log(Level.SEVERE, "Can't write WAV data into file, recording is stopped", ex);
       }
+    }
+
+    private void writeSample() throws IOException {
+      final int left = SndBufferContainer.average(this.sumLeft, this.clockFreq);
+      final int right = SndBufferContainer.average(this.sumRight, this.clockFreq);
+      this.targetFile.data(
+          (byte) left, (byte) (left >> 8), (byte) right, (byte) (right >> 8));
+      this.sampleFilled = 0L;
+      this.sumLeft = 0L;
+      this.sumRight = 0L;
     }
 
     @Override
@@ -387,18 +412,18 @@ public final class Beeper {
 
     private static final int PLAYBACK_QUEUE_FRAMES = 4;
     private static final int WRITE_STALL_LIMIT_MILLIS = 50;
+    private static final long STOP_LIMIT_MILLIS = 1000L;
 
     private final BlockingQueue<byte[]> soundDataQueue =
         new ArrayBlockingQueue<>(PLAYBACK_QUEUE_FRAMES);
     private final byte[] silenceFrame = new byte[SndBufferContainer.SND_BUFFER_SIZE];
     private final PlaybackCushion cushion = new PlaybackCushion();
-    private final Object lineLock = new Object();
     private final SourceDataLine sourceDataLine;
     private final Thread thread;
     private final SndBufferContainer sndBuffer;
     private final Optional<SourceSoundPort> optionalSourceSoundPort;
-    private final AtomicBoolean playbackClosed = new AtomicBoolean(false);
     private volatile boolean working = true;
+    private volatile boolean frameRestartRequested;
 
     private InternalBeeper(
         final TimingProfile timingProfile,
@@ -433,7 +458,7 @@ public final class Beeper {
 
     @Override
     public void start() {
-      if (this.thread != null && this.working) {
+      if (this.working) {
         this.thread.start();
       }
     }
@@ -446,22 +471,24 @@ public final class Beeper {
         final int levelLeft,
         final int levelRight
     ) {
-      if (this.working) {
-        if (spentTiStates > 0) {
-          this.sndBuffer.setValue(spentTiStates, levelLeft, levelRight);
-        }
-        if (wallClockInt) {
-          this.enqueueFrame(this.sndBuffer.nextBuffer(levelLeft, levelRight));
-          this.sndBuffer.resetPosition();
-        }
+      if (!this.working) {
+        return;
+      }
+
+      if (this.frameRestartRequested) {
+        this.frameRestartRequested = false;
+        this.sndBuffer.reset();
+      }
+      this.sndBuffer.setValue(spentTiStates, levelLeft, levelRight);
+      if (wallClockInt) {
+        this.enqueueFrame(this.sndBuffer.nextBuffer(levelLeft, levelRight));
       }
     }
 
     private void enqueueFrame(final byte[] frame) {
-      final byte[] packet = frame.clone();
-      if (!this.soundDataQueue.offer(packet)) {
+      if (!this.soundDataQueue.offer(frame)) {
         this.soundDataQueue.poll();
-        this.soundDataQueue.offer(packet);
+        this.soundDataQueue.offer(frame);
       }
     }
 
@@ -493,16 +520,14 @@ public final class Beeper {
     }
 
     private int writeChunk(final byte[] data, final int offset, final int length) {
-      synchronized (this.lineLock) {
-        if (!this.sourceDataLine.isOpen()) {
-          return -1;
-        }
-        try {
-          return this.sourceDataLine.write(data, offset, length);
-        } catch (final RuntimeException ex) {
-          LOGGER.log(Level.WARNING, "Sound line write failed", ex);
-          return -1;
-        }
+      if (!this.sourceDataLine.isOpen()) {
+        return -1;
+      }
+      try {
+        return this.sourceDataLine.write(data, offset, length);
+      } catch (final RuntimeException ex) {
+        LOGGER.log(Level.WARNING, "Sound line write failed", ex);
+        return -1;
       }
     }
 
@@ -534,40 +559,33 @@ public final class Beeper {
     }
 
     private boolean ensureLineOpen() {
-      synchronized (this.lineLock) {
-        if (!this.working) {
-          return false;
-        }
-        if (this.sourceDataLine.isOpen()) {
-          return true;
-        }
-        try {
-          this.sourceDataLine.open(
-              SndBufferContainer.AUDIO_FORMAT,
-              SndBufferContainer.SND_BUFFER_SIZE * PlaybackCushion.BUFFER_FRAMES);
-          LOGGER.info(format(
-              "Sound line opened, buffer size is %d byte(s)",
-              this.sourceDataLine.getBufferSize()));
-          return true;
-        } catch (final Exception ex) {
-          LOGGER.log(Level.WARNING, "Can't open sound line", ex);
-          return false;
-        }
+      if (this.sourceDataLine.isOpen()) {
+        return true;
+      }
+      try {
+        this.sourceDataLine.open(
+            SndBufferContainer.AUDIO_FORMAT,
+            SndBufferContainer.SND_BUFFER_SIZE * PlaybackCushion.BUFFER_FRAMES);
+        LOGGER.info(format(
+            "Sound line opened, buffer size is %d byte(s)",
+            this.sourceDataLine.getBufferSize()));
+        return true;
+      } catch (final Exception ex) {
+        LOGGER.log(Level.WARNING, "Can't open sound line", ex);
+        return false;
       }
     }
 
     private boolean startLine() {
-      synchronized (this.lineLock) {
-        if (!this.working || !this.sourceDataLine.isOpen()) {
-          return false;
-        }
-        try {
-          this.sourceDataLine.start();
-          return true;
-        } catch (final Exception ex) {
-          LOGGER.log(Level.WARNING, "Can't start sound line", ex);
-          return false;
-        }
+      if (!this.working || !this.sourceDataLine.isOpen()) {
+        return false;
+      }
+      try {
+        this.sourceDataLine.start();
+        return true;
+      } catch (final Exception ex) {
+        LOGGER.log(Level.WARNING, "Can't start sound line", ex);
+        return false;
       }
     }
 
@@ -633,7 +651,7 @@ public final class Beeper {
     @Override
     public void dropQueuedFrames() {
       this.soundDataQueue.clear();
-      this.sndBuffer.reset();
+      this.frameRestartRequested = true;
     }
 
     private void mainLoop() {
@@ -651,7 +669,8 @@ public final class Beeper {
       } catch (final Exception ex) {
         LOGGER.log(Level.WARNING, "Error in sound line work", ex);
       } finally {
-        this.closePlayback();
+        this.cushion.stop();
+        this.closeLineQuietly();
         LOGGER.info("Thread stopped");
       }
     }
@@ -677,41 +696,50 @@ public final class Beeper {
     }
 
     private void closeLineQuietly() {
-      synchronized (this.lineLock) {
-        try {
-          if (!this.sourceDataLine.isOpen()) {
-            return;
-          }
-          this.sourceDataLine.stop();
-          this.sourceDataLine.flush();
-          this.sourceDataLine.close();
-          LOGGER.info("Line closed");
-        } catch (final Exception ex) {
-          LOGGER.warning("Exception in source line close: " + ex.getMessage());
+      try {
+        if (!this.sourceDataLine.isOpen()) {
+          return;
         }
+        this.sourceDataLine.stop();
+        this.sourceDataLine.flush();
+        this.sourceDataLine.close();
+        LOGGER.info("Line closed");
+      } catch (final Exception ex) {
+        LOGGER.warning("Exception in source line close: " + ex.getMessage());
       }
-    }
-
-    private void closePlayback() {
-      if (!this.playbackClosed.compareAndSet(false, true)) {
-        return;
-      }
-      this.cushion.stop();
-      this.closeLineQuietly();
     }
 
     @Override
     public void dispose() {
-      if (this.thread != null && this.working) {
-        this.working = false;
-        LOGGER.info("Disposing");
-        this.thread.interrupt();
-        this.closePlayback();
-        try {
-          this.thread.join();
-        } catch (final InterruptedException ex) {
-          Thread.currentThread().interrupt();
+      if (!this.working) {
+        return;
+      }
+
+      this.working = false;
+      LOGGER.info("Disposing");
+      this.releaseBlockedWrite();
+      this.thread.interrupt();
+      this.awaitPlaybackEnd();
+    }
+
+    private void releaseBlockedWrite() {
+      // write() of a stalled device ignores interruption, it returns only after stop and flush.
+      try {
+        this.sourceDataLine.stop();
+        this.sourceDataLine.flush();
+      } catch (final RuntimeException ex) {
+        LOGGER.log(Level.WARNING, "Can't stop sound line", ex);
+      }
+    }
+
+    private void awaitPlaybackEnd() {
+      try {
+        this.thread.join(STOP_LIMIT_MILLIS);
+        if (this.thread.isAlive()) {
+          LOGGER.warning("Sound line does not respond, its thread is left behind");
         }
+      } catch (final InterruptedException ex) {
+        Thread.currentThread().interrupt();
       }
     }
   }

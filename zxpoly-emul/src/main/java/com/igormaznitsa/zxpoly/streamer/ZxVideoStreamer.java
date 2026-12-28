@@ -1,18 +1,13 @@
 package com.igormaznitsa.zxpoly.streamer;
 
-import static com.igormaznitsa.zxpoly.components.video.tvfilters.TvFilter.RASTER_HEIGHT;
-import static com.igormaznitsa.zxpoly.components.video.tvfilters.TvFilter.RASTER_WIDTH_ARGB_INT;
-
 import com.igormaznitsa.zxpoly.components.sound.Beeper;
 import com.igormaznitsa.zxpoly.components.video.VideoController;
-import com.igormaznitsa.zxpoly.utils.Timer;
 import com.igormaznitsa.zxpoly.utils.Utils;
 import java.net.InetAddress;
 import java.net.MalformedURLException;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URL;
-import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -23,13 +18,12 @@ import java.util.logging.Logger;
 
 public final class ZxVideoStreamer {
   public static final Logger LOGGER = Logger.getLogger(ZxVideoStreamer.class.getName());
+  private static final int INTS_PER_SECOND = 50;
 
   private final VideoController videoController;
 
   private final AtomicBoolean started = new AtomicBoolean();
   private final Consumer<ZxVideoStreamer> endWorkConsumer;
-  private final Timer wallClock = new Timer(Duration.ofMillis(20));
-  private final byte[] rgbArray = new byte[RASTER_WIDTH_ARGB_INT * RASTER_HEIGHT * 3];
   private final Lock locker = new ReentrantLock();
   private volatile TcpWriter videoWriter;
   private volatile TcpWriter soundWriter;
@@ -37,7 +31,8 @@ public final class ZxVideoStreamer {
   private volatile ZxStreamingSoundPort soudPort;
   private volatile HttpProcessor httpProcessor;
   private volatile Beeper beeper;
-  private volatile Duration delayBetweenFrameGrab;
+  private volatile int intsBetweenFrames;
+  private int intsSinceFrame;
   private volatile boolean internalEntitiesStarted;
 
   public ZxVideoStreamer(
@@ -89,6 +84,37 @@ public final class ZxVideoStreamer {
     }
   }
 
+  static int intsBetweenFrames(final int frameRate) {
+    return Math.max(1, Math.round((float) INTS_PER_SECOND / frameRate));
+  }
+
+  public void start(
+      final Beeper beeper,
+      final String ffmpegPath,
+      final InetAddress address,
+      final int port,
+      final int frameRate
+  ) {
+    if (this.started.compareAndSet(false, true)) {
+      this.beeper = beeper;
+      this.startInternalEntities(address, port, ffmpegPath, frameRate);
+      internalEntitiesStarted = true;
+      final String link = "http://" + this.httpProcessor.getHttpAddress() + '/';
+      try {
+        Utils.browseLink(new URL(link));
+      } catch (MalformedURLException ex) {
+        LOGGER.warning("Can't make URL: " + link);
+      }
+    }
+  }
+
+  private void onDone() {
+    this.stop();
+    if (this.endWorkConsumer != null) {
+      this.endWorkConsumer.accept(this);
+    }
+  }
+
   private void startInternalEntities(
       final InetAddress address,
       final int port,
@@ -99,8 +125,7 @@ public final class ZxVideoStreamer {
       this.videoWriter =
           new TcpWriter("tcp-video-writer", 2, InetAddress.getLoopbackAddress(), 0);
 
-      this.delayBetweenFrameGrab = Duration.ofMillis((1000L + frameRate / 2) / frameRate);
-      this.wallClock.next(this.delayBetweenFrameGrab);
+      this.intsBetweenFrames = intsBetweenFrames(frameRate);
 
       if (this.beeper == null) {
         this.soundWriter = null;
@@ -217,40 +242,15 @@ public final class ZxVideoStreamer {
     }
   }
 
-  public void start(
-      final Beeper beeper,
-      final String ffmpegPath,
-      final InetAddress address,
-      final int port,
-      final int frameRate
-  ) {
-    if (this.started.compareAndSet(false, true)) {
-      this.beeper = beeper;
-      this.startInternalEntities(address, port, ffmpegPath, frameRate);
-      internalEntitiesStarted = true;
-      final String link = "http://" + this.httpProcessor.getHttpAddress() + '/';
-      try {
-        Utils.browseLink(new URL(link));
-      } catch (MalformedURLException ex) {
-        LOGGER.warning("Can't make URL: " + link);
-      }
-    }
-  }
-
-  private void onDone() {
-    this.stop();
-    if (this.endWorkConsumer != null) {
-      this.endWorkConsumer.accept(this);
-    }
-  }
-
   public void onWallclockInt() {
-    if (this.internalEntitiesStarted) {
-      if (this.wallClock.completed()) {
-        this.wallClock.next(this.delayBetweenFrameGrab);
-        this.videoWriter.write(this.videoController.grabRgb(this.rgbArray));
-        this.wallClock.next();
-      }
+    if (!this.internalEntitiesStarted) {
+      return;
+    }
+
+    this.intsSinceFrame++;
+    if (this.intsSinceFrame >= this.intsBetweenFrames) {
+      this.intsSinceFrame = 0;
+      this.videoWriter.write(this.videoController.grabRgb());
     }
   }
 }

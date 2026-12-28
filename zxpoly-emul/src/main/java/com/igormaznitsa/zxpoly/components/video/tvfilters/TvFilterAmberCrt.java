@@ -6,16 +6,10 @@ public class TvFilterAmberCrt extends AbstractMonochromeOldTvFilter {
   private static final int PEAK_PHOSPHOR = 0xFFB000;
 
   private TvFilterAmberCrt() {
-    super();
+    super(PEAK_PHOSPHOR);
   }
 
   public static TvFilterAmberCrt getInstance() {
     return INSTANCE;
   }
-
-  @Override
-  protected int getPeakPhosphor() {
-    return PEAK_PHOSPHOR;
-  }
-
 }

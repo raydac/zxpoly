@@ -3,18 +3,9 @@ package com.igormaznitsa.zxpoly.components.video.tvfilters;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
-import java.awt.image.BufferedImage;
-import java.awt.image.DataBufferInt;
 
 public interface TvFilter {
-  Object RASTER_LOCK = new Object();
-  BufferedImage SHARED_BUFFER =
-      new BufferedImage(512, 384, BufferedImage.TYPE_INT_ARGB);
-  int[] SHARED_BUFFER_RASTER =
-      ((DataBufferInt) SHARED_BUFFER.getRaster().getDataBuffer()).getData();
-
   int RASTER_WIDTH_ARGB_INT = 512;
-  int RASTER_WIDTH_RGB_BYTE = RASTER_WIDTH_ARGB_INT * 3;
   int RASTER_HEIGHT = 384;
 
   default int[] makePalette() {
@@ -33,21 +24,14 @@ public interface TvFilter {
     return false;
   }
 
-  default BufferedImage apply(
-      final BufferedImage srcImageArgb512x384,
-      final float zoom,
-      final int argbBorderColor,
-      final boolean firstInChain
-  ) {
-    return srcImageArgb512x384;
-  }
-
-  default byte[] apply(
-      final boolean forceCopy,
-      final byte[] rgbArray512x384,
-      final int argbBorderColor
-  ) {
-    return rgbArray512x384;
+  /**
+   * Filters the raster in place. Implementations keep no state between calls, so the screen and a
+   * recording may be filtered at the same time.
+   *
+   * @param argb512x384     pixels to be changed
+   * @param argbBorderColor border colour next to the picture
+   */
+  default void apply(final int[] argb512x384, final int argbBorderColor) {
   }
 
   default void apply(

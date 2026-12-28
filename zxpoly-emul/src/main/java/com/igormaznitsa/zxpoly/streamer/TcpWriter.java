@@ -3,6 +3,7 @@ package com.igormaznitsa.zxpoly.streamer;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.Socket;
+import java.util.concurrent.TimeUnit;
 
 public class TcpWriter extends AbstractTcpSingleThreadServer {
 
@@ -23,7 +24,7 @@ public class TcpWriter extends AbstractTcpSingleThreadServer {
   protected void doBusiness(Socket socket) throws Exception {
     final OutputStream outStream = socket.getOutputStream();
     while (!this.isStopped() && !Thread.currentThread().isInterrupted()) {
-      final byte[] next = this.buffer.poll();
+      final byte[] next = this.buffer.poll(100L, TimeUnit.MILLISECONDS);
       if (next != null) {
         outStream.write(next);
       }

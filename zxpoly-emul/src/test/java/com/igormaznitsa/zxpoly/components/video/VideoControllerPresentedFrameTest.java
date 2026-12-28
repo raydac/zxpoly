@@ -17,12 +17,15 @@
 
 package com.igormaznitsa.zxpoly.components.video;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import com.igormaznitsa.zxpoly.components.BoardMode;
 import com.igormaznitsa.zxpoly.components.Motherboard;
 import com.igormaznitsa.zxpoly.components.RomData;
+import com.igormaznitsa.zxpoly.components.TestBoards;
 import com.igormaznitsa.zxpoly.components.sound.VolumeProfile;
 import com.igormaznitsa.zxpoly.components.video.timings.TimingProfile;
 import com.igormaznitsa.zxpoly.components.video.tvfilters.TvFilterChain;
@@ -30,8 +33,10 @@ import com.igormaznitsa.zxpoly.components.video.tvfilters.TvFilterOldTv;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import javax.swing.JPanel;
 import org.junit.Test;
 
 public class VideoControllerPresentedFrameTest {
@@ -76,6 +81,75 @@ public class VideoControllerPresentedFrameTest {
     assertTrue((gap & 0xFFFFFF) < (beam & 0xFFFFFF));
   }
 
+  @Test
+  public void testEveryPixelOfTheWindowIsPainted() throws IOException {
+    for (final BorderWidth borderWidth : BorderWidth.values()) {
+      for (final TimingProfile profile : TimingProfile.values()) {
+        final VideoController video =
+            TestBoards.newBoard(BoardMode.ZX128, profile, borderWidth).getVideoController();
+        new JPanel().add(video);
+        this.renderPaper(video);
+        this.paintWholeBorder(video, 2);
+        video.publishPresentedFrame();
+
+        for (final Dimension window : new Dimension[] {
+            new Dimension(1920, 1080),
+            new Dimension(1301, 703),
+            new Dimension(700, 1200),
+            new Dimension(400, 300)}) {
+          video.zoomForSize(new Rectangle(window));
+          video.setSize(window);
+          final String label = borderWidth + " " + profile + " " + window;
+          assertArrayEquals(
+              label,
+              this.paintOver(video, window, Color.BLACK),
+              this.paintOver(video, window, Color.MAGENTA));
+        }
+      }
+    }
+  }
+
+  @Test
+  public void testUnchangedFrameIsRepaintedOnlyFromTimeToTime() throws IOException {
+    final VideoController video = this.newBoard().getVideoController();
+    this.renderPaper(video);
+    this.paintWholeBorder(video, 1);
+    video.publishPresentedFrame();
+    assertTrue(video.isRepaintDue());
+
+    int repaints = 0;
+    for (int i = 0; i < 100; i++) {
+      this.paintWholeBorder(video, 1);
+      video.publishPresentedFrame();
+      repaints += video.isRepaintDue() ? 1 : 0;
+    }
+    assertEquals(4, repaints);
+
+    this.paintWholeBorder(video, 3);
+    video.publishPresentedFrame();
+    assertTrue(video.isRepaintDue());
+    video.publishPresentedFrame();
+    assertFalse(video.isRepaintDue());
+  }
+
+  private int[] paintOver(
+      final VideoController video,
+      final Dimension window,
+      final Color leftover
+  ) {
+    final BufferedImage image =
+        new BufferedImage(window.width, window.height, BufferedImage.TYPE_INT_RGB);
+    final Graphics2D graphics = image.createGraphics();
+    try {
+      graphics.setColor(leftover);
+      graphics.fillRect(0, 0, window.width, window.height);
+      video.paint(graphics);
+    } finally {
+      graphics.dispose();
+    }
+    return image.getRGB(0, 0, window.width, window.height, null, 0, window.width);
+  }
+
   private boolean containsBorderPair(
       final BufferedImage shown,
       final int beam,
@@ -115,11 +189,6 @@ public class VideoControllerPresentedFrameTest {
 
   private void renderPaper(final VideoController video) {
     video.syncUpdateBuffer(0, VideoController.ZXSCREEN_ROWS, VideoController.LineRenderMode.ALL);
-    video.copyWorkScreenToOutputScreen(
-        0,
-        0,
-        VideoController.ZXSCREEN_COLS,
-        VideoController.ZXSCREEN_ROWS);
   }
 
   private void paintWholeBorder(final VideoController video, final int colorIndex) {

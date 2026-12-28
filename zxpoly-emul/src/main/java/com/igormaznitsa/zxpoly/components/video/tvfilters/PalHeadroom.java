@@ -12,15 +12,22 @@ final class PalHeadroom {
   }
 
   static int chromaScale(final int luma, final int u, final int v, final int fullScale) {
-    if ((u == 0 && v == 0) || fullScale <= 0) {
+    if (fullScale <= 0) {
       return UNIT;
     }
 
     final int room = Math.clamp(luma, 0, max(fullScale - luma, 0));
-    final double amplitude = sqrt((double) u * u + (double) v * v);
-    if (amplitude <= room) {
+    final int energy = u * u + v * v;
+    if (energy <= room * room) {
       return UNIT;
     }
-    return Math.clamp((int) (room * (double) UNIT / amplitude), KEEP, UNIT);
+    if (isBeyondPullback(energy, room)) {
+      return KEEP;
+    }
+    return Math.clamp((int) (room * (double) UNIT / sqrt(energy)), KEEP, UNIT);
+  }
+
+  private static boolean isBeyondPullback(final int energy, final int room) {
+    return (long) energy * KEEP * KEEP >= (long) room * room * UNIT * UNIT;
   }
 }

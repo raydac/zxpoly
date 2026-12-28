@@ -2,6 +2,8 @@ package com.igormaznitsa.zxpoly.components.video.tvfilters;
 
 import static java.lang.Math.min;
 
+import java.util.stream.IntStream;
+
 final class CrtScanGap {
 
   static final int COLOR_FULL = 1020;
@@ -17,16 +19,27 @@ final class CrtScanGap {
   }
 
   static int scale(final int sample, final int beam, final int fullScale) {
-    if (sample == 0 || beam <= 0 || fullScale <= 0) {
+    return dim(sample, reach(beam, fullScale));
+  }
+
+  static int dim(final int sample, final int reach) {
+    return sample * reach / REACH_UNIT;
+  }
+
+  static int[] reachByBeam(final int fullScale) {
+    return IntStream.rangeClosed(0, fullScale).map(beam -> reach(beam, fullScale)).toArray();
+  }
+
+  private static int reach(final int beam, final int fullScale) {
+    if (beam <= 0 || fullScale <= 0) {
       return 0;
     }
 
-    final int level = min(beam, fullScale);
     final long span = fullScale;
-    final long unit = level;
+    final long unit = min(beam, fullScale);
     final long reach = REACH_FLOOR
         + (REACH_LINEAR * unit) / span
         - (REACH_SQUARE * unit * unit) / (span * span);
-    return (int) ((long) sample * Math.clamp(reach, 0L, (long) REACH_UNIT) / REACH_UNIT);
+    return Math.clamp(reach, 0, REACH_UNIT);
   }
 }

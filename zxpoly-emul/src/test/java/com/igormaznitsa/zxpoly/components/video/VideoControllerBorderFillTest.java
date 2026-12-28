@@ -1,6 +1,7 @@
 package com.igormaznitsa.zxpoly.components.video;
 
 import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
 
 import com.igormaznitsa.zxpoly.components.video.timings.TimingProfile;
 import org.junit.Test;
@@ -26,6 +27,16 @@ public class VideoControllerBorderFillTest {
     assertArrayEquals(new int[] {7, 7, 7}, data);
   }
 
+  @Test
+  public void testRunEndStopsAtTheColourChangeAndAtTheLimit() {
+    final int[] data = {5, 5, 5, 7, 7, 5};
+
+    assertEquals(3, VideoController.findRunEnd(data, 0, data.length));
+    assertEquals(2, VideoController.findRunEnd(data, 0, 2));
+    assertEquals(5, VideoController.findRunEnd(data, 3, data.length));
+    assertEquals(6, VideoController.findRunEnd(data, 5, data.length));
+  }
+
   private void assertSpanMatchesPerTact(
       final TimingProfile profile,
       final int from,
@@ -36,13 +47,13 @@ public class VideoControllerBorderFillTest {
     final int[] actual = new int[frame];
 
     for (int cpuT = from; cpuT < to; cpuT++) {
-      expected[profile.toBorderRasterTstate(cpuT)] = color;
+      expected[profile.toRasterTstate(cpuT)] = color;
     }
 
     VideoController.fillRotatedBorder(
         actual,
         frame,
-        profile.toBorderRasterTstate(from),
+        profile.toRasterTstate(from),
         to - from,
         color);
 
