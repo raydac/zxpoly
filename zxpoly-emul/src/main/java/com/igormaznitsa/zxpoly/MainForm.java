@@ -1907,11 +1907,12 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
 
           lastFullScreen.revalidate();
           lastFullScreen.doLayout();
-          vc.zoomForSize(this.scrollPanel.getViewportBorderBounds());
+          vc.zoomToFill(gDevice.getDefaultConfiguration().getBounds());
           SwingUtilities.invokeLater(() -> {
-            this.doVcSize();
             vc.setVkbShow(false);
-            vc.zoomForSize(gDevice.getDefaultConfiguration().getBounds());
+            vc.zoomToFill(vc.getWidth() > 0 && vc.getHeight() > 0
+                ? new Rectangle(vc.getSize())
+                : gDevice.getDefaultConfiguration().getBounds());
             setFastButtonState(FastButton.VIRTUAL_KEYBOARD, false);
           });
         } else {
@@ -1923,9 +1924,9 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
           final boolean mouseTrapOptionActive = this.menuOptionsEnableTrapMouse.isSelected();
           vc.setEnableTrapMouse(mouseTrapOptionActive, true);
 
+          vc.setFullScreenMode(false);
           this.scrollPanel.getViewport().setView(vc);
           this.doVcSize();
-          vc.setFullScreenMode(false);
 
           this.scrollPanel.revalidate();
 
@@ -1953,6 +1954,9 @@ public final class MainForm extends JFrame implements ActionListener, TapeContex
   }
 
   private void doVcSize() {
+    if (this.currentFullScreen.get() != null) {
+      return;
+    }
     this.board.getVideoController().zoomForSize(this.scrollPanel.getBounds());
   }
 

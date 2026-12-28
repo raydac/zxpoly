@@ -35,4 +35,29 @@ public class VideoControllerZoomTest {
   public void testEmptyAreaStaysAtMinimumZoom() {
     assertEquals(1.0f, VideoController.zoomToFit(0, 0, 512, 384), 0.0f);
   }
+
+  @Test
+  public void testFillUsesTheExactSmallerAxis() {
+    assertEquals(2.8125f, VideoController.zoomToFill(1920, 1080, 512, 384), 0.0f);
+  }
+
+  @Test
+  public void testFillKeepsFullBorderOnScreen() {
+    assertEquals(1080 / 608.0f, VideoController.zoomToFill(1920, 1080, 768, 608), 0.0f);
+  }
+
+  @Test
+  public void testFillStaysAtMinimumZoomWhenTheDisplayIsSmall() {
+    assertEquals(1.0f, VideoController.zoomToFill(256, 192, 512, 384), 0.0f);
+  }
+
+  @Test
+  public void testFillIsNotCappedAtWindowedMaximum() {
+    assertEquals(10.0f, VideoController.zoomToFill(5120, 3840, 512, 384), 0.0f);
+  }
+
+  @Test
+  public void testEmptyFillAreaStaysAtMinimumZoom() {
+    assertEquals(1.0f, VideoController.zoomToFill(0, 0, 512, 384), 0.0f);
+  }
 }

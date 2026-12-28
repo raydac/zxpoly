@@ -11,6 +11,7 @@ import com.igormaznitsa.zxpoly.components.video.timings.TimingProfile;
 import com.igormaznitsa.zxpoly.components.video.tvfilters.TvFilterChain;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import javax.swing.JPanel;
@@ -26,12 +27,25 @@ public class VideoControllerScanAlignTest {
     this.assertLocked(TimingProfile.SPECTRUM48, 40);
     this.assertLocked(TimingProfile.SPECTRUM128, 1);
     this.assertLocked(TimingProfile.PENTAGON128, 1);
+    this.assertLockedFill(TimingProfile.SPECTRUM48, 1920, 1080);
+    this.assertLockedFill(TimingProfile.PENTAGON128, 1920, 1080);
   }
 
   private void assertLocked(final TimingProfile profile, final int zoomSteps) throws IOException {
     final VideoController video = this.preparedVideo(profile);
     this.zoom(video, zoomSteps);
-    final BufferedImage shown = this.paint(video);
+    final Dimension size = video.getPreferredSize();
+    this.assertLockedPaint(profile, video, size.width, size.height, "zoomSteps=" + zoomSteps);
+  }
+
+  private void assertLockedPaint(
+      final TimingProfile profile,
+      final VideoController video,
+      final int width,
+      final int height,
+      final String label
+  ) {
+    final BufferedImage shown = this.paint(video, width, height);
     final int paperX = shown.getWidth() / 2;
     final int paperTop = this.paperTop(shown, paperX);
     final int paperBottom = this.paperBottom(shown, paperX, paperTop);
@@ -48,8 +62,20 @@ public class VideoControllerScanAlignTest {
       }
     }
 
-    assertTrue(profile.name() + " zoomSteps=" + zoomSteps + " paper span", paperBottom > paperTop);
-    assertEquals(profile.name() + " zoomSteps=" + zoomSteps, 0, mismatches);
+    assertTrue(profile.name() + " " + label + " paper span", paperBottom > paperTop);
+    assertEquals(profile.name() + " " + label, 0, mismatches);
+  }
+
+  private void assertLockedFill(
+      final TimingProfile profile,
+      final int width,
+      final int height
+  ) throws IOException {
+    final VideoController video = this.preparedVideo(profile);
+    new JPanel().add(video);
+    video.setFullScreenMode(true);
+    video.zoomToFill(new Rectangle(width, height));
+    this.assertLockedPaint(profile, video, width, height, "fill " + width + "x" + height);
   }
 
   private VideoController preparedVideo(final TimingProfile profile) throws IOException {
@@ -115,11 +141,9 @@ public class VideoControllerScanAlignTest {
     video.postStep(video.getMotherboard().getTimingProfile().tstatesFrame);
   }
 
-  private BufferedImage paint(final VideoController video) {
-    final Dimension size = video.getPreferredSize();
-    video.setSize(size);
-    final BufferedImage image =
-        new BufferedImage(size.width, size.height, BufferedImage.TYPE_INT_RGB);
+  private BufferedImage paint(final VideoController video, final int width, final int height) {
+    video.setSize(width, height);
+    final BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
     final Graphics2D graphics = image.createGraphics();
     try {
       video.paint(graphics);

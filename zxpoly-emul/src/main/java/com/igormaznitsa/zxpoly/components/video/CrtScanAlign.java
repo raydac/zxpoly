@@ -30,8 +30,12 @@ final class CrtScanAlign {
       return 0;
     }
 
-    final int source = (int) Math.floor(
-        (screenY - borderOriginY(paperY, paperHeight, firstPaperLine)) / scaleY(paperHeight));
+    final int source = firstPaperLine * ROWS_PER_SCAN_GAP_LINE
+        + paperSourceRow(screenY - paperY, paperHeight);
     return Math.clamp(source, 0, borderSourceHeight - 1);
+  }
+
+  private static int paperSourceRow(final int paperOffsetY, final int paperHeight) {
+    return (int) Math.ceil((paperOffsetY + 0.5) / scaleY(paperHeight)) - 1;
   }
 }

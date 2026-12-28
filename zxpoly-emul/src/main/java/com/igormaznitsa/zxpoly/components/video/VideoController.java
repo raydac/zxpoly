@@ -50,7 +50,6 @@ import java.awt.event.MouseWheelEvent;
 import java.awt.event.MouseWheelListener;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
-import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.awt.image.RenderedImage;
@@ -162,7 +161,6 @@ public final class VideoController extends JComponent
   private final int[] filterSourceRgb;
   private final BufferedImage filterPresentImage;
   private final int[] filterPresentRgb;
-  private final AffineTransform scanLockTransform = new AffineTransform();
   private final BorderWidth borderWidth;
   private final boolean virtualKeyboardUndecorated;
   private final UlaPlusContainer ulaPlus;
@@ -1195,6 +1193,20 @@ public final class VideoController extends JComponent
     return Math.clamp(Math.min(widthZoom, heightZoom), SCALE_MIN, SCALE_MAX);
   }
 
+  static float zoomToFill(
+      final int areaWidth,
+      final int areaHeight,
+      final int contentWidth,
+      final int contentHeight) {
+    if (areaWidth <= 0 || areaHeight <= 0 || contentWidth <= 0 || contentHeight <= 0) {
+      return SCALE_MIN;
+    }
+
+    return Math.max(
+        SCALE_MIN,
+        Math.min(areaWidth / (float) contentWidth, areaHeight / (float) contentHeight));
+  }
+
   private static float steppedZoom(final float available, final int contentSize) {
     if (contentSize <= 0 || available <= 0.0f) {
       return 0.0f;
@@ -1391,25 +1403,33 @@ public final class VideoController extends JComponent
   }
 
   public void zoomIn() {
+    if (this.fullScreenMode) {
+      return;
+    }
     this.updateZoom(Math.min(SCALE_MAX, this.zoom + SCALE_STEP));
   }
 
   public void zoomOut() {
+    if (this.fullScreenMode) {
+      return;
+    }
     this.updateZoom(Math.max(SCALE_MIN, this.zoom - SCALE_STEP));
   }
 
   @Override
   public void mouseWheelMoved(final MouseWheelEvent e) {
-    if (e.isControlDown()) {
-      final float newZoom;
-      if (e.getPreciseWheelRotation() > 0) {
-        newZoom = Math.max(SCALE_MIN, this.zoom - SCALE_STEP);
-      } else {
-        newZoom = Math.min(SCALE_MAX, this.zoom + SCALE_STEP);
-      }
-      if (newZoom != this.zoom) {
-        this.updateZoom(newZoom);
-      }
+    if (this.fullScreenMode || !e.isControlDown()) {
+      return;
+    }
+
+    final float newZoom;
+    if (e.getPreciseWheelRotation() > 0) {
+      newZoom = Math.max(SCALE_MIN, this.zoom - SCALE_STEP);
+    } else {
+      newZoom = Math.min(SCALE_MAX, this.zoom + SCALE_STEP);
+    }
+    if (newZoom != this.zoom) {
+      this.updateZoom(newZoom);
     }
   }
 
@@ -1823,21 +1843,48 @@ public final class VideoController extends JComponent
       final TimingProfile.BorderBlit blit,
       final int paperY
   ) {
-    g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
-        RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
-    g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
-    this.scanLockTransform.setToIdentity();
-    this.scanLockTransform.translate(
-        blit.imageX(),
-        CrtScanAlign.borderOriginY(
-            paperY,
-            this.size.height,
-            this.timingProfile.tstatesFirstPaperLine));
-    this.scanLockTransform.scale(
-        blit.imageWidth() / (double) this.presentedBorderImage.getWidth(),
-        CrtScanAlign.scaleY(this.size.height));
-    g2.drawImage(this.presentedBorderImage, this.scanLockTransform, null);
+    this.applyNearestHints(g2);
+    final int sourceWidth = this.presentedBorderImage.getWidth();
+    final int sourceHeight = this.presentedBorderImage.getHeight();
+    final int destX = blit.imageX();
+    final int destY = blit.imageY();
+    final int destRight = destX + blit.imageWidth();
+    final int destHeight = blit.imageHeight();
+    int runStart = 0;
+    int runSource = this.scanLockedSourceRow(destY, paperY, sourceHeight);
+    for (int destRow = 1; destRow <= destHeight; destRow++) {
+      final int source = destRow < destHeight
+          ? this.scanLockedSourceRow(destY + destRow, paperY, sourceHeight)
+          : -1;
+      if (source != runSource) {
+        g2.drawImage(
+            this.presentedBorderImage,
+            destX,
+            destY + runStart,
+            destRight,
+            destY + destRow,
+            0,
+            runSource,
+            sourceWidth,
+            runSource + 1,
+            null);
+        runStart = destRow;
+        runSource = source;
+      }
+    }
+  }
+
+  private int scanLockedSourceRow(
+      final int screenY,
+      final int paperY,
+      final int sourceHeight
+  ) {
+    return CrtScanAlign.borderSourceRow(
+        screenY,
+        paperY,
+        this.size.height,
+        this.timingProfile.tstatesFirstPaperLine,
+        sourceHeight);
   }
 
   private void drawNearestImage(
@@ -1848,11 +1895,15 @@ public final class VideoController extends JComponent
       final int width,
       final int height
   ) {
+    this.applyNearestHints(gfx);
+    gfx.drawImage(image, x, y, width, height, null);
+  }
+
+  private void applyNearestHints(final Graphics2D gfx) {
     gfx.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
         RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
     gfx.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
     gfx.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
-    gfx.drawImage(image, x, y, width, height, null);
   }
 
   public int[] findCurrentPalette() {
@@ -2426,7 +2477,25 @@ public final class VideoController extends JComponent
   public void zoomForSize(final Rectangle rectangle) {
     Objects.requireNonNull(rectangle, "rectangle must not be null");
 
+    if (this.fullScreenMode) {
+      this.zoomToFill(rectangle);
+      return;
+    }
+
     this.updateZoom(zoomToFit(
+        rectangle.width,
+        rectangle.height,
+        this.baseComponentSize.width,
+        this.baseComponentSize.height));
+  }
+
+  public void zoomToFill(final Rectangle rectangle) {
+    Objects.requireNonNull(rectangle, "rectangle must not be null");
+    if (rectangle.width <= 0 || rectangle.height <= 0) {
+      return;
+    }
+
+    this.updateZoom(zoomToFill(
         rectangle.width,
         rectangle.height,
         this.baseComponentSize.width,
@@ -2441,7 +2510,7 @@ public final class VideoController extends JComponent
     return this.vkbdWindow;
   }
 
-  public void setFullScreenMode(boolean active) {
+  public void setFullScreenMode(final boolean active) {
     this.fullScreenMode = active;
     this.setVkbShow(false);
   }

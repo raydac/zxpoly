@@ -36,4 +36,24 @@ public class CrtScanAlignTest {
             firstPaperLine,
             borderHeight));
   }
+
+  @Test
+  public void testScaledRowsFollowTheSameNearestSampleAsThePaperBlit() {
+    final int paperY = 107;
+    final int paperHeight = 394;
+    final int firstPaperLine = 64;
+    final int borderHeight = 624;
+
+    assertEquals(
+        firstPaperLine * 2,
+        CrtScanAlign.borderSourceRow(paperY, paperY, paperHeight, firstPaperLine, borderHeight));
+    assertEquals(
+        firstPaperLine * 2 + 1,
+        CrtScanAlign.borderSourceRow(paperY + 1, paperY, paperHeight, firstPaperLine,
+            borderHeight));
+    assertEquals(
+        firstPaperLine * 2 + 95,
+        CrtScanAlign.borderSourceRow(paperY + 98, paperY, paperHeight, firstPaperLine,
+            borderHeight));
+  }
 }
